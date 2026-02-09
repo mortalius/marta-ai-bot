@@ -1,0 +1,156 @@
+"""Configuration management for the Telegram AI Bot."""
+
+import os
+from typing import Optional, List
+from dataclasses import dataclass
+from dotenv import load_dotenv
+
+
+@dataclass
+class Config:
+    """Application configuration."""
+
+    # Required fields (must come first)
+    telegram_bot_token: str
+    anthropic_api_key: str
+
+    # Optional Telegram settings
+    allowed_user_ids: Optional[List[int]] = None
+
+    # Claude API settings
+    claude_model: str = "claude-sonnet-4-5-20250929"
+    claude_max_tokens: int = 4096
+    claude_temperature: float = 0.7
+
+    # Database settings
+    database_url: str = "sqlite:///telegram_bot.db"
+
+    # Application settings
+    log_level: str = "INFO"
+    log_file: str = "logs/telegram_bot.log"
+    max_conversation_history: int = 30
+    insight_generation_frequency: int = 10
+    min_confidence_score: float = 0.5
+
+    # Tool settings
+    tavily_api_key: Optional[str] = None
+    web_fetch_max_length: int = 5000
+    haiku_model: str = "claude-haiku-4-5-20251001"
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        """Load configuration from environment variables.
+
+        Returns:
+            Config: Configuration instance populated from environment.
+
+        Raises:
+            ValueError: If required environment variables are missing.
+        """
+        # Load environment variables from .env file
+        load_dotenv()
+
+        telegram_token = os.getenv("TELEGRAM_BOT_TOKEN")
+        if not telegram_token:
+            raise ValueError("TELEGRAM_BOT_TOKEN environment variable is required")
+
+        # Support both ANTHROPIC_API_KEY (preferred) and CLAUDE_API_KEY (legacy)
+        claude_key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("CLAUDE_API_KEY")
+        if not claude_key:
+            raise ValueError("ANTHROPIC_API_KEY environment variable is required")
+
+        # Parse allowed user IDs
+        allowed_ids = None
+        allowed_ids_str = os.getenv("ALLOWED_USER_IDS", "")
+        if allowed_ids_str.strip():
+            try:
+                allowed_ids = [int(uid.strip()) for uid in allowed_ids_str.split(",") if uid.strip()]
+            except ValueError as e:
+                raise ValueError(f"Invalid ALLOWED_USER_IDS format: {e}")
+
+        return cls(
+            telegram_bot_token=telegram_token,
+            anthropic_api_key=claude_key,
+            allowed_user_ids=allowed_ids,
+            # Support both ANTHROPIC_* (preferred) and CLAUDE_* (legacy) prefixes
+            claude_model=os.getenv("ANTHROPIC_MODEL") or os.getenv("CLAUDE_MODEL", "claude-sonnet-4-5-20250929"),
+            claude_max_tokens=int(os.getenv("ANTHROPIC_MAX_TOKENS") or os.getenv("CLAUDE_MAX_TOKENS", "4096")),
+            claude_temperature=float(os.getenv("ANTHROPIC_TEMPERATURE") or os.getenv("CLAUDE_TEMPERATURE", "0.7")),
+            database_url=os.getenv("DATABASE_URL") or f"sqlite:///{os.getenv('DATABASE_PATH', 'data/bot_database.db')}",
+            log_level=os.getenv("LOG_LEVEL", "INFO"),
+            log_file=os.getenv("LOG_FILE", "logs/telegram_bot.log"),
+            max_conversation_history=int(os.getenv("MAX_CONVERSATION_HISTORY", "30")),
+            insight_generation_frequency=int(os.getenv("INSIGHT_GENERATION_FREQUENCY", "10")),
+            min_confidence_score=float(os.getenv("MIN_CONFIDENCE_SCORE", "0.5")),
+            tavily_api_key=os.getenv("TAVILY_API_KEY"),
+            web_fetch_max_length=int(os.getenv("WEB_FETCH_MAX_LENGTH", "5000")),
+            haiku_model=os.getenv("ANTHROPIC_HAIKU_MODEL", "claude-haiku-4-5-20251001"),
+        )
+
+    def validate(self) -> None:
+        """Validate configuration values.
+
+        Raises:
+            ValueError: If configuration values are invalid.
+        """
+        if not self.telegram_bot_token:
+            raise ValueError("Telegram bot token cannot be empty")
+
+        if not self.anthropic_api_key:
+            raise ValueError("Anthropic API key cannot be empty")
+
+        if self.claude_max_tokens <= 0:
+            raise ValueError("Claude max tokens must be positive")
+
+        if not 0.0 <= self.claude_temperature <= 1.0:
+            raise ValueError("Claude temperature must be between 0.0 and 1.0")
+
+        if self.max_conversation_history <= 0:
+            raise ValueError("Max conversation history must be positive")
+
+        if self.insight_generation_frequency < 1:
+            raise ValueError("Insight generation frequency must be at least 1")
+
+        if not 0.0 <= self.min_confidence_score <= 1.0:
+            raise ValueError("Min confidence score must be between 0.0 and 1.0")
+
+        valid_log_levels = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+        if self.log_level.upper() not in valid_log_levels:
+            raise ValueError(f"Log level must be one of {valid_log_levels}")
+
+
+# Global configuration instance
+_config: Optional[Config] = None
+
+
+def get_config() -> Config:
+    """Get the global configuration instance.
+
+    Returns:
+        Config: The global configuration instance.
+
+    Raises:
+        RuntimeError: If configuration has not been initialized.
+    """
+    global _config
+    if _config is None:
+        raise RuntimeError("Configuration not initialized. Call init_config() first.")
+    return _config
+
+
+def init_config() -> Config:
+    """Initialize the global configuration from environment variables.
+
+    Returns:
+        Config: The initialized configuration instance.
+    """
+    global _config
+    _config = Config.from_env()
+    _config.validate()
+    return _config
+
+
+def reset_config() -> None:
+    """Reset the global configuration (mainly for testing)."""
+    global _config
+    _config = None
