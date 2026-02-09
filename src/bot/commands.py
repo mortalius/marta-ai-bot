@@ -11,6 +11,7 @@ from telegram.ext import ContextTypes
 from ..services.conversation_service import ConversationService
 from ..database.repository import UserRepository
 from ..utils.config import Config
+from ..utils.formatter import markdown_to_telegram_html
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -40,9 +41,9 @@ class CommandHandler:
 
     def _is_user_authorized(self, user_id: int) -> bool:
         """Check if user is authorized to use the bot."""
-        if self.config.allowed_user_ids is None:
-            return True  # No whitelist = everyone allowed
-        return user_id in self.config.allowed_user_ids
+        return self.user_repository.is_user_allowed(
+            user_id, self.config.allowed_user_ids
+        )
 
     async def start_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -61,36 +62,41 @@ class CommandHandler:
         user_id = user.id
         username = user.username
 
+        # Register user in DB (so admin can see them even if unapproved)
+        self.user_repository.get_or_create_user(
+            user_id, username,
+            first_name=user.first_name,
+            last_name=user.last_name,
+        )
+
         # Security check
         if not self._is_user_authorized(user_id):
-            await update.message.reply_text("⛔ Access Denied. This bot is private.")
+            await update.message.reply_text(
+                "⛔ Access Denied. This bot is private.\n"
+                "Your access request is pending approval."
+            )
             logger.warning(f"⛔ Unauthorized /start attempt from user {user_id} (@{username})")
             return
 
         logger.info(f"User {user_id} started the bot")
 
-        # Ensure user exists in database
-        self.user_repository.get_or_create_user(user_id, username)
-
-        welcome_message = f"""
-👋 Hello {user.first_name}! Welcome to your AI conversation bot.
-
-I'm powered by Claude AI and designed to have natural, context-aware conversations with you. I remember our previous discussions and learn about your preferences over time.
-
-**Key Features:**
-• Natural conversations with context awareness
-• Automatic insight generation about your preferences
-• Conversation statistics and history tracking
-
-**Available Commands:**
-/help - Show all available commands
-/insights - View current insights about you
-/stats - View conversation statistics
-/set_frequency <number> - Set insight generation frequency
-
-Let's start chatting! Just send me a message.
-"""
-        await update.message.reply_text(welcome_message)
+        welcome_message = (
+            f"👋 Hello {user.first_name}! Welcome to your AI conversation bot.\n\n"
+            "I'm powered by Claude AI and designed to have natural, context-aware "
+            "conversations with you. I remember our previous discussions and learn "
+            "about your preferences over time.\n\n"
+            "<b>Key Features:</b>\n"
+            "• Natural conversations with context awareness\n"
+            "• Automatic insight generation about your preferences\n"
+            "• Conversation statistics and history tracking\n\n"
+            "<b>Available Commands:</b>\n"
+            "/help - Show all available commands\n"
+            "/insights - View current insights about you\n"
+            "/stats - View conversation statistics\n"
+            "/set_frequency &lt;number&gt; - Set insight generation frequency\n\n"
+            "Let's start chatting! Just send me a message."
+        )
+        await update.message.reply_text(welcome_message, parse_mode="HTML")
 
     async def help_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -116,37 +122,33 @@ Let's start chatting! Just send me a message.
 
         logger.info(f"User {user_id} requested help")
 
-        help_message = """
-📚 **Available Commands**
-
-**Basic Commands:**
-/start - Start the bot and see welcome message
-/help - Show this help message
-
-**Insights & Statistics:**
-/insights - View current insights about your preferences and patterns
-/stats - View detailed conversation statistics
-
-**Configuration:**
-/set_frequency <number> - Set how often insights are generated
-  Example: /set_frequency 15 (generates insights every 15 messages)
-  Default: 10 messages
-
-**How It Works:**
-I use advanced AI to have natural conversations with you. As we chat, I automatically learn about your preferences, interests, and communication style. These insights help me provide more personalized and relevant responses.
-
-**Privacy:**
-All conversations are stored locally and used only to improve our interactions. Your data is never shared with third parties.
-
-**Tips:**
-• Be natural - just chat with me like you would with a friend
-• Ask questions, share thoughts, or discuss topics you're interested in
-• Use /insights regularly to see what I've learned about you
-• Adjust /set_frequency based on how often you want insights updated
-
-Need more help? Just ask me anything!
-"""
-        await update.message.reply_text(help_message)
+        help_message = (
+            "📚 <b>Available Commands</b>\n\n"
+            "<b>Basic Commands:</b>\n"
+            "/start - Start the bot and see welcome message\n"
+            "/help - Show this help message\n\n"
+            "<b>Insights &amp; Statistics:</b>\n"
+            "/insights - View current insights about your preferences and patterns\n"
+            "/stats - View detailed conversation statistics\n\n"
+            "<b>Configuration:</b>\n"
+            "/set_frequency &lt;number&gt; - Set how often insights are generated\n"
+            "  Example: /set_frequency 15 (generates insights every 15 messages)\n"
+            "  Default: 10 messages\n\n"
+            "<b>How It Works:</b>\n"
+            "I use advanced AI to have natural conversations with you. As we chat, "
+            "I automatically learn about your preferences, interests, and communication "
+            "style. These insights help me provide more personalized and relevant responses.\n\n"
+            "<b>Privacy:</b>\n"
+            "All conversations are stored locally and used only to improve our interactions. "
+            "Your data is never shared with third parties.\n\n"
+            "<b>Tips:</b>\n"
+            "• Be natural - just chat with me like you would with a friend\n"
+            "• Ask questions, share thoughts, or discuss topics you're interested in\n"
+            "• Use /insights regularly to see what I've learned about you\n"
+            "• Adjust /set_frequency based on how often you want insights updated\n\n"
+            "Need more help? Just ask me anything!"
+        )
+        await update.message.reply_text(help_message, parse_mode="HTML")
 
     async def insights_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -185,20 +187,19 @@ Need more help? Just ask me anything!
             summary = result.get("summary", {})
 
             if not insights:
-                no_insights_msg = """
-🤔 **No Insights Yet**
-
-I haven't generated any insights about you yet. This happens when:
-• We haven't had enough conversations
-• Not enough messages since the last insight generation
-
-Keep chatting with me, and I'll start learning about your preferences and patterns!
-"""
-                await update.message.reply_text(no_insights_msg)
+                no_insights_msg = (
+                    "🤔 <b>No Insights Yet</b>\n\n"
+                    "I haven't generated any insights about you yet. This happens when:\n"
+                    "• We haven't had enough conversations\n"
+                    "• Not enough messages since the last insight generation\n\n"
+                    "Keep chatting with me, and I'll start learning about your "
+                    "preferences and patterns!"
+                )
+                await update.message.reply_text(no_insights_msg, parse_mode="HTML")
                 return
 
             # Build insights message
-            insights_message = "💡 **Your Current Insights**\n\n"
+            insights_message = "💡 <b>Your Current Insights</b>\n\n"
 
             # Add summary statistics
             total_insights = summary.get("total_active_insights", 0)
@@ -213,7 +214,7 @@ Keep chatting with me, and I'll start learning about your preferences and patter
 
                 # Format category name
                 category_display = category.replace("_", " ").title()
-                insights_message += f"**{category_display}:**\n"
+                insights_message += f"<b>{category_display}:</b>\n"
 
                 for insight in category_insights:
                     key = insight.get("key", "").replace("_", " ").title()
@@ -237,7 +238,7 @@ Keep chatting with me, and I'll start learning about your preferences and patter
                 "more personalized responses!"
             )
 
-            await update.message.reply_text(insights_message)
+            await update.message.reply_text(insights_message, parse_mode="HTML")
 
         except Exception as e:
             logger.error(f"Error retrieving insights for user {user_id}: {e}", exc_info=True)
@@ -280,7 +281,7 @@ Keep chatting with me, and I'll start learning about your preferences and patter
                 return
 
             # Build statistics message
-            stats_message = "📊 **Your Conversation Statistics**\n\n"
+            stats_message = "📊 <b>Your Conversation Statistics</b>\n\n"
 
             # Basic stats
             total_messages = summary.get("total_messages", 0)
@@ -299,7 +300,7 @@ Keep chatting with me, and I'll start learning about your preferences and patter
             # Insight summary
             insight_summary = summary.get("insight_summary", {})
             total_insights = insight_summary.get("total_active_insights", 0)
-            stats_message += f"\n💡 **Insights**\n"
+            stats_message += f"\n💡 <b>Insights</b>\n"
             stats_message += f"Active Insights: {total_insights}\n"
 
             if insight_summary.get("last_generated"):
@@ -308,7 +309,7 @@ Keep chatting with me, and I'll start learning about your preferences and patter
             # Categories breakdown
             categories = insight_summary.get("categories", {})
             if categories:
-                stats_message += f"\n📂 **Insights by Category:**\n"
+                stats_message += f"\n📂 <b>Insights by Category:</b>\n"
                 for category, count in categories.items():
                     category_display = category.replace("_", " ").title()
                     stats_message += f"• {category_display}: {count}\n"
@@ -319,7 +320,7 @@ Keep chatting with me, and I'll start learning about your preferences and patter
                 stats_message += f"\n📝 Recent Messages: {recent_count}\n"
 
             stats_message += (
-                f"\n⚙️ **Settings**\n"
+                f"\n⚙️ <b>Settings</b>\n"
                 f"Insight Frequency: Every {insight_frequency} messages\n"
             )
 
@@ -327,7 +328,7 @@ Keep chatting with me, and I'll start learning about your preferences and patter
                 "\n💡 Tip: Use /set_frequency to adjust how often insights are generated!"
             )
 
-            await update.message.reply_text(stats_message)
+            await update.message.reply_text(stats_message, parse_mode="HTML")
 
         except Exception as e:
             logger.error(f"Error retrieving stats for user {user_id}: {e}", exc_info=True)
@@ -360,23 +361,19 @@ Keep chatting with me, and I'll start learning about your preferences and patter
 
         # Check if frequency argument is provided
         if not context.args or len(context.args) == 0:
-            usage_msg = """
-⚙️ **Set Insight Generation Frequency**
-
-**Usage:** /set_frequency <number>
-
-**Example:** /set_frequency 15
-
-This sets how many messages should be exchanged before I generate new insights about you.
-
-**Recommended Values:**
-• 5-10: Frequent updates (more insights, potentially less stable)
-• 10-15: Balanced (default: 10)
-• 15-25: Less frequent (more stable insights)
-
-Current frequency: You can check this with /stats
-"""
-            await update.message.reply_text(usage_msg)
+            usage_msg = (
+                "⚙️ <b>Set Insight Generation Frequency</b>\n\n"
+                "<b>Usage:</b> /set_frequency &lt;number&gt;\n\n"
+                "<b>Example:</b> /set_frequency 15\n\n"
+                "This sets how many messages should be exchanged before I generate "
+                "new insights about you.\n\n"
+                "<b>Recommended Values:</b>\n"
+                "• 5-10: Frequent updates (more insights, potentially less stable)\n"
+                "• 10-15: Balanced (default: 10)\n"
+                "• 15-25: Less frequent (more stable insights)\n\n"
+                "Current frequency: You can check this with /stats"
+            )
+            await update.message.reply_text(usage_msg, parse_mode="HTML")
             return
 
         try:
@@ -406,16 +403,14 @@ Current frequency: You can check this with /stats
             )
 
             if updated_user:
-                success_msg = f"""
-✅ **Frequency Updated Successfully**
-
-New insight generation frequency: Every {frequency} messages
-
-Current progress: {updated_user.messages_since_last_insight}/{frequency} messages
-
-I'll generate new insights about you after {frequency - updated_user.messages_since_last_insight} more messages.
-"""
-                await update.message.reply_text(success_msg)
+                success_msg = (
+                    "✅ <b>Frequency Updated Successfully</b>\n\n"
+                    f"New insight generation frequency: Every {frequency} messages\n\n"
+                    f"Current progress: {updated_user.messages_since_last_insight}/{frequency} messages\n\n"
+                    f"I'll generate new insights about you after "
+                    f"{frequency - updated_user.messages_since_last_insight} more messages."
+                )
+                await update.message.reply_text(success_msg, parse_mode="HTML")
                 logger.info(f"Updated insight frequency for user {user_id} to {frequency}")
             else:
                 error_msg = "Sorry, I couldn't update your frequency setting. Please try again."

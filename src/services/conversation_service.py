@@ -130,7 +130,7 @@ class ConversationService:
                 - insights_generated: Whether insights were generated
                 - context_used: Context information used in generation
         """
-        logger.info(f"Processing message from user {user_id}: {message[:50]}...")
+        logger.info(f"Processing message from user {user_id}")
 
         try:
             # Ensure user exists, persist name from Telegram

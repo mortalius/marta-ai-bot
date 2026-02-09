@@ -44,6 +44,7 @@ pydantic-settings==2.7.0       # Settings management
 structlog==24.4.0              # Structured logging
 tavily-python==0.5.0           # Web search tool (optional, requires TAVILY_API_KEY)
 trafilatura>=2.0.0             # Web page content extraction tool
+Flask>=3.0.0                   # Admin dashboard web framework
 ```
 
 ### 2.3 Development Tools
@@ -152,10 +153,13 @@ Stores user metadata and settings.
 | user_id                       | BIGINT       | PRIMARY KEY              | Telegram user ID                     |
 | username                      | VARCHAR(255) | NULLABLE                 | Telegram @username                   |
 | first_name                    | VARCHAR(255) | NULLABLE                 | Telegram display name (auto-synced)  |
+| last_name                     | VARCHAR(255) | NULLABLE                 | Telegram last name (auto-synced)     |
 | total_messages                | INTEGER      | DEFAULT 0                | Total message count                  |
 | last_message_timestamp        | DATETIME     | NULLABLE                 | Last interaction time                |
 | insight_generation_frequency  | INTEGER      | DEFAULT 10               | Messages between insight generation  |
 | messages_since_last_insight   | INTEGER      | DEFAULT 0                | Counter for insight trigger          |
+| is_approved                   | BOOLEAN      | DEFAULT FALSE            | Whether user is approved for bot access |
+| is_blocked                    | BOOLEAN      | DEFAULT FALSE            | Whether user is blocked (overrides approval) |
 | is_active                     | BOOLEAN      | DEFAULT TRUE             | User active status                   |
 | created_at                    | DATETIME     | DEFAULT CURRENT_TIMESTAMP| Account creation time                |
 | updated_at                    | DATETIME     | AUTO UPDATE              | Last update time                     |
@@ -751,6 +755,12 @@ LOG_FILE=./logs/bot.log
 MAX_CONVERSATION_HISTORY=30  # Messages retained in context window
 INSIGHT_GENERATION_FREQUENCY=10  # Messages between automatic insight generation
 MIN_CONFIDENCE_SCORE=0.5  # Minimum confidence for insight display (0.0-1.0)
+
+# Admin Dashboard (optional)
+ADMIN_ENABLED=false  # Enable web admin panel
+ADMIN_PORT=8080  # Admin dashboard port
+ADMIN_USERNAME=admin  # Admin login username
+ADMIN_PASSWORD=<password>  # Admin login password (auto-generated if not set)
 ```
 
 ### 7.2 Configuration Validation
@@ -771,6 +781,7 @@ All configuration values are validated at startup:
 - **API Communication**: Only with Claude API (required for AI)
 - **No Third-Party Sharing**: User data never shared with third parties
 - **User Control**: Users can view all stored insights via `/insights`
+- **Privacy-Safe Logging**: User message content is never written to logs — only metadata (user ID, timestamps, token counts)
 
 ### 8.2 API Key Security
 - **Environment Variables**: API keys stored in `.env` (gitignored)
@@ -787,6 +798,14 @@ All configuration values are validated at startup:
 - **Purpose**: Prevent abuse and API quota exhaustion
 - **Implementation**: Token bucket algorithm (30 req/min per user)
 - **Scope**: Per-user limits (not global)
+
+### 8.5 User Authorization
+- **DB-Based Approval**: Users must be approved (`is_approved=TRUE`) to interact with the bot
+- **Block Override**: `is_blocked=TRUE` denies access regardless of approval
+- **Env Whitelist**: Users in `ALLOWED_USER_IDS` are auto-approved on first interaction
+- **Pending Registration**: Unapproved users are registered in DB (visible to admin) but cannot chat
+- **Admin Dashboard**: Protected by username/password with rate-limited login (5 attempts per 5 min)
+- **Separate Port**: Admin panel runs on its own port, not exposed to Telegram webhook
 
 ---
 
@@ -1183,6 +1202,12 @@ config = get_config()
 create_tables(config.database_path)
 ```
 
+### Applied Migrations
+
+**001_add_first_name.sql** — Adds `first_name` column to users.
+**002_add_last_name.sql** — Adds `last_name` column to users.
+**003_add_approval_blocked.sql** — Adds `is_approved` (BOOLEAN, default FALSE) and `is_blocked` (BOOLEAN, default FALSE) to users for admin dashboard authorization.
+
 ### Future Migration Strategy
 For schema changes, use Alembic:
 
@@ -1212,6 +1237,10 @@ Telegram API forwards to bot
     ↓
 handlers.py receives message
     ↓
+Register user in DB (get_or_create_user)
+    ↓
+Check authorization (is_user_allowed: env whitelist → blocked? → approved?)
+    ↓
 conversation_service.process_message()
     ↓
 1. Ensure user exists (get_or_create_user)
@@ -1239,7 +1268,11 @@ conversation_service.process_message()
     ↓
 9. Return response to handlers.py
     ↓
-Send response to user via Telegram
+10. markdown_to_telegram_html(response) — convert Markdown to Telegram HTML
+    ↓
+11. split_html_message() — split if > 4096 chars
+    ↓
+12. Send via reply_text(parse_mode="HTML"), fallback to plain text on BadRequest
 ```
 
 ### B.2 Insight Generation Flow

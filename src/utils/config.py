@@ -37,6 +37,12 @@ class Config:
     web_fetch_max_length: int = 5000
     haiku_model: str = "claude-haiku-4-5-20251001"
 
+    # Admin dashboard settings
+    admin_enabled: bool = False
+    admin_port: int = 8080
+    admin_username: str = "admin"
+    admin_password: Optional[str] = None
+
     @classmethod
     def from_env(cls) -> "Config":
         """Load configuration from environment variables.
@@ -85,6 +91,10 @@ class Config:
             tavily_api_key=os.getenv("TAVILY_API_KEY"),
             web_fetch_max_length=int(os.getenv("WEB_FETCH_MAX_LENGTH", "5000")),
             haiku_model=os.getenv("ANTHROPIC_HAIKU_MODEL", "claude-haiku-4-5-20251001"),
+            admin_enabled=os.getenv("ADMIN_ENABLED", "false").lower() in ("true", "1", "yes"),
+            admin_port=int(os.getenv("ADMIN_PORT", "8080")),
+            admin_username=os.getenv("ADMIN_USERNAME", "admin"),
+            admin_password=os.getenv("ADMIN_PASSWORD"),
         )
 
     def validate(self) -> None:

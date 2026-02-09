@@ -8,6 +8,7 @@ and starts the bot with graceful shutdown handling.
 import asyncio
 import signal
 import sys
+import threading
 from typing import Optional
 
 from telegram import Update
@@ -210,6 +211,7 @@ class TelegramAIBot:
         try:
             message_handler = create_message_handler(
                 conversation_service=conversation_service,
+                user_repository=user_repository,
                 config=self.config,
             )
 
@@ -227,6 +229,26 @@ class TelegramAIBot:
         # Register error handler
         self.application.add_error_handler(self._error_handler)
         logger.info("Error handler registered")
+
+        # Start admin dashboard if enabled
+        if self.config.admin_enabled:
+            try:
+                from .admin.app import create_app
+                admin_app = create_app(self.config)
+                admin_thread = threading.Thread(
+                    target=admin_app.run,
+                    kwargs={
+                        "host": "0.0.0.0",
+                        "port": self.config.admin_port,
+                        "debug": False,
+                        "use_reloader": False,
+                    },
+                    daemon=True,
+                )
+                admin_thread.start()
+                logger.info(f"Admin dashboard started on port {self.config.admin_port}")
+            except Exception as e:
+                logger.error(f"Failed to start admin dashboard: {e}")
 
         logger.info("Bot initialization complete!")
 

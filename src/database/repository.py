@@ -223,6 +223,129 @@ class UserRepository(BaseRepository):
             logger.debug(f"Reset insight counter for user {user_id}")
         return user
 
+    def update_insight_frequency(self, user_id: int, frequency: int) -> Optional[User]:
+        """
+        Update the insight generation frequency for a user.
+
+        Args:
+            user_id: Telegram user ID
+            frequency: New frequency value
+
+        Returns:
+            Updated User instance or None if not found
+        """
+        user = self.get_user(user_id)
+        if user:
+            user.insight_generation_frequency = frequency
+            self.commit()
+            logger.debug(f"Updated insight frequency for user {user_id} to {frequency}")
+        return user
+
+    def is_user_allowed(self, user_id: int, allowed_user_ids: Optional[List[int]] = None) -> bool:
+        """
+        Check if a user is allowed to interact with the bot.
+
+        Logic:
+        1. If user is in ALLOWED_USER_IDS env → auto-approve in DB + allow
+        2. If is_blocked → deny
+        3. If is_approved → allow
+        4. Otherwise → deny (pending approval)
+
+        Args:
+            user_id: Telegram user ID
+            allowed_user_ids: Optional list of whitelisted user IDs from env
+
+        Returns:
+            True if user is allowed, False otherwise
+        """
+        user = self.get_user(user_id)
+
+        # If user is in env whitelist, auto-approve and allow
+        if allowed_user_ids is not None and user_id in allowed_user_ids:
+            if user and not user.is_approved:
+                user.is_approved = True
+                self.commit()
+            return True
+
+        if not user:
+            return False
+
+        # Blocked takes priority
+        if user.is_blocked:
+            return False
+
+        # Check approval
+        return user.is_approved
+
+    def approve_user(self, user_id: int) -> Optional[User]:
+        """Approve a user for bot access."""
+        user = self.get_user(user_id)
+        if user:
+            user.is_approved = True
+            self.commit()
+            logger.info(f"Approved user {user_id}")
+        return user
+
+    def block_user(self, user_id: int) -> Optional[User]:
+        """Block a user from bot access."""
+        user = self.get_user(user_id)
+        if user:
+            user.is_blocked = True
+            user.is_active = False
+            self.commit()
+            logger.info(f"Blocked user {user_id}")
+        return user
+
+    def unblock_user(self, user_id: int) -> Optional[User]:
+        """Unblock a user."""
+        user = self.get_user(user_id)
+        if user:
+            user.is_blocked = False
+            user.is_active = True
+            self.commit()
+            logger.info(f"Unblocked user {user_id}")
+        return user
+
+    def get_all_users(self, status_filter: Optional[str] = None) -> List[User]:
+        """
+        Get all users with optional status filter.
+
+        Args:
+            status_filter: Optional filter - 'approved', 'pending', 'blocked'
+
+        Returns:
+            List of User instances
+        """
+        query = self.session.query(User)
+
+        if status_filter == "approved":
+            query = query.filter(User.is_approved == True, User.is_blocked == False)
+        elif status_filter == "pending":
+            query = query.filter(User.is_approved == False, User.is_blocked == False)
+        elif status_filter == "blocked":
+            query = query.filter(User.is_blocked == True)
+
+        return query.order_by(desc(User.last_message_timestamp)).all()
+
+    def delete_user(self, user_id: int) -> bool:
+        """
+        Delete a user and all related data.
+
+        Args:
+            user_id: Telegram user ID
+
+        Returns:
+            True if deleted, False if not found
+        """
+        user = self.get_user(user_id)
+        if not user:
+            return False
+
+        self.session.delete(user)
+        self.commit()
+        logger.info(f"Deleted user {user_id} and all related data")
+        return True
+
     def should_generate_insights(self, user_id: int) -> bool:
         """
         Check if insights should be generated for user.

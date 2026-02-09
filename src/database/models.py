@@ -39,6 +39,8 @@ class User(Base):
     last_message_timestamp = Column(DateTime, nullable=True)
     insight_generation_frequency = Column(Integer, default=10, nullable=False)
     messages_since_last_insight = Column(Integer, default=0, nullable=False)
+    is_approved = Column(Boolean, default=False, nullable=False)
+    is_blocked = Column(Boolean, default=False, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(

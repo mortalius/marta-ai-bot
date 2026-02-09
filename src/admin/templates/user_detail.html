@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}User {{ user.user_id }} - Admin Dashboard{% endblock %}
+
+{% block content %}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('admin.users_list') }}">Users</a></li>
+        <li class="breadcrumb-item active">{{ user.user_id }}</li>
+    </ol>
+</nav>
+
+<div class="row">
+    <!-- User info card -->
+    <div class="col-md-4">
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-person-circle"></i> User Info</h5>
+            </div>
+            <div class="card-body">
+                <table class="table table-borderless mb-0">
+                    <tr>
+                        <th class="text-muted">Telegram ID</th>
+                        <td>{{ user.user_id }}</td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">Username</th>
+                        <td>{{ ('@' + user.username) if user.username else '-' }}</td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">Name</th>
+                        <td>{{ user.first_name or '' }} {{ user.last_name or '' }}</td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">Status</th>
+                        <td>
+                            {% if user.is_blocked %}
+                                <span class="badge badge-blocked">Blocked</span>
+                            {% elif user.is_approved %}
+                                <span class="badge badge-approved">Approved</span>
+                            {% else %}
+                                <span class="badge badge-pending">Pending</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">Registered</th>
+                        <td>{{ user.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    </tr>
+                    <tr>
+                        <th class="text-muted">Last Active</th>
+                        <td>
+                            {% if user.last_message_timestamp %}
+                                {{ user.last_message_timestamp.strftime('%Y-%m-%d %H:%M') }}
+                            {% else %}
+                                Never
+                            {% endif %}
+                        </td>
+                    </tr>
+                </table>
+            </div>
+        </div>
+
+        <!-- Quick actions -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-lightning"></i> Quick Actions</h5>
+            </div>
+            <div class="card-body d-grid gap-2">
+                {% if not user.is_approved and not user.is_blocked %}
+                    <form method="POST" action="{{ url_for('admin.approve_user', user_id=user.user_id) }}">
+                        <button type="submit" class="btn btn-success w-100">
+                            <i class="bi bi-check-circle"></i> Approve User
+                        </button>
+                    </form>
+                {% endif %}
+                {% if not user.is_blocked %}
+                    <form method="POST" action="{{ url_for('admin.block_user', user_id=user.user_id) }}">
+                        <button type="submit" class="btn btn-warning w-100">
+                            <i class="bi bi-slash-circle"></i> Block User
+                        </button>
+                    </form>
+                {% else %}
+                    <form method="POST" action="{{ url_for('admin.unblock_user', user_id=user.user_id) }}">
+                        <button type="submit" class="btn btn-success w-100">
+                            <i class="bi bi-unlock"></i> Unblock User
+                        </button>
+                    </form>
+                {% endif %}
+                <form method="POST" action="{{ url_for('admin.delete_user', user_id=user.user_id) }}"
+                      onsubmit="return confirm('Delete this user? This will remove ALL their data and cannot be undone.')">
+                    <button type="submit" class="btn btn-danger w-100">
+                        <i class="bi bi-trash"></i> Delete User
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Stats and insights -->
+    <div class="col-md-8">
+        <!-- Statistics -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-bar-chart"></i> Statistics</h5>
+            </div>
+            <div class="card-body">
+                <div class="row text-center">
+                    <div class="col-md-4">
+                        <div class="fs-3 fw-bold text-primary">{{ user.total_messages }}</div>
+                        <div class="text-muted">Total Messages</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="fs-3 fw-bold text-success">{{ insight_count }}</div>
+                        <div class="text-muted">Active Insights</div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="fs-3 fw-bold text-info">{{ message_count }}</div>
+                        <div class="text-muted">Stored Messages</div>
+                    </div>
+                </div>
+                <hr>
+                <div class="row">
+                    <div class="col-md-6">
+                        <small class="text-muted">Insight Frequency:</small>
+                        <span>Every {{ user.insight_generation_frequency }} messages</span>
+                    </div>
+                    <div class="col-md-6">
+                        <small class="text-muted">Messages Since Last Insight:</small>
+                        <span>{{ user.messages_since_last_insight }}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Insights -->
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-lightbulb"></i> Active Insights ({{ insight_count }})</h5>
+            </div>
+            <div class="card-body">
+                {% if insights_by_category %}
+                    {% for category, insights in insights_by_category.items() %}
+                        <h6 class="text-muted mt-3">{{ category.replace('_', ' ').title() }}</h6>
+                        <div class="list-group list-group-flush">
+                            {% for insight in insights %}
+                                <div class="list-group-item px-0">
+                                    <div class="d-flex justify-content-between">
+                                        <strong>{{ insight.insight_key.replace('_', ' ').title() }}</strong>
+                                        <span class="badge bg-secondary">{{ "%.0f"|format(insight.confidence_score * 100) }}%</span>
+                                    </div>
+                                    <small>{{ insight.insight_value }}</small>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <p class="text-muted text-center py-3">No insights generated yet.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

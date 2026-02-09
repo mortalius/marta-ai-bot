@@ -9,6 +9,9 @@ A sophisticated Telegram bot powered by Anthropic's Claude AI, featuring convers
 - **DateTime Awareness**: Claude always knows the current date and time
 - **Conversation Memory**: Maintains conversation history and context across sessions
 - **Insight Generation**: Analyzes conversations to provide personalized insights and summaries
+- **Admin Dashboard**: Web-based admin panel (Flask + Bootstrap 5) for user management — approve, block, delete users
+- **Telegram Formatting**: Claude's Markdown responses are converted to Telegram-compatible HTML (bold, italic, code, links, blockquotes)
+- **Privacy-First Logging**: User message content is never written to log files — only metadata (user ID, timestamps, token counts)
 - **Persistent Storage**: SQLite database for storing user data, conversations, and insights
 - **Structured Logging**: Comprehensive logging system for monitoring and debugging
 - **Async Architecture**: Built on asynchronous Python for optimal performance
@@ -19,23 +22,24 @@ A sophisticated Telegram bot powered by Anthropic's Claude AI, featuring convers
 telegram-ai-bot/
 ├── src/
 │   ├── __init__.py
-│   ├── bot/              # Telegram bot handlers and commands
-│   │   └── __init__.py
-│   ├── ai/               # Claude API client and prompt templates
-│   │   └── __init__.py
-│   ├── tools/            # Tool use framework (weather, search, web fetch)
-│   │   └── __init__.py
-│   ├── database/         # Database models and schema
-│   │   └── __init__.py
-│   ├── services/         # Business logic services
-│   │   └── __init__.py
-│   └── utils/            # Configuration and logging utilities
-│       └── __init__.py
-├── data/                 # Database storage
-├── logs/                 # Application logs
-├── .env.example          # Example environment variables
-├── requirements.txt      # Python dependencies
-└── README.md            # This file
+│   ├── main.py               # Entry point, wiring, startup
+│   ├── admin/                # Web admin dashboard (Flask)
+│   │   ├── app.py            # Flask app factory
+│   │   ├── auth.py           # Session-based authentication
+│   │   ├── routes.py         # Admin route handlers
+│   │   └── templates/        # Jinja2 templates (Bootstrap 5)
+│   ├── bot/                  # Telegram bot handlers and commands
+│   ├── ai/                   # Claude API client and prompt templates
+│   ├── tools/                # Tool use framework (weather, search, web fetch)
+│   ├── database/             # Database models and repository
+│   ├── services/             # Business logic services
+│   └── utils/                # Config, logging, Markdown→HTML formatter
+├── migrations/               # SQL migration scripts
+├── data/                     # Database storage
+├── logs/                     # Application logs
+├── .env.example              # Example environment variables
+├── requirements.txt          # Python dependencies
+└── README.md                 # This file
 ```
 
 ## Prerequisites
@@ -83,6 +87,12 @@ LOG_FILE=./logs/bot.log
 MAX_CONVERSATION_HISTORY=30
 INSIGHT_GENERATION_FREQUENCY=10
 MIN_CONFIDENCE_SCORE=0.5
+
+# Admin Dashboard (optional)
+ADMIN_ENABLED=true
+ADMIN_PORT=8080
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=your_secure_password
 ```
 
 ## Usage
@@ -92,6 +102,38 @@ MIN_CONFIDENCE_SCORE=0.5
 ```bash
 python -m src.main
 ```
+
+### Admin Dashboard
+
+The bot includes an optional web-based admin panel for managing users (approve, block, delete).
+
+1. Add the following to your `.env`:
+```env
+ADMIN_ENABLED=true
+ADMIN_PORT=8080
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=your_secure_password
+```
+
+2. Start the bot as usual — the admin dashboard starts automatically alongside it:
+```bash
+python -m src.main
+```
+
+3. Open in your browser:
+```
+http://localhost:8080
+```
+
+4. Log in with the username and password from `.env`.
+
+> If `ADMIN_PASSWORD` is not set, a random password is generated and printed to the console on startup.
+
+**Features:**
+- User list with status filter (Approved / Pending / Blocked) and search
+- Approve, block, unblock, and delete users with one click
+- User detail page with message stats, insight frequency, and active insights
+- Rate-limited login (5 attempts per 5 minutes)
 
 ### Available Commands
 
@@ -122,6 +164,10 @@ python -m src.main
 | `MIN_CONFIDENCE_SCORE` | Minimum insight confidence for display (0.0-1.0) | `0.5` |
 | `TAVILY_API_KEY` | Tavily API key for web search tool | Optional |
 | `WEB_FETCH_MAX_LENGTH` | Max characters to extract from web pages | `5000` |
+| `ADMIN_ENABLED` | Enable web admin dashboard | `false` |
+| `ADMIN_PORT` | Admin dashboard port | `8080` |
+| `ADMIN_USERNAME` | Admin login username | `admin` |
+| `ADMIN_PASSWORD` | Admin login password | Auto-generated if not set |
 
 ## Development
 
@@ -149,36 +195,43 @@ mypy src/
 ### Core Components
 
 1. **Bot Layer** (`src/bot/`)
-   - Telegram bot handlers
+   - Telegram bot handlers (with Markdown→HTML formatting)
    - Command processing
    - Message routing
+   - DB-based user authorization (approve/block workflow)
 
-2. **AI Layer** (`src/ai/`)
+2. **Admin Dashboard** (`src/admin/`)
+   - Flask web app with Bootstrap 5 UI
+   - User management: approve, block, unblock, delete
+   - User detail view with stats and insights
+   - Session-based auth with rate-limited login
+
+3. **AI Layer** (`src/ai/`)
    - Claude API client (with tool use execution loop)
    - Prompt templates
    - Context manager (with datetime injection)
 
-3. **Tools Layer** (`src/tools/`)
+4. **Tools Layer** (`src/tools/`)
    - Weather tool (Open-Meteo API, no key required)
    - Web search tool (Tavily API, optional)
    - Web fetch tool (trafilatura content extraction)
    - Insight tools (update profile, forget fact via Haiku semantic matching)
 
-4. **Database Layer** (`src/database/`)
-   - SQLite models
-   - Schema definitions
-   - Database migrations
+5. **Database Layer** (`src/database/`)
+   - SQLite models (users with approval/block status)
+   - Repository pattern with admin query methods
+   - SQL migration scripts
 
-5. **Services Layer** (`src/services/`)
+6. **Services Layer** (`src/services/`)
    - Conversation management
    - Context tracking
    - Insight generation
    - Memory service
 
-6. **Utils Layer** (`src/utils/`)
+7. **Utils Layer** (`src/utils/`)
    - Configuration management
-   - Logging setup
-   - Helper functions
+   - Logging setup (privacy-safe: no message content in logs)
+   - Markdown→Telegram HTML formatter
 
 ### Data Flow
 
@@ -197,7 +250,7 @@ User Message → Telegram Bot → Conversation Service → Context Manager
 
 ## Database Schema
 
-- **Users**: User profiles, preferences, and insight counters
+- **Users**: User profiles, preferences, insight counters, approval/block status (`is_approved`, `is_blocked`)
 - **Conversations**: Message history (user/assistant roles with timestamps)
 - **Insights**: Generated insights by category with confidence scores
 - **Insight Generation Log**: Tracks generation runs, timing, and statistics
@@ -228,7 +281,10 @@ The bot uses Anthropic's Claude API with the following features:
 - Use `.gitignore` to exclude `.env` files from version control
 - Implement rate limiting to prevent API abuse
 - Validate and sanitize user inputs
-- Encrypt sensitive data in the database
+- Admin dashboard protected by username/password with rate-limited login
+- Admin panel runs on a separate port (not exposed to Telegram webhook)
+- User message content is never logged — only metadata (user ID, token counts)
+- DB-based user authorization: users must be approved before they can chat
 
 ## Troubleshooting
 

@@ -7,10 +7,13 @@ to the conversation service.
 
 from typing import Optional
 from telegram import Update
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from ..services.conversation_service import ConversationService
+from ..database.repository import UserRepository
 from ..utils.config import Config
+from ..utils.formatter import markdown_to_telegram_html, split_html_message
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -19,15 +22,22 @@ logger = get_logger(__name__)
 class MessageHandler:
     """Handler for processing user messages."""
 
-    def __init__(self, conversation_service: ConversationService, config: Config):
+    def __init__(
+        self,
+        conversation_service: ConversationService,
+        user_repository: UserRepository,
+        config: Config,
+    ):
         """
         Initialize the message handler.
 
         Args:
             conversation_service: ConversationService instance
+            user_repository: UserRepository instance
             config: Configuration instance
         """
         self.conversation_service = conversation_service
+        self.user_repository = user_repository
         self.config = config
         logger.info("MessageHandler initialized")
 
@@ -52,20 +62,25 @@ class MessageHandler:
         username = user.username
         message_text = update.message.text
 
-        # Security: Check if user is allowed
-        if self.config.allowed_user_ids is not None:
-            if user_id not in self.config.allowed_user_ids:
-                logger.warning(
-                    f"⛔ Unauthorized access attempt from user {user_id} "
-                    f"(@{username}) - message: {message_text[:50]}"
-                )
-                await update.message.reply_text(
-                    "⛔ Access Denied\n\n"
-                    "This is a private bot. You are not authorized to use it."
-                )
-                return
+        # Register user in DB so admin can see them (even if not yet approved)
+        self.user_repository.get_or_create_user(
+            user_id, username,
+            first_name=user.first_name,
+            last_name=user.last_name,
+        )
 
-        logger.info(f"Received message from user {user_id}: {message_text[:50]}...")
+        # Security: Check if user is allowed (DB-based approval + env whitelist)
+        if not self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+            logger.warning(
+                f"⛔ Unauthorized access attempt from user {user_id} (@{username})"
+            )
+            await update.message.reply_text(
+                "⛔ Access Denied\n\n"
+                "This is a private bot. Your access request is pending approval."
+            )
+            return
+
+        logger.info(f"Received message from user {user_id} (@{username})")
 
         try:
             # Show typing indicator
@@ -96,9 +111,17 @@ class MessageHandler:
                 notification_callback=_notify,
             )
 
-            # Send response
+            # Send response with Telegram HTML formatting
             response_text = result["response"]
-            await update.message.reply_text(response_text)
+            formatted_response = markdown_to_telegram_html(response_text)
+            for chunk in split_html_message(formatted_response):
+                try:
+                    await update.message.reply_text(chunk, parse_mode="HTML")
+                except BadRequest:
+                    # Fallback: send as plain text if HTML parsing fails
+                    for plain_chunk in split_html_message(response_text):
+                        await update.message.reply_text(plain_chunk)
+                    break
 
             # If insights were generated, notify user
             if result.get("insights_generated", False):
@@ -128,6 +151,7 @@ class MessageHandler:
 
 def create_message_handler(
     conversation_service: ConversationService,
+    user_repository: UserRepository,
     config: Config,
 ) -> MessageHandler:
     """
@@ -135,9 +159,10 @@ def create_message_handler(
 
     Args:
         conversation_service: ConversationService instance
+        user_repository: UserRepository instance
         config: Configuration instance
 
     Returns:
         MessageHandler instance
     """
-    return MessageHandler(conversation_service, config)
+    return MessageHandler(conversation_service, user_repository, config)
