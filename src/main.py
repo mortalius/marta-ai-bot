@@ -96,6 +96,7 @@ class TelegramAIBot:
         try:
             self.db_manager = DatabaseManager(self.config.database_url)
             self.db_manager.create_tables()
+            self.db_manager.run_migrations()
             self.session = self.db_manager.get_session()
             logger.info("Database initialized successfully")
         except Exception as e:

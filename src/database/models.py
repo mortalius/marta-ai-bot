@@ -37,7 +37,7 @@ class User(Base):
     last_name = Column(String(255), nullable=True)
     total_messages = Column(Integer, default=0, nullable=False)
     last_message_timestamp = Column(DateTime, nullable=True)
-    insight_generation_frequency = Column(Integer, default=10, nullable=False)
+    insight_generation_frequency = Column(Integer, nullable=True, default=None)
     messages_since_last_insight = Column(Integer, default=0, nullable=False)
     is_approved = Column(Boolean, default=False, nullable=False)
     is_blocked = Column(Boolean, default=False, nullable=False)

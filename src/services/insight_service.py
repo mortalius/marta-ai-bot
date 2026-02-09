@@ -17,6 +17,7 @@ from ..database.repository import (
     InsightGenerationLogRepository,
 )
 from ..utils.logger import get_logger
+from ..utils.config import get_config
 
 logger = get_logger(__name__)
 
@@ -90,15 +91,21 @@ class InsightService:
         user = self.user_repo.get_or_create_user(user_id, username)
 
         # Check if insights should be generated
-        if not force and not self.user_repo.should_generate_insights(user_id):
+        try:
+            config = get_config()
+            default_freq = config.insight_generation_frequency
+        except RuntimeError:
+            default_freq = 10
+        effective_frequency = user.insight_generation_frequency if user.insight_generation_frequency is not None else default_freq
+        if not force and not self.user_repo.should_generate_insights(user_id, default_freq):
             logger.info(
                 f"Insight generation not due for user {user_id}: "
-                f"{user.messages_since_last_insight}/{user.insight_generation_frequency} messages"
+                f"{user.messages_since_last_insight}/{effective_frequency} messages"
             )
             return {
                 "generated": False,
                 "reason": "Not due for insight generation",
-                "messages_until_next": user.insight_generation_frequency
+                "messages_until_next": effective_frequency
                 - user.messages_since_last_insight,
             }
 
@@ -402,7 +409,12 @@ class InsightService:
         Returns:
             Generation results dictionary or None if not generated
         """
-        if self.user_repo.should_generate_insights(user_id):
+        try:
+            config = get_config()
+            default_freq = config.insight_generation_frequency
+        except RuntimeError:
+            default_freq = 10
+        if self.user_repo.should_generate_insights(user_id, default_freq):
             try:
                 return await self.generate_and_store_insights(user_id, username)
             except Exception as e:

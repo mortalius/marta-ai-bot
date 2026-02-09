@@ -11,4 +11,4 @@ wheels/
 .env
 .claude/settings.local.json
 
-logs/
+logs/**

@@ -319,9 +319,15 @@ class CommandHandler:
             if recent_count > 0:
                 stats_message += f"\n📝 Recent Messages: {recent_count}\n"
 
+            is_custom = summary.get("is_custom_frequency", False)
+            freq_label = f"Every {insight_frequency} messages"
+            if is_custom:
+                freq_label += " (custom)"
+            else:
+                freq_label += " (global default)"
             stats_message += (
                 f"\n⚙️ <b>Settings</b>\n"
-                f"Insight Frequency: Every {insight_frequency} messages\n"
+                f"Insight Frequency: {freq_label}\n"
             )
 
             stats_message += (
@@ -359,26 +365,52 @@ class CommandHandler:
 
         logger.info(f"User {user_id} requested to set frequency")
 
+        # Get current user state
+        db_user = self.user_repository.get_user(user_id)
+        current_is_custom = db_user and db_user.insight_generation_frequency is not None
+        global_default = self.config.insight_generation_frequency
+
         # Check if frequency argument is provided
         if not context.args or len(context.args) == 0:
+            current_freq = db_user.insight_generation_frequency if current_is_custom else global_default
+            freq_source = "custom" if current_is_custom else f"global default"
             usage_msg = (
                 "⚙️ <b>Set Insight Generation Frequency</b>\n\n"
-                "<b>Usage:</b> /set_frequency &lt;number&gt;\n\n"
+                "<b>Usage:</b>\n"
+                "  /set_frequency &lt;number&gt; — set custom frequency\n"
+                "  /set_frequency default — reset to global default\n\n"
                 "<b>Example:</b> /set_frequency 15\n\n"
                 "This sets how many messages should be exchanged before I generate "
                 "new insights about you.\n\n"
                 "<b>Recommended Values:</b>\n"
                 "• 5-10: Frequent updates (more insights, potentially less stable)\n"
-                "• 10-15: Balanced (default: 10)\n"
+                f"• 10-15: Balanced (global default: {global_default})\n"
                 "• 15-25: Less frequent (more stable insights)\n\n"
-                "Current frequency: You can check this with /stats"
+                f"Current frequency: {current_freq} ({freq_source})"
             )
             await update.message.reply_text(usage_msg, parse_mode="HTML")
             return
 
         try:
+            arg = context.args[0].strip().lower()
+
+            # Handle reset to default
+            if arg == "default":
+                updated_user = self.user_repository.reset_insight_frequency(user_id)
+                if updated_user:
+                    success_msg = (
+                        "✅ <b>Frequency Reset to Default</b>\n\n"
+                        f"Now using global default: Every {global_default} messages\n\n"
+                        f"Current progress: {updated_user.messages_since_last_insight}/{global_default} messages"
+                    )
+                    await update.message.reply_text(success_msg, parse_mode="HTML")
+                    logger.info(f"Reset insight frequency for user {user_id} to global default")
+                else:
+                    await update.message.reply_text("Sorry, I couldn't reset your frequency setting.")
+                return
+
             # Parse frequency value
-            frequency = int(context.args[0])
+            frequency = int(arg)
 
             # Validate frequency
             if frequency < 5:
@@ -405,10 +437,11 @@ class CommandHandler:
             if updated_user:
                 success_msg = (
                     "✅ <b>Frequency Updated Successfully</b>\n\n"
-                    f"New insight generation frequency: Every {frequency} messages\n\n"
+                    f"New insight generation frequency: Every {frequency} messages (custom)\n\n"
                     f"Current progress: {updated_user.messages_since_last_insight}/{frequency} messages\n\n"
                     f"I'll generate new insights about you after "
-                    f"{frequency - updated_user.messages_since_last_insight} more messages."
+                    f"{frequency - updated_user.messages_since_last_insight} more messages.\n\n"
+                    f"Use /set_frequency default to reset to global default ({global_default})."
                 )
                 await update.message.reply_text(success_msg, parse_mode="HTML")
                 logger.info(f"Updated insight frequency for user {user_id} to {frequency}")
@@ -418,8 +451,10 @@ class CommandHandler:
 
         except ValueError:
             error_msg = (
-                "⚠️ Invalid frequency value. Please provide a number.\n\n"
-                "Example: /set_frequency 15"
+                "⚠️ Invalid frequency value. Please provide a number or 'default'.\n\n"
+                "Examples:\n"
+                "  /set_frequency 15\n"
+                "  /set_frequency default"
             )
             await update.message.reply_text(error_msg)
         except Exception as e:

@@ -15,6 +15,7 @@ from sqlalchemy import create_engine, func, desc
 from sqlalchemy.orm import sessionmaker
 
 from ..database.models import User, Conversation, Insight
+from ..utils.config import get_config
 from .auth import login_required, check_credentials
 
 admin_bp = Blueprint("admin", __name__)
@@ -172,12 +173,24 @@ def user_detail(user_id):
                 insights_by_category[insight.category] = []
             insights_by_category[insight.category].append(insight)
 
+        try:
+            config = get_config()
+            default_freq = config.insight_generation_frequency
+        except RuntimeError:
+            default_freq = 10
+        effective_frequency = (
+            user.insight_generation_frequency
+            if user.insight_generation_frequency is not None
+            else default_freq
+        )
+
         return render_template(
             "user_detail.html",
             user=user,
             message_count=message_count,
             insight_count=insight_count,
             insights_by_category=insights_by_category,
+            effective_frequency=effective_frequency,
         )
     finally:
         db.close()

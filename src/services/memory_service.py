@@ -345,18 +345,19 @@ class MemoryService:
             logger.error(f"Error retrieving insight summary for user {user_id}: {e}")
             return {}
 
-    def should_generate_insights(self, user_id: int) -> bool:
+    def should_generate_insights(self, user_id: int, default_frequency: int = 10) -> bool:
         """
         Check if insights should be generated for a user.
 
         Args:
             user_id: Telegram user ID
+            default_frequency: Global default frequency from config
 
         Returns:
             True if insights should be generated, False otherwise
         """
         try:
-            return self.user_repo.should_generate_insights(user_id)
+            return self.user_repo.should_generate_insights(user_id, default_frequency)
 
         except Exception as e:
             logger.error(

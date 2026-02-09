@@ -140,7 +140,6 @@ class ConversationService:
             user = self.user_repo.get_or_create_user(
                 user_id, username,
                 first_name=first_name, last_name=last_name,
-                insight_generation_frequency=self.config.insight_generation_frequency,
             )
 
             # Retrieve memory context
@@ -224,7 +223,7 @@ class ConversationService:
 
             # Check if insights should be generated (non-blocking)
             insights_triggered = False
-            if self.memory_service.should_generate_insights(user_id):
+            if self.memory_service.should_generate_insights(user_id, self.config.insight_generation_frequency):
                 logger.info(
                     f"Triggering background insight generation for user {user_id} "
                     f"after message processing"
@@ -317,13 +316,20 @@ class ConversationService:
             # Get insight summary
             insight_summary = self.insight_service.get_insight_summary(user_id)
 
+            effective_frequency = (
+                user.insight_generation_frequency
+                if user.insight_generation_frequency is not None
+                else self.config.insight_generation_frequency
+            )
+
             return {
                 "user_id": user_id,
                 "exists": True,
                 "username": user.username,
                 "total_messages": total_messages,
                 "messages_since_last_insight": user.messages_since_last_insight,
-                "insight_generation_frequency": user.insight_generation_frequency,
+                "insight_generation_frequency": effective_frequency,
+                "is_custom_frequency": user.insight_generation_frequency is not None,
                 "last_message_timestamp": (
                     user.last_message_timestamp.isoformat()
                     if user.last_message_timestamp

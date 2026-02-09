@@ -122,7 +122,7 @@
                 <div class="row">
                     <div class="col-md-6">
                         <small class="text-muted">Insight Frequency:</small>
-                        <span>Every {{ user.insight_generation_frequency }} messages</span>
+                        <span>Every {{ effective_frequency }} messages{% if user.insight_generation_frequency is not none %} (custom){% else %} (global default){% endif %}</span>
                     </div>
                     <div class="col-md-6">
                         <small class="text-muted">Messages Since Last Insight:</small>

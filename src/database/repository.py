@@ -42,6 +42,59 @@ class DatabaseManager:
         Base.metadata.create_all(bind=self.engine)
         logger.info("Database tables created successfully")
 
+    def run_migrations(self):
+        """Run ad-hoc schema migrations for SQLite."""
+        from sqlalchemy import text, inspect
+        inspector = inspect(self.engine)
+
+        if "users" in inspector.get_table_names():
+            columns = {col["name"]: col for col in inspector.get_columns("users")}
+            freq_col = columns.get("insight_generation_frequency")
+
+            if freq_col is not None and freq_col.get("nullable") is False:
+                # Migration: rebuild users table to make insight_generation_frequency
+                # nullable and reset all values to NULL (use global default).
+                # SQLite doesn't support ALTER COLUMN, so we rebuild the table.
+                with self.engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE users RENAME TO _users_migrate"))
+                    conn.execute(text("""
+                        CREATE TABLE users (
+                            user_id INTEGER NOT NULL PRIMARY KEY,
+                            username VARCHAR(255),
+                            first_name VARCHAR(255),
+                            last_name VARCHAR(255),
+                            total_messages INTEGER NOT NULL DEFAULT 0,
+                            last_message_timestamp DATETIME,
+                            insight_generation_frequency INTEGER,
+                            messages_since_last_insight INTEGER NOT NULL DEFAULT 0,
+                            is_approved BOOLEAN NOT NULL DEFAULT 0,
+                            is_blocked BOOLEAN NOT NULL DEFAULT 0,
+                            is_active BOOLEAN NOT NULL DEFAULT 1,
+                            created_at DATETIME NOT NULL,
+                            updated_at DATETIME NOT NULL
+                        )
+                    """))
+                    conn.execute(text("""
+                        INSERT INTO users (user_id, username, first_name, last_name,
+                            total_messages, last_message_timestamp, insight_generation_frequency,
+                            messages_since_last_insight, is_approved, is_blocked, is_active,
+                            created_at, updated_at)
+                        SELECT user_id, username, first_name, last_name,
+                            total_messages, last_message_timestamp, NULL,
+                            messages_since_last_insight, is_approved, is_blocked, is_active,
+                            created_at, updated_at
+                        FROM _users_migrate
+                    """))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_user_id ON users (user_id)"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_user_active ON users (is_active)"))
+                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_user_last_message ON users (last_message_timestamp)"))
+                    conn.execute(text("DROP TABLE _users_migrate"))
+                logger.info(
+                    "Migration: rebuilt users table with nullable insight_generation_frequency, "
+                    "all values reset to NULL (will use global default)"
+                )
+
     def get_session(self) -> Session:
         """
         Get a new database session.
@@ -100,7 +153,6 @@ class UserRepository(BaseRepository):
         username: Optional[str] = None,
         first_name: Optional[str] = None,
         last_name: Optional[str] = None,
-        insight_generation_frequency: int = 10,
     ) -> User:
         """
         Create a new user.
@@ -110,7 +162,6 @@ class UserRepository(BaseRepository):
             username: Telegram username (optional)
             first_name: Telegram first name (optional)
             last_name: Telegram last name (optional)
-            insight_generation_frequency: Number of messages between insight generations
 
         Returns:
             Created User instance
@@ -123,7 +174,6 @@ class UserRepository(BaseRepository):
             username=username,
             first_name=first_name,
             last_name=last_name,
-            insight_generation_frequency=insight_generation_frequency,
         )
         self.session.add(user)
         try:
@@ -150,7 +200,6 @@ class UserRepository(BaseRepository):
     def get_or_create_user(
         self, user_id: int, username: Optional[str] = None,
         first_name: Optional[str] = None, last_name: Optional[str] = None,
-        insight_generation_frequency: int = 10,
     ) -> User:
         """
         Get existing user or create if doesn't exist.
@@ -161,14 +210,13 @@ class UserRepository(BaseRepository):
             username: Telegram username (optional)
             first_name: Telegram first name (optional)
             last_name: Telegram last name (optional)
-            insight_generation_frequency: Default frequency for new users
 
         Returns:
             User instance
         """
         user = self.get_user(user_id)
         if not user:
-            user = self.create_user(user_id, username, first_name, last_name, insight_generation_frequency)
+            user = self.create_user(user_id, username, first_name, last_name)
         else:
             changed = False
             if username and user.username != username:
@@ -225,7 +273,7 @@ class UserRepository(BaseRepository):
 
     def update_insight_frequency(self, user_id: int, frequency: int) -> Optional[User]:
         """
-        Update the insight generation frequency for a user.
+        Update the insight generation frequency for a user (custom override).
 
         Args:
             user_id: Telegram user ID
@@ -238,8 +286,42 @@ class UserRepository(BaseRepository):
         if user:
             user.insight_generation_frequency = frequency
             self.commit()
-            logger.debug(f"Updated insight frequency for user {user_id} to {frequency}")
+            logger.debug(f"Updated insight frequency for user {user_id} to {frequency} (custom)")
         return user
+
+    def reset_insight_frequency(self, user_id: int) -> Optional[User]:
+        """
+        Reset insight generation frequency to global default (NULL in DB).
+
+        Args:
+            user_id: Telegram user ID
+
+        Returns:
+            Updated User instance or None if not found
+        """
+        user = self.get_user(user_id)
+        if user:
+            user.insight_generation_frequency = None
+            self.commit()
+            logger.debug(f"Reset insight frequency for user {user_id} to global default")
+        return user
+
+    def get_effective_frequency(self, user_id: int, default_frequency: int) -> int:
+        """
+        Get effective insight generation frequency for a user.
+        Returns user's custom value if set, otherwise the global default.
+
+        Args:
+            user_id: Telegram user ID
+            default_frequency: Global default from config
+
+        Returns:
+            Effective frequency value
+        """
+        user = self.get_user(user_id)
+        if user and user.insight_generation_frequency is not None:
+            return user.insight_generation_frequency
+        return default_frequency
 
     def is_user_allowed(self, user_id: int, allowed_user_ids: Optional[List[int]] = None) -> bool:
         """
@@ -346,12 +428,15 @@ class UserRepository(BaseRepository):
         logger.info(f"Deleted user {user_id} and all related data")
         return True
 
-    def should_generate_insights(self, user_id: int) -> bool:
+    def should_generate_insights(self, user_id: int, default_frequency: int = 10) -> bool:
         """
         Check if insights should be generated for user.
 
+        Uses user's custom frequency if set, otherwise the global default.
+
         Args:
             user_id: Telegram user ID
+            default_frequency: Global default frequency from config
 
         Returns:
             True if insights should be generated, False otherwise
@@ -359,9 +444,8 @@ class UserRepository(BaseRepository):
         user = self.get_user(user_id)
         if not user:
             return False
-        return (
-            user.messages_since_last_insight >= user.insight_generation_frequency
-        )
+        frequency = user.insight_generation_frequency if user.insight_generation_frequency is not None else default_frequency
+        return user.messages_since_last_insight >= frequency
 
 
 
