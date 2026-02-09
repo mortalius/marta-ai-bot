@@ -31,7 +31,15 @@ class Message:
     content: str
 
 
-MAX_TOOL_ITERATIONS = 10
+# ── Client tuning constants ──────────────────────────────────────────
+MAX_TOOL_ITERATIONS = 10        # Max tool-use round-trips per message
+MAX_RETRIES = 3                 # Built-in retry with exponential backoff
+
+# httpx timeout values (seconds)
+TIMEOUT_DEFAULT = 120.0         # Fallback for any unspecified category
+TIMEOUT_CONNECT = 10.0          # TCP + TLS handshake
+TIMEOUT_READ = 120.0            # Waiting for response body (long for tool use)
+TIMEOUT_WRITE = 10.0            # Sending request body
 
 
 class ClaudeClient:
@@ -49,16 +57,15 @@ class ClaudeClient:
         """
         self.config = config
 
-        # Use AsyncAnthropic with built-in retry and timeout
         self.client = AsyncAnthropic(
             api_key=config.anthropic_api_key,
-            max_retries=3,  # Built-in retry with exponential backoff
+            max_retries=MAX_RETRIES,
             timeout=httpx.Timeout(
-                30.0,          # Default timeout (first positional arg)
-                connect=5.0,   # Connection timeout
-                read=20.0,     # Read timeout
-                write=5.0      # Write timeout
-            )
+                TIMEOUT_DEFAULT,
+                connect=TIMEOUT_CONNECT,
+                read=TIMEOUT_READ,
+                write=TIMEOUT_WRITE,
+            ),
         )
 
         self.model = config.claude_model
