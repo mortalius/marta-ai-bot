@@ -1310,3 +1310,243 @@ telegram.error.NetworkError: httpx.RemoteProtocolError: Server disconnected with
 2026-02-09 22:57:06 - __main__ - INFO - Stopping application...
 2026-02-09 22:57:06 - __main__ - INFO - Closing database session...
 2026-02-09 22:57:06 - __main__ - INFO - Bot shutdown complete
+2026-02-10 00:05:45 - __main__ - INFO - ==================================================
+2026-02-10 00:05:45 - __main__ - INFO - Telegram AI Bot starting up
+2026-02-10 00:05:45 - __main__ - INFO - ==================================================
+2026-02-10 00:05:45 - __main__ - INFO -   telegram_bot_token: 84588438...ogWA
+2026-02-10 00:05:45 - __main__ - INFO -   anthropic_api_key:  sk-ant-api03...AwAA
+2026-02-10 00:05:45 - __main__ - INFO -   allowed_user_ids:   [239542499, 1347934, 5093027277]
+2026-02-10 00:05:45 - __main__ - INFO -   claude_model:       claude-sonnet-4-5-20250929
+2026-02-10 00:05:45 - __main__ - INFO -   claude_max_tokens:  4096
+2026-02-10 00:05:45 - __main__ - INFO -   claude_temperature: 0.7
+2026-02-10 00:05:45 - __main__ - INFO -   database_url:       sqlite:///./data/bot_database.db
+2026-02-10 00:05:45 - __main__ - INFO -   log_level:          INFO
+2026-02-10 00:05:45 - __main__ - INFO -   log_file:           ./logs/bot.log
+2026-02-10 00:05:45 - __main__ - INFO -   max_conversation_history: 30
+2026-02-10 00:05:45 - __main__ - INFO -   insight_generation_frequency: 15
+2026-02-10 00:05:45 - __main__ - INFO -   min_confidence_score: 0.5
+2026-02-10 00:05:45 - __main__ - INFO -   tavily_api_key:     ***K9hk
+2026-02-10 00:05:45 - __main__ - INFO -   web_fetch_max_length: 5000
+2026-02-10 00:05:45 - __main__ - INFO -   haiku_model:        claude-haiku-4-5-20251001
+2026-02-10 00:05:45 - __main__ - INFO -   message_buffer_delay_ms: 500
+2026-02-10 00:05:45 - __main__ - INFO - ==================================================
+2026-02-10 00:05:45 - src.database.repository - INFO - Database manager initialized with URL: sqlite:///./data/bot_database.db
+2026-02-10 00:05:45 - src.database.repository - INFO - Database tables created successfully
+2026-02-10 00:05:45 - __main__ - INFO - Database initialized successfully
+2026-02-10 00:05:45 - src.ai.claude_client - INFO - Initialized async Claude client with model=claude-sonnet-4-5-20250929, max_tokens=4096, temperature=0.7
+2026-02-10 00:05:45 - __main__ - INFO - Claude AI client initialized with model: claude-sonnet-4-5-20250929
+2026-02-10 00:05:45 - __main__ - INFO - All repositories initialized
+2026-02-10 00:05:45 - src.ai.context_manager - INFO - ContextManager initialized with max_context_messages=30
+2026-02-10 00:05:45 - __main__ - INFO - Context manager initialized
+2026-02-10 00:05:45 - src.services.memory_service - INFO - MemoryService initialized
+2026-02-10 00:05:45 - __main__ - INFO - Memory service initialized
+2026-02-10 00:05:45 - src.ai.insight_generator - INFO - InsightGenerator initialized
+2026-02-10 00:05:45 - __main__ - INFO - Insight generator initialized
+2026-02-10 00:05:45 - src.services.insight_service - INFO - InsightService initialized
+2026-02-10 00:05:45 - __main__ - INFO - Insight service initialized
+2026-02-10 00:05:45 - src.tools.base - INFO - Registered tool: get_weather
+2026-02-10 00:05:45 - src.tools.base - INFO - Registered tool: web_search
+2026-02-10 00:05:45 - src.tools.base - INFO - Registered tool: web_fetch
+2026-02-10 00:05:45 - src.tools.base - INFO - Registered tool: update_insights
+2026-02-10 00:05:45 - src.tools.base - INFO - Registered tool: forget_insight
+2026-02-10 00:05:45 - __main__ - INFO - Tool registry initialized with tools: ['get_weather', 'web_search', 'web_fetch', 'update_insights', 'forget_insight']
+2026-02-10 00:05:45 - src.services.conversation_service - INFO - ConversationService initialized
+2026-02-10 00:05:45 - __main__ - INFO - Conversation service initialized
+2026-02-10 00:05:45 - __main__ - INFO - Telegram bot application created
+2026-02-10 00:05:45 - src.bot.commands - INFO - CommandHandler initialized
+2026-02-10 00:05:45 - __main__ - INFO - Command handlers registered
+2026-02-10 00:05:45 - __main__ - INFO - Message buffer initialized (delay=500ms)
+2026-02-10 00:05:45 - src.bot.handlers - INFO - MessageHandler initialized with message buffering
+2026-02-10 00:05:45 - __main__ - INFO - Message handler registered
+2026-02-10 00:05:45 - __main__ - INFO - Error handler registered
+2026-02-10 00:05:46 - __main__ - INFO - Admin dashboard started on port 8080
+2026-02-10 00:05:46 - __main__ - INFO - Bot initialization complete!
+2026-02-10 00:05:46 - __main__ - INFO - Starting bot polling...
+2026-02-10 00:05:46 - werkzeug - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:8080
+ * Running on http://172.17.58.130:8080
+2026-02-10 00:05:46 - werkzeug - INFO - [33mPress CTRL+C to quit[0m
+2026-02-10 00:05:46 - __main__ - INFO - Bot is now running and polling for updates!
+2026-02-10 00:05:46 - __main__ - INFO - Press Ctrl+C to stop the bot
+2026-02-10 00:07:32 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:07:32 - __main__ - ERROR - Update Update(message=Message(channel_chat_created=False, chat=Chat(first_name='Dmitry', id=239542499, last_name='Aliev', type=<ChatType.PRIVATE>, username='mmmmort'), date=datetime.datetime(2026, 2, 9, 21, 7, 32, tzinfo=<UTC>), delete_chat_photo=False, from_user=User(first_name='Dmitry', id=239542499, is_bot=False, is_premium=True, language_code='ru', last_name='Aliev', username='mmmmort'), group_chat_created=False, message_id=267, supergroup_chat_created=False, text='Кратко о чем пост и что по ссылкам в посте'), update_id=373616564) caused error: 'Message' object has no attribute 'forward_from'
+Traceback (most recent call last):
+  File "/mnt/nexters_lab/mortalius-lab/CHAOS/agents-team-test1/.venv/lib/python3.10/site-packages/telegram/ext/_application.py", line 1264, in process_update
+    await coroutine
+  File "/mnt/nexters_lab/mortalius-lab/CHAOS/agents-team-test1/.venv/lib/python3.10/site-packages/telegram/ext/_handlers/basehandler.py", line 157, in handle_update
+    return await self.callback(update, context)
+  File "/mnt/nexters_lab/mortalius-lab/CHAOS/agents-team-test1/src/bot/handlers.py", line 110, in handle_message
+    update.message.forward_from or update.message.forward_from_chat
+AttributeError: 'Message' object has no attribute 'forward_from'
+2026-02-10 00:07:32 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:07:32 - __main__ - ERROR - Update Update(message=Message(api_kwargs={'forward_from_chat': {'id': -1001457138589, 'title': 'Дизраптор', 'username': 'disruptors_official', 'type': 'channel'}, 'forward_from_message_id': 3248, 'forward_date': 1770648649}, channel_chat_created=False, chat=Chat(first_name='Dmitry', id=239542499, last_name='Aliev', type=<ChatType.PRIVATE>, username='mmmmort'), date=datetime.datetime(2026, 2, 9, 21, 7, 32, tzinfo=<UTC>), delete_chat_photo=False, entities=(MessageEntity(length=23, offset=0, type=<MessageEntityType.BOLD>), MessageEntity(length=9, offset=54, type=<MessageEntityType.TEXT_LINK>, url='https://www.vedomosti.ru/business/articles/2026/02/09/1174851-bank-tochka-kupil-krupnii-servis-analitiki'), MessageEntity(length=9, offset=2808, type=<MessageEntityType.TEXT_LINK>, url='https://t.me/+l7boXXsrK8diZDIy')), forward_origin=MessageOriginChannel(chat=Chat(id=-1001457138589, title='Дизраптор', type=<ChatType.CHANNEL>, username='disruptors_official'), date=datetime.datetime(2026, 2, 9, 14, 50, 49, tzinfo=<UTC>), message_id=3248, type=<MessageOriginType.CHANNEL>), from_user=User(first_name='Dmitry', id=239542499, is_bot=False, is_premium=True, language_code='ru', last_name='Aliev', username='mmmmort'), group_chat_created=False, link_preview_options=LinkPreviewOptions(prefer_small_media=True, url='https://www.vedomosti.ru/business/articles/2026/02/09/1174851-bank-tochka-kupil-krupnii-servis-analitiki'), message_id=268, supergroup_chat_created=False, text='Обращение к Точка Банку\n\nЧуваки, вижу, что вы активно покупаете самые полезные сервисы для бизнеса. Мой канал "Дизраптор" - именно такой, но только в сегменте "контент". Готов продать вам долю.\n\nЛадно, теперь серьезно. Точка полностью выкупила компанию MPSTATS. Это один из крупнейших аналитических сервисов для селлеров. И тут есть два интересных момента:\n\nВо-первых, Точка Банк всё больше превращается из "просто банка для бизнеса" в бизнес-экосистему полного цикла. В сегменте селлеров это особенно заметно. В 2023 году компания купила one-stop-shop для управления продажами, заказами и остатками на маркетплейсах EcomCom, в 2024 - эйай-генератора маркетплейсовых карточек 24AI, а теперь вот MPSTATS.\n\nПолучается, сначала они взяли операционный базис для продавцов, потом прикрутили к нему ИИ-тул для оптимизации продаж, а теперь хотят "склеить" всю маркетплейс-экосистему аналитическим ядром. Также у них единый кабинет селлера есть, и ещё какие-то тематические фичи, в общем дофига всего.\n\nОбычный B2B-банк видит факт "деньги пришли/деньги ушли". Экосистема селлера видит причину, почему они пришли/ушли. И если эта причина "не очень хорошая" - тоже видит. Почему упали продажи, когда селлеру лучше поднять цену, какой канал продвижения не работает и т.д. А значит, способен первым предложить решение. Решение, которое можно завернуть в продукт, расширяя тем самым и свою ценность для бизнеса, и LTV каждого клиента.\n\nВо-вторых, такой расклад может чуть сгладить баланс сил между маркетплейсами и селлерами. Маркетплейсы сейчас мощные и важные, у них сильная позиция (иногда даже слишком сильная, ну вы поняли). Им выгодно, чтобы селлер зависел от площадки, демпинговал ради роста оборотов, покупал встроенную рекламу. При этом, если один селлер вдруг заменится другим - нуууу, в целом окей, устроит.\n\nА B2B-банк заинтересован в длинном LTV. Чтобы клиент стабильно работал, наращивал обороты, имел адекватную маржу. Потому что это уже действующий клиент, а нового ещё привлечь сначала надо. Проблема в том, что не каждый банк может видеть реальную картину - маркетплейсы ведь тоже шарят, какие данные оставить в паблике, а какие скрыть от внешних аналитических систем. И вот здесь как раз прикол MPSTATS. Это один из немногих сервисов с собственной многоуровневой аналитикой. Они не просто выкачивают данные по API, а системно анализируют кучу метрик и изменений - от наличия/отсутствия товаров до цен, изменений карточек и отзывов.\n\nЕсли очень упростить (но суть именно такая), то ценностное предложение Точки к селлерам сейчас звучит так: "Вы получаете не только счёт с банковскими услугами, а "единое окно" по разруливанию вопросиков с маркетплейсами, если вдруг что". А это уже немного модифицированный продуктовый набор, другое восприятие бренда и совершенной иной жизненный цикл каждого клиента.\n\nДизраптор'), update_id=373616565) caused error: 'Message' object has no attribute 'forward_from'
+Traceback (most recent call last):
+  File "/mnt/nexters_lab/mortalius-lab/CHAOS/agents-team-test1/.venv/lib/python3.10/site-packages/telegram/ext/_application.py", line 1264, in process_update
+    await coroutine
+  File "/mnt/nexters_lab/mortalius-lab/CHAOS/agents-team-test1/.venv/lib/python3.10/site-packages/telegram/ext/_handlers/basehandler.py", line 157, in handle_update
+    return await self.callback(update, context)
+  File "/mnt/nexters_lab/mortalius-lab/CHAOS/agents-team-test1/src/bot/handlers.py", line 110, in handle_message
+    update.message.forward_from or update.message.forward_from_chat
+AttributeError: 'Message' object has no attribute 'forward_from'
+2026-02-10 00:09:29 - __main__ - INFO - Received signal SIGINT, initiating shutdown...
+2026-02-10 00:09:33 - __main__ - INFO - Shutting down bot...
+2026-02-10 00:09:33 - __main__ - INFO - Stopping updater...
+2026-02-10 00:09:33 - __main__ - INFO - Stopping application...
+2026-02-10 00:09:33 - __main__ - INFO - Closing database session...
+2026-02-10 00:09:33 - __main__ - INFO - Bot shutdown complete
+2026-02-10 00:09:39 - __main__ - INFO - ==================================================
+2026-02-10 00:09:39 - __main__ - INFO - Telegram AI Bot starting up
+2026-02-10 00:09:39 - __main__ - INFO - ==================================================
+2026-02-10 00:09:39 - __main__ - INFO -   telegram_bot_token: 84588438...ogWA
+2026-02-10 00:09:39 - __main__ - INFO -   anthropic_api_key:  sk-ant-api03...AwAA
+2026-02-10 00:09:39 - __main__ - INFO -   allowed_user_ids:   [239542499, 1347934, 5093027277]
+2026-02-10 00:09:39 - __main__ - INFO -   claude_model:       claude-sonnet-4-5-20250929
+2026-02-10 00:09:39 - __main__ - INFO -   claude_max_tokens:  4096
+2026-02-10 00:09:39 - __main__ - INFO -   claude_temperature: 0.7
+2026-02-10 00:09:39 - __main__ - INFO -   database_url:       sqlite:///./data/bot_database.db
+2026-02-10 00:09:39 - __main__ - INFO -   log_level:          INFO
+2026-02-10 00:09:39 - __main__ - INFO -   log_file:           ./logs/bot.log
+2026-02-10 00:09:39 - __main__ - INFO -   max_conversation_history: 30
+2026-02-10 00:09:39 - __main__ - INFO -   insight_generation_frequency: 15
+2026-02-10 00:09:39 - __main__ - INFO -   min_confidence_score: 0.5
+2026-02-10 00:09:39 - __main__ - INFO -   tavily_api_key:     ***K9hk
+2026-02-10 00:09:39 - __main__ - INFO -   web_fetch_max_length: 5000
+2026-02-10 00:09:39 - __main__ - INFO -   haiku_model:        claude-haiku-4-5-20251001
+2026-02-10 00:09:39 - __main__ - INFO -   message_buffer_delay_ms: 500
+2026-02-10 00:09:39 - __main__ - INFO - ==================================================
+2026-02-10 00:09:39 - src.database.repository - INFO - Database manager initialized with URL: sqlite:///./data/bot_database.db
+2026-02-10 00:09:39 - src.database.repository - INFO - Database tables created successfully
+2026-02-10 00:09:39 - __main__ - INFO - Database initialized successfully
+2026-02-10 00:09:40 - src.ai.claude_client - INFO - Initialized async Claude client with model=claude-sonnet-4-5-20250929, max_tokens=4096, temperature=0.7
+2026-02-10 00:09:40 - __main__ - INFO - Claude AI client initialized with model: claude-sonnet-4-5-20250929
+2026-02-10 00:09:40 - __main__ - INFO - All repositories initialized
+2026-02-10 00:09:40 - src.ai.context_manager - INFO - ContextManager initialized with max_context_messages=30
+2026-02-10 00:09:40 - __main__ - INFO - Context manager initialized
+2026-02-10 00:09:40 - src.services.memory_service - INFO - MemoryService initialized
+2026-02-10 00:09:40 - __main__ - INFO - Memory service initialized
+2026-02-10 00:09:40 - src.ai.insight_generator - INFO - InsightGenerator initialized
+2026-02-10 00:09:40 - __main__ - INFO - Insight generator initialized
+2026-02-10 00:09:40 - src.services.insight_service - INFO - InsightService initialized
+2026-02-10 00:09:40 - __main__ - INFO - Insight service initialized
+2026-02-10 00:09:40 - src.tools.base - INFO - Registered tool: get_weather
+2026-02-10 00:09:40 - src.tools.base - INFO - Registered tool: web_search
+2026-02-10 00:09:40 - src.tools.base - INFO - Registered tool: web_fetch
+2026-02-10 00:09:40 - src.tools.base - INFO - Registered tool: update_insights
+2026-02-10 00:09:40 - src.tools.base - INFO - Registered tool: forget_insight
+2026-02-10 00:09:40 - __main__ - INFO - Tool registry initialized with tools: ['get_weather', 'web_search', 'web_fetch', 'update_insights', 'forget_insight']
+2026-02-10 00:09:40 - src.services.conversation_service - INFO - ConversationService initialized
+2026-02-10 00:09:40 - __main__ - INFO - Conversation service initialized
+2026-02-10 00:09:40 - __main__ - INFO - Telegram bot application created
+2026-02-10 00:09:40 - src.bot.commands - INFO - CommandHandler initialized
+2026-02-10 00:09:40 - __main__ - INFO - Command handlers registered
+2026-02-10 00:09:40 - __main__ - INFO - Message buffer initialized (delay=500ms)
+2026-02-10 00:09:40 - src.bot.handlers - INFO - MessageHandler initialized with message buffering
+2026-02-10 00:09:40 - __main__ - INFO - Message handler registered
+2026-02-10 00:09:40 - __main__ - INFO - Error handler registered
+2026-02-10 00:09:40 - __main__ - INFO - Admin dashboard started on port 8080
+2026-02-10 00:09:40 - __main__ - INFO - Bot initialization complete!
+2026-02-10 00:09:40 - __main__ - INFO - Starting bot polling...
+2026-02-10 00:09:40 - werkzeug - INFO - [31m[1mWARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.[0m
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:8080
+ * Running on http://172.17.58.130:8080
+2026-02-10 00:09:40 - werkzeug - INFO - [33mPress CTRL+C to quit[0m
+2026-02-10 00:09:40 - __main__ - INFO - Bot is now running and polling for updates!
+2026-02-10 00:09:40 - __main__ - INFO - Press Ctrl+C to stop the bot
+2026-02-10 00:10:33 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:10:33 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:10:33 - src.bot.message_buffer - INFO - Flushing buffer for user 239542499: 2 message(s) merged
+2026-02-10 00:10:33 - src.bot.handlers - INFO - Processing 2 merged messages for user 239542499 (@mmmmort)
+2026-02-10 00:10:33 - src.services.conversation_service - INFO - Processing message from user 239542499
+2026-02-10 00:10:33 - src.services.memory_service - INFO - Built memory context for user 239542499: 30 messages, 33 insights
+2026-02-10 00:10:41 - src.ai.claude_client - INFO - Claude API call with tools successful - iterations=1, tool_calls=0, input_tokens=7265, output_tokens=402
+2026-02-10 00:10:41 - src.services.conversation_service - INFO - Processed message for user 239542499: response_length=831, tokens=7667, insights_generated=False
+2026-02-10 00:10:42 - src.bot.handlers - INFO - Successfully processed message for user 239542499: tokens=7667, insights_generated=False
+2026-02-10 00:11:18 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:11:18 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:11:19 - src.bot.message_buffer - INFO - Flushing buffer for user 239542499: 2 message(s) merged
+2026-02-10 00:11:19 - src.bot.handlers - INFO - Processing 2 merged messages for user 239542499 (@mmmmort)
+2026-02-10 00:11:19 - src.services.conversation_service - INFO - Processing message from user 239542499
+2026-02-10 00:11:19 - src.services.memory_service - INFO - Built memory context for user 239542499: 30 messages, 33 insights
+2026-02-10 00:11:21 - src.ai.claude_client - INFO - Claude API call with tools successful - iterations=1, tool_calls=0, input_tokens=7560, output_tokens=24
+2026-02-10 00:11:21 - src.services.conversation_service - INFO - Processed message for user 239542499: response_length=40, tokens=7584, insights_generated=False
+2026-02-10 00:11:21 - src.bot.handlers - INFO - Successfully processed message for user 239542499: tokens=7584, insights_generated=False
+2026-02-10 00:11:28 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:11:29 - src.bot.message_buffer - INFO - Flushing buffer for user 239542499: 1 message(s) merged
+2026-02-10 00:11:29 - src.services.conversation_service - INFO - Processing message from user 239542499
+2026-02-10 00:11:29 - src.services.memory_service - INFO - Built memory context for user 239542499: 30 messages, 33 insights
+2026-02-10 00:11:30 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:11:30 - src.bot.message_buffer - INFO - Flushing buffer for user 239542499: 1 message(s) merged
+2026-02-10 00:11:32 - src.ai.claude_client - INFO - Claude API call with tools successful - iterations=1, tool_calls=0, input_tokens=7467, output_tokens=84
+2026-02-10 00:11:33 - src.services.conversation_service - INFO - Processed message for user 239542499: response_length=145, tokens=7551, insights_generated=False
+2026-02-10 00:11:33 - src.bot.handlers - INFO - Successfully processed message for user 239542499: tokens=7551, insights_generated=False
+2026-02-10 00:11:33 - src.services.conversation_service - INFO - Processing message from user 239542499
+2026-02-10 00:11:33 - src.services.memory_service - INFO - Built memory context for user 239542499: 30 messages, 33 insights
+2026-02-10 00:11:36 - src.ai.claude_client - INFO - Claude API call with tools successful - iterations=1, tool_calls=0, input_tokens=7109, output_tokens=60
+2026-02-10 00:11:36 - src.services.conversation_service - INFO - Processed message for user 239542499: response_length=87, tokens=7169, insights_generated=False
+2026-02-10 00:11:36 - src.bot.handlers - INFO - Successfully processed message for user 239542499: tokens=7169, insights_generated=False
+2026-02-10 00:11:53 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:11:53 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:11:53 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:11:54 - src.bot.message_buffer - INFO - Flushing buffer for user 239542499: 3 message(s) merged
+2026-02-10 00:11:54 - src.bot.handlers - INFO - Processing 3 merged messages for user 239542499 (@mmmmort)
+2026-02-10 00:11:54 - src.services.conversation_service - INFO - Processing message from user 239542499
+2026-02-10 00:11:54 - src.services.memory_service - INFO - Built memory context for user 239542499: 30 messages, 33 insights
+2026-02-10 00:11:57 - src.ai.claude_client - INFO - Claude API call with tools successful - iterations=1, tool_calls=0, input_tokens=7039, output_tokens=73
+2026-02-10 00:11:57 - src.services.conversation_service - INFO - Triggering insight generation for user 239542499 after message processing
+2026-02-10 00:11:57 - src.services.insight_service - INFO - Starting insight generation for user 239542499 (force=False, message_limit=50)
+2026-02-10 00:11:57 - src.ai.insight_generator - INFO - Generating insights from 50 messages (user_info: True, time_period: None)
+2026-02-10 00:12:15 - src.ai.claude_client - INFO - Claude API call successful - input_tokens=8453, output_tokens=703, total_input=44893, total_output=1346
+2026-02-10 00:12:15 - src.ai.insight_generator - INFO - Generated 37 insights across 7 categories in 18.20s (tokens: 703)
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 1, version 8
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 2, version 9
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 3, version 7
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 4, version 9
+2026-02-10 00:12:15 - src.database.repository - INFO - Created insight for user 239542499: preferences/preferences_4
+2026-02-10 00:12:15 - src.database.repository - INFO - Created insight for user 239542499: preferences/preferences_5
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 19, version 6
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 20, version 6
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 28, version 7
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 5, version 9
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 6, version 8
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 7, version 10
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 8, version 8
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 9, version 10
+2026-02-10 00:12:15 - src.database.repository - INFO - Updated insight 41, version 5
+2026-02-10 00:12:15 - src.database.repository - INFO - Created insight for user 239542499: communication_patterns/communication_patterns_6
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 13, version 9
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 14, version 10
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 42, version 5
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 80, version 2
+2026-02-10 00:12:16 - src.database.repository - INFO - Created insight for user 239542499: personal_context/personal_context_6
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 15, version 8
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 16, version 9
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 17, version 10
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 32, version 7
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 33, version 6
+2026-02-10 00:12:16 - src.database.repository - INFO - Created insight for user 239542499: recurring_topics/recurring_topics_5
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 22, version 6
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 23, version 7
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 24, version 6
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 35, version 8
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 45, version 4
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 25, version 8
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 26, version 9
+2026-02-10 00:12:16 - src.database.repository - INFO - Updated insight 37, version 8
+2026-02-10 00:12:16 - src.database.repository - INFO - Deprecated insight 46
+2026-02-10 00:12:16 - src.services.insight_service - INFO - Deprecated 1 stale insights for user 239542499
+2026-02-10 00:12:16 - src.database.repository - INFO - Created insight generation log for user 239542499: created=5, updated=30, deprecated=1
+2026-02-10 00:12:16 - src.services.insight_service - INFO - Insight generation completed for user 239542499 in 18.99s: created=5, updated=30, deprecated=1
+2026-02-10 00:12:16 - src.services.conversation_service - INFO - Processed message for user 239542499: response_length=132, tokens=7112, insights_generated=True
+2026-02-10 00:12:16 - src.bot.handlers - INFO - Successfully processed message for user 239542499: tokens=7112, insights_generated=True
+2026-02-10 00:12:27 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:12:27 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:12:27 - src.bot.handlers - INFO - Received message from user 239542499 (@mmmmort)
+2026-02-10 00:12:28 - src.bot.message_buffer - INFO - Flushing buffer for user 239542499: 3 message(s) merged
+2026-02-10 00:12:28 - src.bot.handlers - INFO - Processing 3 merged messages for user 239542499 (@mmmmort)
+2026-02-10 00:12:28 - src.services.conversation_service - INFO - Processing message from user 239542499
+2026-02-10 00:12:28 - src.services.memory_service - INFO - Built memory context for user 239542499: 30 messages, 37 insights
+2026-02-10 00:12:30 - src.ai.claude_client - INFO - Claude API call with tools successful - iterations=1, tool_calls=0, input_tokens=6622, output_tokens=35
+2026-02-10 00:12:30 - src.services.conversation_service - INFO - Processed message for user 239542499: response_length=64, tokens=6657, insights_generated=False
+2026-02-10 00:12:30 - src.bot.handlers - INFO - Successfully processed message for user 239542499: tokens=6657, insights_generated=False

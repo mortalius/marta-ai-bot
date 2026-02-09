@@ -15,7 +15,7 @@ from telegram import Update
 from telegram.ext import (
     Application,
     CommandHandler,
-    MessageHandler,
+    MessageHandler as TelegramMessageHandler,
     filters,
 )
 
@@ -37,6 +37,7 @@ from .services.conversation_service import ConversationService
 from .tools import ToolRegistry, WeatherTool, WebSearchTool, WebFetchTool, UpdateInsightsTool, ForgetInsightTool
 from .bot.commands import create_command_handler
 from .bot.handlers import create_message_handler
+from .bot.message_buffer import MessageBuffer
 
 logger = get_logger(__name__)
 
@@ -50,6 +51,7 @@ class TelegramAIBot:
         self.db_manager = None
         self.application: Optional[Application] = None
         self.session = None
+        self.message_buffer: Optional[MessageBuffer] = None
         self.shutdown_event = asyncio.Event()
 
     async def initialize(self):
@@ -87,6 +89,7 @@ class TelegramAIBot:
         logger.info(f"  tavily_api_key:     {'***' + c.tavily_api_key[-4:] if c.tavily_api_key else 'not set'}")
         logger.info(f"  web_fetch_max_length: {c.web_fetch_max_length}")
         logger.info(f"  haiku_model:        {c.haiku_model}")
+        logger.info(f"  message_buffer_delay_ms: {c.message_buffer_delay_ms}")
         logger.info("=" * 50)
 
         # Initialize database
@@ -207,16 +210,24 @@ class TelegramAIBot:
             logger.error(f"Failed to register command handlers: {e}")
             raise
 
-        # Register message handler
+        # Register message handler with buffering
         try:
+            self.message_buffer = MessageBuffer(
+                delay_ms=self.config.message_buffer_delay_ms,
+            )
+            logger.info(
+                f"Message buffer initialized (delay={self.config.message_buffer_delay_ms}ms)"
+            )
+
             message_handler = create_message_handler(
                 conversation_service=conversation_service,
                 user_repository=user_repository,
                 config=self.config,
+                message_buffer=self.message_buffer,
             )
 
             self.application.add_handler(
-                MessageHandler(
+                TelegramMessageHandler(
                     filters.TEXT & ~filters.COMMAND,
                     message_handler.handle_message,
                 )
@@ -299,6 +310,10 @@ class TelegramAIBot:
         logger.info("Shutting down bot...")
 
         try:
+            # Cancel pending message buffer timers
+            if self.message_buffer:
+                await self.message_buffer.cancel_all()
+
             if self.application:
                 logger.info("Stopping updater...")
                 if self.application.updater and self.application.updater.running:

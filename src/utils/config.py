@@ -32,6 +32,9 @@ class Config:
     insight_generation_frequency: int = 10
     min_confidence_score: float = 0.5
 
+    # Message buffering
+    message_buffer_delay_ms: int = 500
+
     # Tool settings
     tavily_api_key: Optional[str] = None
     web_fetch_max_length: int = 5000
@@ -91,6 +94,7 @@ class Config:
             tavily_api_key=os.getenv("TAVILY_API_KEY"),
             web_fetch_max_length=int(os.getenv("WEB_FETCH_MAX_LENGTH", "5000")),
             haiku_model=os.getenv("ANTHROPIC_HAIKU_MODEL", "claude-haiku-4-5-20251001"),
+            message_buffer_delay_ms=int(os.getenv("MESSAGE_BUFFER_DELAY_MS", "500")),
             admin_enabled=os.getenv("ADMIN_ENABLED", "false").lower() in ("true", "1", "yes"),
             admin_port=int(os.getenv("ADMIN_PORT", "8080")),
             admin_username=os.getenv("ADMIN_USERNAME", "admin"),
@@ -123,6 +127,9 @@ class Config:
 
         if not 0.0 <= self.min_confidence_score <= 1.0:
             raise ValueError("Min confidence score must be between 0.0 and 1.0")
+
+        if self.message_buffer_delay_ms < 0:
+            raise ValueError("Message buffer delay must be >= 0 (0 disables buffering)")
 
         valid_log_levels = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
         if self.log_level.upper() not in valid_log_levels:

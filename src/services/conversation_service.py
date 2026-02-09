@@ -6,6 +6,7 @@ memory retrieval, context building, and insight generation to create
 personalized, context-aware conversations.
 """
 
+import asyncio
 from typing import Dict, Optional, Any
 from sqlalchemy.orm import Session
 
@@ -221,30 +222,25 @@ class ConversationService:
             # Update user activity
             self.user_repo.update_user_activity(user_id)
 
-            # Check if insights should be generated
-            insights_generated = False
-            insight_result = None
+            # Check if insights should be generated (non-blocking)
+            insights_triggered = False
             if self.memory_service.should_generate_insights(user_id):
                 logger.info(
-                    f"Triggering insight generation for user {user_id} "
+                    f"Triggering background insight generation for user {user_id} "
                     f"after message processing"
                 )
-                try:
-                    insight_result = await self.insight_service.check_and_generate_insights(
-                        user_id, username
+                asyncio.create_task(
+                    self._generate_insights_background(
+                        user_id, username, notification_callback
                     )
-                    insights_generated = insight_result is not None
-                except Exception as e:
-                    logger.error(
-                        f"Failed to generate insights for user {user_id}: {e}",
-                        exc_info=True,
-                    )
+                )
+                insights_triggered = True
 
             logger.info(
                 f"Processed message for user {user_id}: "
                 f"response_length={len(response.content)}, "
                 f"tokens={response.input_tokens + response.output_tokens}, "
-                f"insights_generated={insights_generated}"
+                f"insights_triggered={insights_triggered}"
             )
 
             return {
@@ -252,8 +248,8 @@ class ConversationService:
                 "tokens_used": response.input_tokens + response.output_tokens,
                 "input_tokens": response.input_tokens,
                 "output_tokens": response.output_tokens,
-                "insights_generated": insights_generated,
-                "insight_result": insight_result,
+                "insights_generated": insights_triggered,
+                "insight_result": None,
                 "context_used": {
                     "history_messages": len(conversation_history),
                     "insight_categories": len(active_insights),
@@ -270,6 +266,29 @@ class ConversationService:
                 f"Error processing message for user {user_id}: {e}", exc_info=True
             )
             raise
+
+    async def _generate_insights_background(
+        self,
+        user_id: int,
+        username: Optional[str],
+        notification_callback: Optional[Any] = None,
+    ) -> None:
+        """Run insight generation in the background without blocking the response."""
+        try:
+            result = await self.insight_service.check_and_generate_insights(
+                user_id, username
+            )
+            if result is not None and notification_callback:
+                await notification_callback(
+                    "I've updated my understanding of your preferences based on "
+                    "our recent conversations. You can view your current insights "
+                    "with /insights"
+                )
+        except Exception as e:
+            logger.error(
+                f"Background insight generation failed for user {user_id}: {e}",
+                exc_info=True,
+            )
 
     def get_conversation_summary(self, user_id: int) -> Dict[str, Any]:
         """
