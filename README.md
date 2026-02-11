@@ -14,6 +14,7 @@ A sophisticated Telegram bot powered by Anthropic's Claude AI, featuring convers
 - **Privacy-First Logging**: User message content is never written to log files — only metadata (user ID, timestamps, token counts)
 - **Persistent Storage**: SQLite database for storing user data, conversations, and insights
 - **Structured Logging**: Comprehensive logging system for monitoring and debugging
+- **Message Buffering**: Merges rapid-fire messages (including forwarded) with configurable debounce delay
 - **Async Architecture**: Built on asynchronous Python for optimal performance
 
 ## Project Structure
@@ -87,6 +88,7 @@ LOG_FILE=./logs/bot.log
 MAX_CONVERSATION_HISTORY=30
 INSIGHT_GENERATION_FREQUENCY=10
 MIN_CONFIDENCE_SCORE=0.5
+MESSAGE_BUFFER_DELAY_MS=500
 
 # Admin Dashboard (optional)
 ADMIN_ENABLED=true
@@ -164,6 +166,7 @@ http://localhost:8080
 | `MIN_CONFIDENCE_SCORE` | Minimum insight confidence for display (0.0-1.0) | `0.5` |
 | `TAVILY_API_KEY` | Tavily API key for web search tool | Optional |
 | `WEB_FETCH_MAX_LENGTH` | Max characters to extract from web pages | `5000` |
+| `MESSAGE_BUFFER_DELAY_MS` | Debounce delay for merging rapid messages (ms) | `500` |
 | `ADMIN_ENABLED` | Enable web admin dashboard | `false` |
 | `ADMIN_PORT` | Admin dashboard port | `8080` |
 | `ADMIN_USERNAME` | Admin login username | `admin` |
@@ -263,7 +266,7 @@ The bot uses Anthropic's Claude API with the following features:
 - Context window management with conversation history
 - User insights injected into system prompt for personalization
 - Token usage tracking (input/output, accumulated across tool iterations)
-- Error handling with retry logic (3 retries, exponential backoff)
+- Error handling with automatic retries (3 retries via Anthropic SDK, httpx timeouts: connect=10s, read=120s)
 
 ### Available Tools
 
