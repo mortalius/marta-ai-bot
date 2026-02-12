@@ -30,7 +30,7 @@ mypy src/                 # Type check
 
 **7-Layer Design** (see SPECS.md §3 for details):
 
-1. **Interface** (`src/bot/`) - Telegram handlers (with HTML formatting), commands, middleware
+1. **Interface** (`src/bot/`) - Telegram handlers (with HTML formatting), commands, middleware, message buffer
 2. **Admin** (`src/admin/`) - Flask web dashboard for user management (approve/block/delete)
 3. **Service** (`src/services/`) - Orchestration (conversation, insight, memory)
 4. **Business Logic** (`src/ai/`) - Claude client (with tool use loop), context manager, insight generator
@@ -38,7 +38,7 @@ mypy src/                 # Type check
 6. **Data Access** (`src/database/repository.py`) - Repository pattern (4 repos + admin methods)
 7. **Persistence** (`src/database/models.py`) - SQLAlchemy ORM (4 tables, users with approval/block fields)
 
-**Critical Flow**: User message → handlers (register user + DB auth check) → conversation_service → (memory_service + context_manager) → claude_client.send_message_with_tools() → [tool execution loop] → response → markdown_to_telegram_html() → send with parse_mode=HTML → database → check insight trigger → async insight_service
+**Critical Flow**: User message → handlers (register user + DB auth check) → message_buffer (debounce + merge) → conversation_service → (memory_service + context_manager) → claude_client.send_message_with_tools() → [tool execution loop] → response → markdown_to_telegram_html() → send with parse_mode=HTML → database → check insight trigger → async insight_service
 
 ## Key Concepts
 
@@ -57,6 +57,12 @@ mypy src/                 # Type check
 - **LLM-as-a-Judge**: `forget_insight` uses Haiku (configurable via `ANTHROPIC_HAIKU_MODEL`, temperature=0) for semantic matching instead of substring search
 - **User Context Injection**: Insight tools (`_InsightToolMixin`) receive current user_id/username/notification callback from ConversationService before each call (set/clear pattern)
 - **Graceful Degradation**: Tools catch `ImportError` if optional deps missing; ConversationService falls back to `send_message()` if no tools registered
+
+### Message Buffering
+- **Per-user debounce**: Rapid-fire messages merged into one before processing (`src/bot/message_buffer.py`)
+- **Forwarded messages**: Included with `[Forwarded from ...]` prefix
+- **Configurable delay**: `MESSAGE_BUFFER_DELAY_MS` (default 500ms, 0 disables)
+- **Typing indicator**: Shown immediately on first buffered message
 
 ### Context Management
 - **DateTime Injection**: Current UTC datetime prepended to system context in `build_system_context()`
@@ -115,7 +121,7 @@ All services require a SQLAlchemy session. Initialize via `DatabaseManager` in `
 ### Configuration
 Environment variables loaded via `src/utils/config.py`:
 - **Required**: TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY
-- **Optional**: ANTHROPIC_MODEL, ANTHROPIC_HAIKU_MODEL, ANTHROPIC_MAX_TOKENS, ANTHROPIC_TEMPERATURE, MAX_CONVERSATION_HISTORY, INSIGHT_GENERATION_FREQUENCY, MIN_CONFIDENCE_SCORE, LOG_LEVEL, LOG_FILE, TAVILY_API_KEY, WEB_FETCH_MAX_LENGTH
+- **Optional**: ANTHROPIC_MODEL, ANTHROPIC_HAIKU_MODEL, ANTHROPIC_MAX_TOKENS, ANTHROPIC_TEMPERATURE, MAX_CONVERSATION_HISTORY, INSIGHT_GENERATION_FREQUENCY, MIN_CONFIDENCE_SCORE, LOG_LEVEL, LOG_FILE, TAVILY_API_KEY, WEB_FETCH_MAX_LENGTH, MESSAGE_BUFFER_DELAY_MS
 - **Admin**: ADMIN_ENABLED, ADMIN_PORT, ADMIN_USERNAME, ADMIN_PASSWORD
 - Config is a singleton (`get_config()`) validated at startup
 
@@ -139,7 +145,7 @@ DB-based authorization replaces the simple env whitelist:
 - Database still stores messages (needed for context/insights) — this is not a logging concern
 
 ### Error Handling
-- Claude API: 3 retries with exponential backoff (1s, 2s, 4s, max 30s)
+- Claude API: 3 automatic retries via Anthropic SDK (httpx timeouts: connect=10s, read=120s, write=10s)
 - Telegram: Global error handler in `src/bot/middleware.py`
 - User-facing: Generic error messages (technical details logged only)
 

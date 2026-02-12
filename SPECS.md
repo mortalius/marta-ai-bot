@@ -95,9 +95,10 @@ mypy==1.13.0                   # Type checking
 ### 3.2 Component Descriptions
 
 #### Interface Layer (`src/bot/`)
-- **handlers.py**: Message handler for user text messages
+- **handlers.py**: Message handler for user text messages (with message buffering)
 - **commands.py**: Command handlers (/start, /insights, /stats, etc.)
 - **middleware.py**: Error handling, logging, rate limiting
+- **message_buffer.py**: Per-user debounce buffer that merges rapid-fire messages (including forwarded) before processing
 
 #### Service Layer (`src/services/`)
 - **conversation_service.py**: Main orchestration for message processing
@@ -156,7 +157,7 @@ Stores user metadata and settings.
 | last_name                     | VARCHAR(255) | NULLABLE                 | Telegram last name (auto-synced)     |
 | total_messages                | INTEGER      | DEFAULT 0                | Total message count                  |
 | last_message_timestamp        | DATETIME     | NULLABLE                 | Last interaction time                |
-| insight_generation_frequency  | INTEGER      | DEFAULT 10               | Messages between insight generation  |
+| insight_generation_frequency  | INTEGER      | NULLABLE, DEFAULT NULL   | Per-user override (NULL = use global default) |
 | messages_since_last_insight   | INTEGER      | DEFAULT 0                | Counter for insight trigger          |
 | is_approved                   | BOOLEAN      | DEFAULT FALSE            | Whether user is approved for bot access |
 | is_blocked                    | BOOLEAN      | DEFAULT FALSE            | Whether user is blocked (overrides approval) |
@@ -301,8 +302,8 @@ The bot uses Claude's tool use feature via `send_message_with_tools()`. When too
 Current UTC datetime is injected into every system prompt via `ContextManager.build_system_context()`.
 
 **Error Handling**:
-- Retry with exponential backoff (1s, 2s, 4s, max 30s)
-- 3 retry attempts for rate limits and transient errors
+- 3 automatic retries via Anthropic SDK (exponential backoff)
+- httpx timeouts: connect=10s, read=120s, write=10s
 - Comprehensive logging of all API calls
 - Tool failures return error `ToolResult` (do not crash the loop)
 
@@ -663,7 +664,27 @@ Questions? Just ask me anything!
 
 ---
 
-### 6.4 Error Handling & Middleware
+### 6.4 Message Buffering
+
+#### F-011: Per-User Message Buffer
+**Description**: Merge rapid-fire messages from the same user before processing.
+
+**Problem Solved**: Telegram sends forwarded messages with captions as two separate updates, and users often type in quick fragments. Without buffering, each fragment triggers a separate Claude API call.
+
+**Mechanism**:
+- Configurable debounce delay (`MESSAGE_BUFFER_DELAY_MS`, default 500ms)
+- Each new message resets the timer for that user
+- After the delay expires with no new messages, all buffered messages are merged and processed as one
+- Forwarded messages include a `[Forwarded from ...]` prefix in the merged text
+- Typing indicator is shown immediately on first message
+- Per-user locks prevent race conditions
+
+**Configuration**:
+- `MESSAGE_BUFFER_DELAY_MS=500` — delay in milliseconds (0 disables buffering)
+
+---
+
+### 6.5 Error Handling & Middleware
 
 #### F-008: Global Error Handler
 **Coverage**: All command and message handlers
@@ -755,6 +776,7 @@ LOG_FILE=./logs/bot.log
 MAX_CONVERSATION_HISTORY=30  # Messages retained in context window
 INSIGHT_GENERATION_FREQUENCY=10  # Messages between automatic insight generation
 MIN_CONFIDENCE_SCORE=0.5  # Minimum confidence for insight display (0.0-1.0)
+MESSAGE_BUFFER_DELAY_MS=500  # Debounce delay for merging rapid messages (0 disables)
 
 # Admin Dashboard (optional)
 ADMIN_ENABLED=false  # Enable web admin panel
@@ -1207,6 +1229,7 @@ create_tables(config.database_path)
 **001_add_first_name.sql** — Adds `first_name` column to users.
 **002_add_last_name.sql** — Adds `last_name` column to users.
 **003_add_approval_blocked.sql** — Adds `is_approved` (BOOLEAN, default FALSE) and `is_blocked` (BOOLEAN, default FALSE) to users for admin dashboard authorization.
+**004_fix_insight_frequency_nullable.sh** — Recreates `users` table to make `insight_generation_frequency` nullable (DEFAULT NULL). Includes automatic backup, rollback on failure, and idempotency check.
 
 ### Future Migration Strategy
 For schema changes, use Alembic:
@@ -1239,7 +1262,11 @@ handlers.py receives message
     ↓
 Register user in DB (get_or_create_user)
     ↓
-Check authorization (is_user_allowed: env whitelist → blocked? → approved?)
+Check authorization (is_user_allowed)
+    ↓
+message_buffer.add_message() — debounce + merge rapid messages
+    ↓
+Buffer timer expires → merged text
     ↓
 conversation_service.process_message()
     ↓
