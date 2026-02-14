@@ -12,3 +12,4 @@ wheels/
 .claude/settings.local.json
 
 logs/**
+data/**.db.ba**

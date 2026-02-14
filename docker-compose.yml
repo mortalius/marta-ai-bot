@@ -1,0 +1,19 @@
+services:
+  bot:
+    image: ${DOCKER_IMAGE:-mortalius/mortaibot:latest}
+    build: .
+    container_name: mortaibot
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${ADMIN_PORT:-8080}:8080"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; exit(0 if os.path.exists('data/bot_database.db') else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
