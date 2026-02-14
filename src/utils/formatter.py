@@ -5,7 +5,32 @@ Converts Claude's Markdown responses to Telegram-compatible HTML format.
 """
 
 import re
-from typing import List
+from dataclasses import dataclass
+from typing import List, Tuple
+
+
+@dataclass
+class ImageMarker:
+    """An image marker extracted from markdown text."""
+    caption: str
+    url: str
+
+
+def extract_image_markers(text: str) -> Tuple[str, List[ImageMarker]]:
+    """Extract ![caption](url) image markers from text.
+
+    Must be called BEFORE markdown_to_telegram_html() because the link regex
+    would partially match image markers and produce broken output.
+
+    Returns:
+        Tuple of (cleaned text with markers removed, list of ImageMarker).
+    """
+    pattern = r'!\[([^\]]*)\]\(([^)]+)\)'
+    images = [ImageMarker(caption=m.group(1), url=m.group(2)) for m in re.finditer(pattern, text)]
+    cleaned = re.sub(pattern, '', text)
+    # Clean up blank lines left by removed markers
+    cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+    return cleaned.strip(), images
 
 
 def markdown_to_telegram_html(text: str) -> str:

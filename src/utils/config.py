@@ -28,9 +28,6 @@ class Config:
     # Application settings
     log_level: str = "INFO"
     log_file: str = "logs/telegram_bot.log"
-    max_conversation_history: int = 30
-    insight_generation_frequency: int = 10
-    min_confidence_score: float = 0.5
 
     # Message buffering
     message_buffer_delay_ms: int = 500
@@ -38,13 +35,21 @@ class Config:
     # Tool settings
     tavily_api_key: Optional[str] = None
     web_fetch_max_length: int = 5000
-    haiku_model: str = "claude-haiku-4-5-20251001"
+
+    # Voice transcription (Nexara API)
+    nexara_api_key: Optional[str] = None
 
     # Admin dashboard settings
     admin_enabled: bool = False
     admin_port: int = 8080
     admin_username: str = "admin"
     admin_password: Optional[str] = None
+
+    # Agent SDK settings
+    agent_max_turns: int = 25
+    agent_max_budget_usd: Optional[float] = None
+    agent_permission_mode: str = "default"
+    allowed_builtin_sdk_tools: Optional[List[str]] = None
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -88,17 +93,18 @@ class Config:
             database_url=os.getenv("DATABASE_URL") or f"sqlite:///{os.getenv('DATABASE_PATH', 'data/bot_database.db')}",
             log_level=os.getenv("LOG_LEVEL", "INFO"),
             log_file=os.getenv("LOG_FILE", "logs/telegram_bot.log"),
-            max_conversation_history=int(os.getenv("MAX_CONVERSATION_HISTORY", "30")),
-            insight_generation_frequency=int(os.getenv("INSIGHT_GENERATION_FREQUENCY", "10")),
-            min_confidence_score=float(os.getenv("MIN_CONFIDENCE_SCORE", "0.5")),
             tavily_api_key=os.getenv("TAVILY_API_KEY"),
+            nexara_api_key=os.getenv("NEXARA_API_KEY"),
             web_fetch_max_length=int(os.getenv("WEB_FETCH_MAX_LENGTH", "5000")),
-            haiku_model=os.getenv("ANTHROPIC_HAIKU_MODEL", "claude-haiku-4-5-20251001"),
             message_buffer_delay_ms=int(os.getenv("MESSAGE_BUFFER_DELAY_MS", "500")),
             admin_enabled=os.getenv("ADMIN_ENABLED", "false").lower() in ("true", "1", "yes"),
             admin_port=int(os.getenv("ADMIN_PORT", "8080")),
             admin_username=os.getenv("ADMIN_USERNAME", "admin"),
             admin_password=os.getenv("ADMIN_PASSWORD"),
+            agent_max_turns=int(os.getenv("AGENT_MAX_TURNS", "25")),
+            agent_permission_mode=os.getenv("AGENT_PERMISSION_MODE", "default"),
+            agent_max_budget_usd=float(agent_max_budget_usd_str) if (agent_max_budget_usd_str := os.getenv("AGENT_MAX_BUDGET_USD", "")) else None,
+            allowed_builtin_sdk_tools=[t.strip() for t in builtin_tools_str.split(",") if t.strip()] if (builtin_tools_str := os.getenv("ALLOWED_BUILTIN_SDK_TOOLS", "")) else None,
         )
 
     def validate(self) -> None:
@@ -118,15 +124,6 @@ class Config:
 
         if not 0.0 <= self.claude_temperature <= 1.0:
             raise ValueError("Claude temperature must be between 0.0 and 1.0")
-
-        if self.max_conversation_history <= 0:
-            raise ValueError("Max conversation history must be positive")
-
-        if self.insight_generation_frequency < 1:
-            raise ValueError("Insight generation frequency must be at least 1")
-
-        if not 0.0 <= self.min_confidence_score <= 1.0:
-            raise ValueError("Min confidence score must be between 0.0 and 1.0")
 
         if self.message_buffer_delay_ms < 0:
             raise ValueError("Message buffer delay must be >= 0 (0 disables buffering)")

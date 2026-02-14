@@ -2,17 +2,17 @@
 Database repository layer for the Telegram AI Bot.
 
 This module provides repository classes for database operations on User, Conversation,
-Insight, and InsightGenerationLog models. Repositories handle CRUD operations and
-complex queries while abstracting SQLAlchemy session management.
+and UserMemory models. Repositories handle CRUD operations and complex queries
+while abstracting SQLAlchemy session management.
 """
 
-from datetime import datetime, timedelta
-from typing import List, Optional, Dict, Any
-from sqlalchemy import create_engine, desc, and_, func
+from datetime import datetime
+from typing import List, Optional
+from sqlalchemy import create_engine, desc
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from .models import Base, User, Conversation, Insight, InsightGenerationLog
+from .models import Base, User, Conversation, UserMemory
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -43,57 +43,8 @@ class DatabaseManager:
         logger.info("Database tables created successfully")
 
     def run_migrations(self):
-        """Run ad-hoc schema migrations for SQLite."""
-        from sqlalchemy import text, inspect
-        inspector = inspect(self.engine)
-
-        if "users" in inspector.get_table_names():
-            columns = {col["name"]: col for col in inspector.get_columns("users")}
-            freq_col = columns.get("insight_generation_frequency")
-
-            if freq_col is not None and freq_col.get("nullable") is False:
-                # Migration: rebuild users table to make insight_generation_frequency
-                # nullable and reset all values to NULL (use global default).
-                # SQLite doesn't support ALTER COLUMN, so we rebuild the table.
-                with self.engine.begin() as conn:
-                    conn.execute(text("ALTER TABLE users RENAME TO _users_migrate"))
-                    conn.execute(text("""
-                        CREATE TABLE users (
-                            user_id INTEGER NOT NULL PRIMARY KEY,
-                            username VARCHAR(255),
-                            first_name VARCHAR(255),
-                            last_name VARCHAR(255),
-                            total_messages INTEGER NOT NULL DEFAULT 0,
-                            last_message_timestamp DATETIME,
-                            insight_generation_frequency INTEGER,
-                            messages_since_last_insight INTEGER NOT NULL DEFAULT 0,
-                            is_approved BOOLEAN NOT NULL DEFAULT 0,
-                            is_blocked BOOLEAN NOT NULL DEFAULT 0,
-                            is_active BOOLEAN NOT NULL DEFAULT 1,
-                            created_at DATETIME NOT NULL,
-                            updated_at DATETIME NOT NULL
-                        )
-                    """))
-                    conn.execute(text("""
-                        INSERT INTO users (user_id, username, first_name, last_name,
-                            total_messages, last_message_timestamp, insight_generation_frequency,
-                            messages_since_last_insight, is_approved, is_blocked, is_active,
-                            created_at, updated_at)
-                        SELECT user_id, username, first_name, last_name,
-                            total_messages, last_message_timestamp, NULL,
-                            messages_since_last_insight, is_approved, is_blocked, is_active,
-                            created_at, updated_at
-                        FROM _users_migrate
-                    """))
-                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_user_id ON users (user_id)"))
-                    conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_username ON users (username)"))
-                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_user_active ON users (is_active)"))
-                    conn.execute(text("CREATE INDEX IF NOT EXISTS idx_user_last_message ON users (last_message_timestamp)"))
-                    conn.execute(text("DROP TABLE _users_migrate"))
-                logger.info(
-                    "Migration: rebuilt users table with nullable insight_generation_frequency, "
-                    "all values reset to NULL (will use global default)"
-                )
+        """Run ad-hoc schema migrations for SQLite. Currently a no-op."""
+        pass
 
     def get_session(self) -> Session:
         """
@@ -245,7 +196,6 @@ class UserRepository(BaseRepository):
         user = self.get_user(user_id)
         if user:
             user.total_messages += 1
-            user.messages_since_last_insight += 1
             user.last_message_timestamp = datetime.utcnow()
             user.updated_at = datetime.utcnow()
             self.commit()
@@ -253,75 +203,6 @@ class UserRepository(BaseRepository):
                 f"Updated activity for user {user_id}: total_messages={user.total_messages}"
             )
         return user
-
-    def reset_insight_counter(self, user_id: int) -> Optional[User]:
-        """
-        Reset the messages_since_last_insight counter.
-
-        Args:
-            user_id: Telegram user ID
-
-        Returns:
-            Updated User instance or None if not found
-        """
-        user = self.get_user(user_id)
-        if user:
-            user.messages_since_last_insight = 0
-            self.commit()
-            logger.debug(f"Reset insight counter for user {user_id}")
-        return user
-
-    def update_insight_frequency(self, user_id: int, frequency: int) -> Optional[User]:
-        """
-        Update the insight generation frequency for a user (custom override).
-
-        Args:
-            user_id: Telegram user ID
-            frequency: New frequency value
-
-        Returns:
-            Updated User instance or None if not found
-        """
-        user = self.get_user(user_id)
-        if user:
-            user.insight_generation_frequency = frequency
-            self.commit()
-            logger.debug(f"Updated insight frequency for user {user_id} to {frequency} (custom)")
-        return user
-
-    def reset_insight_frequency(self, user_id: int) -> Optional[User]:
-        """
-        Reset insight generation frequency to global default (NULL in DB).
-
-        Args:
-            user_id: Telegram user ID
-
-        Returns:
-            Updated User instance or None if not found
-        """
-        user = self.get_user(user_id)
-        if user:
-            user.insight_generation_frequency = None
-            self.commit()
-            logger.debug(f"Reset insight frequency for user {user_id} to global default")
-        return user
-
-    def get_effective_frequency(self, user_id: int, default_frequency: int) -> int:
-        """
-        Get effective insight generation frequency for a user.
-        Returns user's custom value if set, otherwise the global default.
-
-        Args:
-            user_id: Telegram user ID
-            default_frequency: Global default from config
-
-        Returns:
-            Effective frequency value
-        """
-        user = self.get_user(user_id)
-        if user and user.insight_generation_frequency is not None:
-            return user.insight_generation_frequency
-        return default_frequency
 
     def is_user_allowed(self, user_id: int, allowed_user_ids: Optional[List[int]] = None) -> bool:
         """
@@ -428,26 +309,6 @@ class UserRepository(BaseRepository):
         logger.info(f"Deleted user {user_id} and all related data")
         return True
 
-    def should_generate_insights(self, user_id: int, default_frequency: int = 10) -> bool:
-        """
-        Check if insights should be generated for user.
-
-        Uses user's custom frequency if set, otherwise the global default.
-
-        Args:
-            user_id: Telegram user ID
-            default_frequency: Global default frequency from config
-
-        Returns:
-            True if insights should be generated, False otherwise
-        """
-        user = self.get_user(user_id)
-        if not user:
-            return False
-        frequency = user.insight_generation_frequency if user.insight_generation_frequency is not None else default_frequency
-        return user.messages_since_last_insight >= frequency
-
-
 
 class ConversationRepository(BaseRepository):
     """
@@ -510,503 +371,31 @@ class ConversationRepository(BaseRepository):
             .all()
         )
 
-    def get_messages_in_range(
-        self,
-        user_id: int,
-        start_time: Optional[datetime] = None,
-        end_time: Optional[datetime] = None,
-    ) -> List[Conversation]:
-        """
-        Get messages within a time range.
 
-        Args:
-            user_id: Telegram user ID
-            start_time: Start timestamp (optional)
-            end_time: End timestamp (optional)
-
-        Returns:
-            List of Conversation instances
-        """
-        query = self.session.query(Conversation).filter(
-            Conversation.user_id == user_id
-        )
-
-        if start_time:
-            query = query.filter(Conversation.timestamp >= start_time)
-        if end_time:
-            query = query.filter(Conversation.timestamp <= end_time)
-
-        return query.order_by(Conversation.timestamp).all()
-
-    def get_conversation_history(
-        self, user_id: int, limit: int = 10
-    ) -> List[Dict[str, Any]]:
-        """
-        Get formatted conversation history for a user.
-
-        Args:
-            user_id: Telegram user ID
-            limit: Maximum number of messages
-
-        Returns:
-            List of dictionaries with 'role' and 'content' keys
-        """
-        messages = self.get_recent_messages(user_id, limit)
-        # Reverse to get chronological order
-        messages.reverse()
-        return [
-            {"role": msg.message_role, "content": msg.message_content}
-            for msg in messages
-        ]
-
-    def delete_old_messages(
-        self, user_id: int, keep_recent: int = 100
-    ) -> int:
-        """
-        Delete old messages, keeping only the most recent ones.
-
-        Args:
-            user_id: Telegram user ID
-            keep_recent: Number of recent messages to keep
-
-        Returns:
-            Number of messages deleted
-        """
-        # Get IDs of messages to keep
-        keep_ids = (
-            self.session.query(Conversation.id)
-            .filter(Conversation.user_id == user_id)
-            .order_by(desc(Conversation.timestamp))
-            .limit(keep_recent)
-            .subquery()
-        )
-
-        # Delete messages not in keep list
-        deleted = (
-            self.session.query(Conversation)
-            .filter(
-                and_(
-                    Conversation.user_id == user_id,
-                    Conversation.id.notin_(keep_ids),
-                )
-            )
-            .delete(synchronize_session=False)
-        )
-
-        self.commit()
-        logger.info(f"Deleted {deleted} old messages for user {user_id}")
-        return deleted
-
-    def get_total_messages_count(self, user_id: int) -> int:
-        """
-        Get total number of messages for a user.
-
-        Args:
-            user_id: Telegram user ID
-
-        Returns:
-            Total message count
-        """
-        return (
-            self.session.query(func.count(Conversation.id))
-            .filter(Conversation.user_id == user_id)
-            .scalar()
-        )
-
-
-class InsightRepository(BaseRepository):
-    """
-    Repository for Insight model operations.
-    """
-
-    def create_insight(
-        self,
-        user_id: int,
-        category: str,
-        insight_key: str,
-        insight_value: str,
-        confidence_score: float = 0.0,
-        evidence_messages: Optional[List[Any]] = None,
-    ) -> Insight:
-        """
-        Create a new insight.
-
-        Args:
-            user_id: Telegram user ID
-            category: Insight category
-            insight_key: Unique key for the insight
-            insight_value: Insight content/description
-            confidence_score: Confidence score (0.0 to 1.0)
-            evidence_messages: List of supporting message IDs or excerpts
-
-        Returns:
-            Created Insight instance
-
-        Raises:
-            IntegrityError: If active insight with same key exists for user
-        """
-        insight = Insight(
-            user_id=user_id,
-            category=category,
-            insight_key=insight_key,
-            insight_value=insight_value,
-            confidence_score=confidence_score,
-            evidence_messages=evidence_messages or [],
-        )
-        self.session.add(insight)
-        try:
-            self.commit()
-            logger.info(
-                f"Created insight for user {user_id}: {category}/{insight_key}"
-            )
-            return insight
-        except IntegrityError:
-            self.rollback()
-            logger.error(
-                f"Active insight with key '{insight_key}' already exists for user {user_id}"
-            )
-            raise
-
-    def get_insight(self, insight_id: int) -> Optional[Insight]:
-        """
-        Get insight by ID.
-
-        Args:
-            insight_id: Insight ID
-
-        Returns:
-            Insight instance or None if not found
-        """
-        return self.session.query(Insight).filter(Insight.id == insight_id).first()
-
-    def get_user_insights(
-        self, user_id: int, active_only: bool = True
-    ) -> List[Insight]:
-        """
-        Get all insights for a user.
-
-        Args:
-            user_id: Telegram user ID
-            active_only: If True, return only active insights
-
-        Returns:
-            List of Insight instances
-        """
-        query = self.session.query(Insight).filter(Insight.user_id == user_id)
-
-        if active_only:
-            query = query.filter(Insight.is_active == True)
-
-        return query.order_by(desc(Insight.last_updated)).all()
-
-    def get_insights_by_category(
-        self, user_id: int, category: str, active_only: bool = True
-    ) -> List[Insight]:
-        """
-        Get insights for a user by category.
-
-        Args:
-            user_id: Telegram user ID
-            category: Insight category
-            active_only: If True, return only active insights
-
-        Returns:
-            List of Insight instances
-        """
-        query = self.session.query(Insight).filter(
-            and_(Insight.user_id == user_id, Insight.category == category)
-        )
-
-        if active_only:
-            query = query.filter(Insight.is_active == True)
-
-        return query.order_by(desc(Insight.confidence_score)).all()
-
-    def get_insight_by_key(
-        self, user_id: int, insight_key: str, active_only: bool = True
-    ) -> Optional[Insight]:
-        """
-        Get insight by key for a user.
-
-        Args:
-            user_id: Telegram user ID
-            insight_key: Insight key
-            active_only: If True, return only active insight
-
-        Returns:
-            Insight instance or None if not found
-        """
-        query = self.session.query(Insight).filter(
-            and_(Insight.user_id == user_id, Insight.insight_key == insight_key)
-        )
-
-        if active_only:
-            query = query.filter(Insight.is_active == True)
-
-        return query.first()
-
-    def update_insight(
-        self,
-        insight_id: int,
-        insight_value: Optional[str] = None,
-        confidence_score: Optional[float] = None,
-        evidence_messages: Optional[List[Any]] = None,
-    ) -> Optional[Insight]:
-        """
-        Update an existing insight.
-
-        Args:
-            insight_id: Insight ID
-            insight_value: New insight value (optional)
-            confidence_score: New confidence score (optional)
-            evidence_messages: New evidence messages (optional)
-
-        Returns:
-            Updated Insight instance or None if not found
-        """
-        insight = self.get_insight(insight_id)
-        if insight:
-            if insight_value is not None:
-                insight.insight_value = insight_value
-            if confidence_score is not None:
-                insight.confidence_score = confidence_score
-            if evidence_messages is not None:
-                insight.evidence_messages = evidence_messages
-
-            insight.last_updated = datetime.utcnow()
-            insight.version += 1
-            self.commit()
-            logger.info(f"Updated insight {insight_id}, version {insight.version}")
-        return insight
-
-    def deprecate_insight(self, insight_id: int) -> Optional[Insight]:
-        """
-        Mark an insight as inactive (deprecated).
-
-        Args:
-            insight_id: Insight ID
-
-        Returns:
-            Updated Insight instance or None if not found
-        """
-        insight = self.get_insight(insight_id)
-        if insight:
-            insight.is_active = False
-            insight.last_updated = datetime.utcnow()
-            self.commit()
-            logger.info(f"Deprecated insight {insight_id}")
-        return insight
-
-    def get_high_confidence_insights(
-        self, user_id: int, min_confidence: float = 0.7
-    ) -> List[Insight]:
-        """
-        Get high-confidence active insights for a user.
-
-        Args:
-            user_id: Telegram user ID
-            min_confidence: Minimum confidence score threshold
-
-        Returns:
-            List of high-confidence Insight instances
-        """
-        return (
-            self.session.query(Insight)
-            .filter(
-                and_(
-                    Insight.user_id == user_id,
-                    Insight.is_active == True,
-                    Insight.confidence_score >= min_confidence,
-                )
-            )
-            .order_by(desc(Insight.confidence_score))
-            .all()
-        )
-
-    def get_insights_summary(self, user_id: int) -> Dict[str, int]:
-        """
-        Get summary statistics of insights for a user.
-
-        Args:
-            user_id: Telegram user ID
-
-        Returns:
-            Dictionary with insight counts by category
-        """
-        results = (
-            self.session.query(Insight.category, func.count(Insight.id))
-            .filter(and_(Insight.user_id == user_id, Insight.is_active == True))
-            .group_by(Insight.category)
-            .all()
-        )
-
-        return {category: count for category, count in results}
-
-
-class InsightGenerationLogRepository(BaseRepository):
-    """
-    Repository for InsightGenerationLog model operations.
-    """
-
-    def create_log(
-        self,
-        user_id: int,
-        messages_analyzed: int = 0,
-        insights_created: int = 0,
-        insights_updated: int = 0,
-        insights_deprecated: int = 0,
-        processing_time_seconds: float = 0.0,
-        tokens_used: int = 0,
-    ) -> InsightGenerationLog:
-        """
-        Create a new insight generation log entry.
-
-        Args:
-            user_id: Telegram user ID
-            messages_analyzed: Number of messages analyzed
-            insights_created: Number of insights created
-            insights_updated: Number of insights updated
-            insights_deprecated: Number of insights deprecated
-            processing_time_seconds: Processing time in seconds
-            tokens_used: Number of API tokens used
-
-        Returns:
-            Created InsightGenerationLog instance
-        """
-        log = InsightGenerationLog(
-            user_id=user_id,
-            messages_analyzed=messages_analyzed,
-            insights_created=insights_created,
-            insights_updated=insights_updated,
-            insights_deprecated=insights_deprecated,
-            processing_time_seconds=processing_time_seconds,
-            tokens_used=tokens_used,
-        )
-        self.session.add(log)
-        self.commit()
-        logger.info(
-            f"Created insight generation log for user {user_id}: "
-            f"created={insights_created}, updated={insights_updated}, "
-            f"deprecated={insights_deprecated}"
-        )
-        return log
-
-    def get_recent_logs(
-        self, user_id: int, limit: int = 10
-    ) -> List[InsightGenerationLog]:
-        """
-        Get recent insight generation logs for a user.
-
-        Args:
-            user_id: Telegram user ID
-            limit: Maximum number of logs to retrieve
-
-        Returns:
-            List of InsightGenerationLog instances
-        """
-        return (
-            self.session.query(InsightGenerationLog)
-            .filter(InsightGenerationLog.user_id == user_id)
-            .order_by(desc(InsightGenerationLog.generation_timestamp))
-            .limit(limit)
-            .all()
-        )
-
-    def get_logs_in_range(
-        self,
-        user_id: int,
-        start_time: Optional[datetime] = None,
-        end_time: Optional[datetime] = None,
-    ) -> List[InsightGenerationLog]:
-        """
-        Get insight generation logs within a time range.
-
-        Args:
-            user_id: Telegram user ID
-            start_time: Start timestamp (optional)
-            end_time: End timestamp (optional)
-
-        Returns:
-            List of InsightGenerationLog instances
-        """
-        query = self.session.query(InsightGenerationLog).filter(
-            InsightGenerationLog.user_id == user_id
-        )
-
-        if start_time:
-            query = query.filter(
-                InsightGenerationLog.generation_timestamp >= start_time
-            )
-        if end_time:
-            query = query.filter(
-                InsightGenerationLog.generation_timestamp <= end_time
-            )
-
-        return query.order_by(InsightGenerationLog.generation_timestamp).all()
-
-    def get_total_statistics(self, user_id: int) -> Dict[str, Any]:
-        """
-        Get aggregate statistics for a user's insight generation.
-
-        Args:
-            user_id: Telegram user ID
-
-        Returns:
-            Dictionary with aggregate statistics
-        """
-        result = (
-            self.session.query(
-                func.count(InsightGenerationLog.id).label("total_runs"),
-                func.sum(InsightGenerationLog.messages_analyzed).label(
-                    "total_messages"
-                ),
-                func.sum(InsightGenerationLog.insights_created).label(
-                    "total_created"
-                ),
-                func.sum(InsightGenerationLog.insights_updated).label(
-                    "total_updated"
-                ),
-                func.sum(InsightGenerationLog.insights_deprecated).label(
-                    "total_deprecated"
-                ),
-                func.sum(InsightGenerationLog.processing_time_seconds).label(
-                    "total_processing_time"
-                ),
-                func.sum(InsightGenerationLog.tokens_used).label("total_tokens"),
-                func.avg(InsightGenerationLog.processing_time_seconds).label(
-                    "avg_processing_time"
-                ),
-            )
-            .filter(InsightGenerationLog.user_id == user_id)
-            .first()
-        )
-
-        return {
-            "total_runs": result.total_runs or 0,
-            "total_messages_analyzed": result.total_messages or 0,
-            "total_insights_created": result.total_created or 0,
-            "total_insights_updated": result.total_updated or 0,
-            "total_insights_deprecated": result.total_deprecated or 0,
-            "total_processing_time": result.total_processing_time or 0.0,
-            "total_tokens_used": result.total_tokens or 0,
-            "avg_processing_time": float(result.avg_processing_time or 0.0),
-        }
-
-    def get_last_generation_time(self, user_id: int) -> Optional[datetime]:
-        """
-        Get the timestamp of the last insight generation for a user.
-
-        Args:
-            user_id: Telegram user ID
-
-        Returns:
-            Datetime of last generation or None if no logs exist
-        """
-        result = (
-            self.session.query(
-                func.max(InsightGenerationLog.generation_timestamp)
-            )
-            .filter(InsightGenerationLog.user_id == user_id)
-            .scalar()
-        )
-        return result
+class UserMemoryRepository(BaseRepository):
+    """CRUD for user_memory."""
+
+    def get_memory_text(self, user_id: int) -> str:
+        """Get the user's memory text."""
+        memory = self.session.query(UserMemory).filter_by(user_id=user_id).first()
+        return memory.memory_text if memory else ""
+
+    def set_memory_text(self, user_id: int, text: str) -> None:
+        """Set the full memory text."""
+        memory = self.session.query(UserMemory).filter_by(user_id=user_id).first()
+        if memory:
+            memory.memory_text = text
+        else:
+            memory = UserMemory(user_id=user_id, memory_text=text)
+            self.session.add(memory)
+        self.session.commit()
+
+    def append_to_memory(self, user_id: int, fact: str) -> str:
+        """Append a fact to memory. Returns updated text."""
+        current = self.get_memory_text(user_id)
+        if current:
+            updated = f"{current}\n- {fact}"
+        else:
+            updated = f"- {fact}"
+        self.set_memory_text(user_id, updated)
+        return updated

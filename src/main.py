@@ -19,22 +19,16 @@ from telegram.ext import (
     filters,
 )
 
-from .utils.config import init_config, get_config
+from .utils.config import init_config
 from .utils.logger import setup_logger, get_logger
 from .database.repository import (
     DatabaseManager,
     UserRepository,
     ConversationRepository,
-    InsightRepository,
-    InsightGenerationLogRepository,
+    UserMemoryRepository,
 )
-from .ai.claude_client import ClaudeClient
-from .ai.context_manager import ContextManager
-from .ai.insight_generator import InsightGenerator
-from .services.memory_service import MemoryService
-from .services.insight_service import InsightService
-from .services.conversation_service import ConversationService
-from .tools import ToolRegistry, WeatherTool, WebSearchTool, WebFetchTool, UpdateInsightsTool, ForgetInsightTool
+from .services.session_manager import SessionManager
+from .services.agent_service import AgentService
 from .bot.commands import create_command_handler
 from .bot.handlers import create_message_handler
 from .bot.message_buffer import MessageBuffer
@@ -83,13 +77,14 @@ class TelegramAIBot:
         logger.info(f"  database_url:       {c.database_url}")
         logger.info(f"  log_level:          {c.log_level}")
         logger.info(f"  log_file:           {c.log_file}")
-        logger.info(f"  max_conversation_history: {c.max_conversation_history}")
-        logger.info(f"  insight_generation_frequency: {c.insight_generation_frequency}")
-        logger.info(f"  min_confidence_score: {c.min_confidence_score}")
         logger.info(f"  tavily_api_key:     {'***' + c.tavily_api_key[-4:] if c.tavily_api_key else 'not set'}")
+        logger.info(f"  nexara_api_key:     {'***' + c.nexara_api_key[-4:] if c.nexara_api_key else 'not set (voice disabled)'}")
         logger.info(f"  web_fetch_max_length: {c.web_fetch_max_length}")
-        logger.info(f"  haiku_model:        {c.haiku_model}")
         logger.info(f"  message_buffer_delay_ms: {c.message_buffer_delay_ms}")
+        logger.info(f"  agent_max_turns:    {c.agent_max_turns}")
+        logger.info(f"  agent_max_budget:   {c.agent_max_budget_usd or 'unlimited'}")
+        logger.info(f"  builtin_sdk_tools:  {c.allowed_builtin_sdk_tools or 'none (MCP only)'}")
+        logger.info(f"  admin_enabled:      {c.admin_enabled}")
         logger.info("=" * 50)
 
         # Initialize database
@@ -103,70 +98,32 @@ class TelegramAIBot:
             logger.error(f"Failed to initialize database: {e}")
             raise
 
-        # Initialize AI client
-        try:
-            claude_client = ClaudeClient(self.config)
-            logger.info(f"Claude AI client initialized with model: {self.config.claude_model}")
-        except Exception as e:
-            logger.error(f"Failed to initialize Claude client: {e}")
-            raise
-
         # Initialize repositories
         user_repository = UserRepository(self.session)
         conversation_repository = ConversationRepository(self.session)
-        insight_repository = InsightRepository(self.session)
-        insight_log_repository = InsightGenerationLogRepository(self.session)
+        memory_repository = UserMemoryRepository(self.session)
         logger.info("All repositories initialized")
 
         # Initialize services
         try:
-            context_manager = ContextManager(
-                max_context_messages=self.config.max_conversation_history
-            )
-            logger.info("Context manager initialized")
-
-            memory_service = MemoryService(session=self.session)
-            logger.info("Memory service initialized")
-
-            # Create insight generator
-            insight_generator = InsightGenerator(claude_client=claude_client)
-            logger.info("Insight generator initialized")
-
-            insight_service = InsightService(
-                insight_generator=insight_generator,
-                user_repo=user_repository,
-                conversation_repo=conversation_repository,
-                insight_repo=insight_repository,
-                log_repo=insight_log_repository,
-            )
-            logger.info("Insight service initialized")
-
-            # Initialize tool registry (after insight_service so we can wire GenerateInsightsTool)
-            tool_registry = ToolRegistry()
-            tool_registry.register(WeatherTool())
-            if self.config.tavily_api_key:
-                tool_registry.register(WebSearchTool(api_key=self.config.tavily_api_key))
-            tool_registry.register(WebFetchTool(max_length=self.config.web_fetch_max_length))
-            tool_registry.register(UpdateInsightsTool(
-                insight_service=insight_service, claude_client=claude_client,
-                haiku_model=self.config.haiku_model,
-            ))
-            tool_registry.register(ForgetInsightTool(
-                insight_service=insight_service, claude_client=claude_client,
-                haiku_model=self.config.haiku_model,
-            ))
-            logger.info(f"Tool registry initialized with tools: {tool_registry.get_tool_names()}")
-
-            conversation_service = ConversationService(
-                session=self.session,
+            # Session manager (replaces ClaudeClient + ToolRegistry + ContextManager)
+            session_manager = SessionManager(
                 config=self.config,
-                claude_client=claude_client,
-                memory_service=memory_service,
-                insight_service=insight_service,
-                context_manager=context_manager,
-                tool_registry=tool_registry,
+                user_repo=user_repository,
+                memory_repo=memory_repository,
             )
-            logger.info("Conversation service initialized")
+            logger.info("Session manager initialized")
+
+            # Agent service (replaces ConversationService)
+            agent_service = AgentService(
+                config=self.config,
+                session_manager=session_manager,
+                conversation_repo=conversation_repository,
+                user_repo=user_repository,
+            )
+            logger.info("Agent service initialized")
+
+            self._session_manager = session_manager
         except Exception as e:
             logger.error(f"Failed to initialize services: {e}")
             raise
@@ -186,9 +143,11 @@ class TelegramAIBot:
         # Register command handlers
         try:
             command_handler = create_command_handler(
-                conversation_service=conversation_service,
                 user_repository=user_repository,
+                memory_repo=memory_repository,
+                conversation_repo=conversation_repository,
                 config=self.config,
+                session_manager=session_manager,
             )
 
             self.application.add_handler(
@@ -198,13 +157,16 @@ class TelegramAIBot:
                 CommandHandler("help", command_handler.help_command)
             )
             self.application.add_handler(
-                CommandHandler("insights", command_handler.insights_command)
+                CommandHandler("memory", command_handler.memory_command)
+            )
+            self.application.add_handler(
+                CommandHandler("insights", command_handler.memory_command)
             )
             self.application.add_handler(
                 CommandHandler("stats", command_handler.stats_command)
             )
             self.application.add_handler(
-                CommandHandler("set_frequency", command_handler.set_frequency_command)
+                CommandHandler("reset", command_handler.reset_command)
             )
             logger.info("Command handlers registered")
         except Exception as e:
@@ -221,7 +183,7 @@ class TelegramAIBot:
             )
 
             message_handler = create_message_handler(
-                conversation_service=conversation_service,
+                agent_service=agent_service,
                 user_repository=user_repository,
                 config=self.config,
                 message_buffer=self.message_buffer,
@@ -231,6 +193,18 @@ class TelegramAIBot:
                 TelegramMessageHandler(
                     filters.TEXT & ~filters.COMMAND,
                     message_handler.handle_message,
+                )
+            )
+            self.application.add_handler(
+                TelegramMessageHandler(
+                    filters.PHOTO,
+                    message_handler.handle_message,
+                )
+            )
+            self.application.add_handler(
+                TelegramMessageHandler(
+                    filters.VOICE | filters.AUDIO,
+                    message_handler.handle_voice,
                 )
             )
             logger.info("Message handler registered")
@@ -277,8 +251,7 @@ class TelegramAIBot:
         if update and update.effective_message:
             try:
                 await update.effective_message.reply_text(
-                    "An unexpected error occurred. The issue has been logged. "
-                    "Please try again in a moment."
+                    "Произошла непредвиденная ошибка. Попробуй ещё раз чуть позже."
                 )
             except Exception as e:
                 logger.error(f"Failed to send error message to user: {e}")
@@ -311,6 +284,10 @@ class TelegramAIBot:
         logger.info("Shutting down bot...")
 
         try:
+            # Close all Agent SDK sessions
+            if hasattr(self, '_session_manager'):
+                await self._session_manager.close_all()
+
             # Cancel pending message buffer timers
             if self.message_buffer:
                 await self.message_buffer.cancel_all()

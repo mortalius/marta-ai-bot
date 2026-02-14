@@ -14,8 +14,7 @@ from flask import (
 from sqlalchemy import create_engine, func, desc
 from sqlalchemy.orm import sessionmaker
 
-from ..database.models import User, Conversation, Insight
-from ..utils.config import get_config
+from ..database.models import User, Conversation, UserMemory
 from .auth import login_required, check_credentials
 
 admin_bp = Blueprint("admin", __name__)
@@ -153,44 +152,22 @@ def user_detail(user_id):
             .scalar()
         )
 
-        insight_count = (
-            db.query(func.count(Insight.id))
-            .filter(Insight.user_id == user_id, Insight.is_active == True)
-            .scalar()
+        # Get user memory (new system)
+        user_memory = (
+            db.query(UserMemory)
+            .filter(UserMemory.user_id == user_id)
+            .first()
         )
-
-        # Get insights grouped by category
-        insights = (
-            db.query(Insight)
-            .filter(Insight.user_id == user_id, Insight.is_active == True)
-            .order_by(Insight.category, desc(Insight.confidence_score))
-            .all()
-        )
-
-        insights_by_category = {}
-        for insight in insights:
-            if insight.category not in insights_by_category:
-                insights_by_category[insight.category] = []
-            insights_by_category[insight.category].append(insight)
-
-        try:
-            config = get_config()
-            default_freq = config.insight_generation_frequency
-        except RuntimeError:
-            default_freq = 10
-        effective_frequency = (
-            user.insight_generation_frequency
-            if user.insight_generation_frequency is not None
-            else default_freq
-        )
+        memory_text = user_memory.memory_text if user_memory else ""
+        memory_facts = [l for l in memory_text.split("\n") if l.strip()] if memory_text else []
 
         return render_template(
             "user_detail.html",
             user=user,
             message_count=message_count,
-            insight_count=insight_count,
-            insights_by_category=insights_by_category,
-            effective_frequency=effective_frequency,
+            memory_text=memory_text,
+            memory_facts_count=len(memory_facts),
+            memory_updated_at=user_memory.updated_at if user_memory else None,
         )
     finally:
         db.close()

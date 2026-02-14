@@ -1,18 +1,19 @@
 # Telegram AI Bot with Claude Integration
 
-A sophisticated Telegram bot powered by Anthropic's Claude AI, featuring conversation memory, intelligent insights, and personalized user interactions.
+A sophisticated Telegram bot powered by Anthropic's Claude AI, featuring conversation memory, long-term user memory, and personalized interactions.
 
 ## Features
 
-- **Claude AI Integration**: Leverages Anthropic's Claude API for natural, context-aware conversations
-- **Tool Use**: Claude can use tools to get real-time weather, search the web, and fetch web page content
+- **Claude AI Integration**: Built on Anthropic's Claude Agent SDK for natural, context-aware conversations
+- **Tool Use**: Claude can use MCP tools to get real-time weather, search the web, and fetch web page content
 - **DateTime Awareness**: Claude always knows the current date and time
 - **Conversation Memory**: Maintains conversation history and context across sessions
-- **Insight Generation**: Analyzes conversations to provide personalized insights and summaries
+- **Long-term Memory**: Remembers facts about you across conversations via remember_fact tool
+- **Image Support**: Send photos and get AI-powered descriptions and analysis
 - **Admin Dashboard**: Web-based admin panel (Flask + Bootstrap 5) for user management — approve, block, delete users
 - **Telegram Formatting**: Claude's Markdown responses are converted to Telegram-compatible HTML (bold, italic, code, links, blockquotes)
 - **Privacy-First Logging**: User message content is never written to log files — only metadata (user ID, timestamps, token counts)
-- **Persistent Storage**: SQLite database for storing user data, conversations, and insights
+- **Persistent Storage**: SQLite database for storing user data, conversations, and memory
 - **Structured Logging**: Comprehensive logging system for monitoring and debugging
 - **Message Buffering**: Merges rapid-fire messages (including forwarded) with configurable debounce delay
 - **Async Architecture**: Built on asynchronous Python for optimal performance
@@ -30,7 +31,7 @@ telegram-ai-bot/
 │   │   ├── routes.py         # Admin route handlers
 │   │   └── templates/        # Jinja2 templates (Bootstrap 5)
 │   ├── bot/                  # Telegram bot handlers and commands
-│   ├── ai/                   # Claude API client and prompt templates
+│   ├── ai/                   # Prompt templates
 │   ├── tools/                # Tool use framework (weather, search, web fetch)
 │   ├── database/             # Database models and repository
 │   ├── services/             # Business logic services
@@ -79,15 +80,11 @@ TELEGRAM_BOT_TOKEN=your_telegram_bot_token_here
 ANTHROPIC_API_KEY=your_anthropic_api_key_here
 TAVILY_API_KEY=your_tavily_api_key_here  # Optional, enables web search tool
 ANTHROPIC_MODEL=claude-sonnet-4-5-20250929
-ANTHROPIC_MAX_TOKENS=4096
 ANTHROPIC_TEMPERATURE=0.7
-ANTHROPIC_HAIKU_MODEL=claude-haiku-4-5-20251001
 DATABASE_PATH=./data/bot_database.db
 LOG_LEVEL=INFO
 LOG_FILE=./logs/bot.log
-MAX_CONVERSATION_HISTORY=30
-INSIGHT_GENERATION_FREQUENCY=10
-MIN_CONFIDENCE_SCORE=0.5
+AGENT_MAX_TURNS=25
 MESSAGE_BUFFER_DELAY_MS=500
 
 # Admin Dashboard (optional)
@@ -134,16 +131,15 @@ http://localhost:8080
 **Features:**
 - User list with status filter (Approved / Pending / Blocked) and search
 - Approve, block, unblock, and delete users with one click
-- User detail page with message stats, insight frequency, and active insights
+- User detail page with message stats and memory facts
 - Rate-limited login (5 attempts per 5 minutes)
 
 ### Available Commands
 
 - `/start` - Initialize the bot and create user profile
 - `/help` - Display help information
-- `/insights` - View current insights about your preferences and patterns
+- `/memory` - View known facts about you
 - `/stats` - View conversation statistics
-- `/set_frequency <number>` - Set insight generation frequency (5-50 messages)
 
 ## Configuration
 
@@ -155,16 +151,13 @@ http://localhost:8080
 | `ALLOWED_USER_IDS` | Comma-separated Telegram user IDs whitelist | Empty (allow all) |
 | `ANTHROPIC_API_KEY` | Anthropic Claude API key | Required |
 | `ANTHROPIC_MODEL` | Claude model to use | `claude-sonnet-4-5-20250929` |
-| `ANTHROPIC_MAX_TOKENS` | Maximum tokens for responses | `4096` |
 | `ANTHROPIC_TEMPERATURE` | Sampling temperature (0.0-1.0) | `0.7` |
-| `ANTHROPIC_HAIKU_MODEL` | Haiku model for LLM-as-a-judge semantic matching | `claude-haiku-4-5-20251001` |
 | `DATABASE_PATH` | SQLite database file path | `./data/bot_database.db` |
 | `LOG_LEVEL` | Logging level (DEBUG, INFO, WARNING, ERROR) | `INFO` |
 | `LOG_FILE` | Log file path | `./logs/bot.log` |
-| `MAX_CONVERSATION_HISTORY` | Number of messages to retain in context | `30` |
-| `INSIGHT_GENERATION_FREQUENCY` | Messages between insight generation | `10` |
-| `MIN_CONFIDENCE_SCORE` | Minimum insight confidence for display (0.0-1.0) | `0.5` |
 | `TAVILY_API_KEY` | Tavily API key for web search tool | Optional |
+| `AGENT_MAX_TURNS` | Max tool-use iterations per message | `25` |
+| `AGENT_MAX_BUDGET_USD` | Cost limit per session (USD) | None |
 | `WEB_FETCH_MAX_LENGTH` | Max characters to extract from web pages | `5000` |
 | `MESSAGE_BUFFER_DELAY_MS` | Debounce delay for merging rapid messages (ms) | `500` |
 | `ADMIN_ENABLED` | Enable web admin dashboard | `false` |
@@ -206,30 +199,19 @@ mypy src/
 2. **Admin Dashboard** (`src/admin/`)
    - Flask web app with Bootstrap 5 UI
    - User management: approve, block, unblock, delete
-   - User detail view with stats and insights
+   - User detail view with stats and memory facts
    - Session-based auth with rate-limited login
 
-3. **AI Layer** (`src/ai/`)
-   - Claude API client (with tool use execution loop)
-   - Prompt templates
-   - Context manager (with datetime injection)
+3. **AI Layer** (`src/ai/`): Prompt templates
 
-4. **Tools Layer** (`src/tools/`)
-   - Weather tool (Open-Meteo API, no key required)
-   - Web search tool (Tavily API, optional)
-   - Web fetch tool (trafilatura content extraction)
-   - Insight tools (update profile, forget fact via Haiku semantic matching)
+4. **Tools Layer** (`src/tools/`): MCP tools via Claude Agent SDK — weather, web search, web fetch, remember_fact, replace_memory
 
 5. **Database Layer** (`src/database/`)
    - SQLite models (users with approval/block status)
    - Repository pattern with admin query methods
    - SQL migration scripts
 
-6. **Services Layer** (`src/services/`)
-   - Conversation management
-   - Context tracking
-   - Insight generation
-   - Memory service
+6. **Services Layer** (`src/services/`): Session manager (per-user Agent SDK sessions), Agent service (message orchestrator)
 
 7. **Utils Layer** (`src/utils/`)
    - Configuration management
@@ -239,44 +221,41 @@ mypy src/
 ### Data Flow
 
 ```
-User Message → Telegram Bot → Conversation Service → Context Manager
-                                        ↓
-                                  Claude API Client (with tool use loop)
-                                        ↓                    ↓
-                                  Tool Execution ←── tool_use stop reason
-                                  (weather/search/fetch)
-                                        ↓
-                                  Final Response → User
-                                        ↓
-                                  Database Storage
+User Message → Telegram Bot → Agent Service → Session Manager
+                                    ↓
+                              ClaudeSDKClient (Agent SDK)
+                              ├── MCP Tools (weather, search, fetch, memory)
+                              ├── Session persistence & resume
+                              └── Auto-compaction
+                                    ↓
+                              Response → User
+                                    ↓
+                              Database Storage (backup)
 ```
 
 ## Database Schema
 
-- **Users**: User profiles, preferences, insight counters, approval/block status (`is_approved`, `is_blocked`)
+- **Users**: User profiles, approval/block status (`is_approved`, `is_blocked`)
 - **Conversations**: Message history (user/assistant roles with timestamps)
-- **Insights**: Generated insights by category with confidence scores
-- **Insight Generation Log**: Tracks generation runs, timing, and statistics
+- **User Memory**: Known facts about each user (simple text, updated by agent tools)
 
 ## API Integration
 
-The bot uses Anthropic's Claude API with the following features:
-- **Tool use**: Claude can call tools (weather, web search, web fetch) and process results in a loop (max 10 iterations)
-- **DateTime awareness**: Current UTC time injected into every system prompt
-- Context window management with conversation history
-- User insights injected into system prompt for personalization
-- Token usage tracking (input/output, accumulated across tool iterations)
-- Error handling with automatic retries (3 retries via Anthropic SDK, httpx timeouts: connect=10s, read=120s)
+The bot uses Anthropic's Claude Agent SDK with the following features:
+- **Per-user sessions**: Each user gets a persistent Agent SDK session with auto-compaction when token limits are reached
+- **MCP Tools**: Tools are registered as MCP tools instead of a manual tool execution loop
+- **Image support**: Photos sent to the bot are encoded as base64 content blocks and passed to Claude for analysis
+- **Session resume**: Sessions are persisted and resumed on bot restart, preserving conversation context
 
 ### Available Tools
 
-| Tool | API | API Key Required | Description |
-|------|-----|------------------|-------------|
-| `get_weather` | Open-Meteo | No | Current weather for any location |
-| `web_search` | Tavily | Yes (`TAVILY_API_KEY`) | Web search for current information |
-| `web_fetch` | httpx + trafilatura | No | Extract readable content from URLs |
-| `update_insights` | Internal | No | Re-analyse conversation and refresh user profile (async, sends notification) |
-| `forget_insight` | Internal + Haiku LLM | No | Remove a specific fact via semantic matching (async, sends notification) |
+| Tool | API | Description |
+|------|-----|-------------|
+| `get_weather` | Open-Meteo | Current weather for any location |
+| `web_search` | Tavily | Web search (requires TAVILY_API_KEY) |
+| `web_fetch` | httpx + trafilatura | Extract readable content from URLs |
+| `remember_fact` | Internal | Save a fact about the user to long-term memory |
+| `replace_memory` | Internal | Reorganize or clean up user memory |
 
 ## Security Considerations
 

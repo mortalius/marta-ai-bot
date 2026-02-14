@@ -1,8 +1,8 @@
 """
 Database models for the Telegram AI Bot.
 
-This module defines SQLAlchemy models for storing conversations, insights,
-insight generation logs, and user data.
+This module defines SQLAlchemy models for storing conversations, user memory,
+and user data.
 """
 
 from datetime import datetime
@@ -12,11 +12,9 @@ from sqlalchemy import (
     String,
     Text,
     DateTime,
-    Float,
     Boolean,
     ForeignKey,
     Index,
-    JSON,
 )
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
@@ -37,11 +35,10 @@ class User(Base):
     last_name = Column(String(255), nullable=True)
     total_messages = Column(Integer, default=0, nullable=False)
     last_message_timestamp = Column(DateTime, nullable=True)
-    insight_generation_frequency = Column(Integer, nullable=True, default=None)
-    messages_since_last_insight = Column(Integer, default=0, nullable=False)
     is_approved = Column(Boolean, default=False, nullable=False)
     is_blocked = Column(Boolean, default=False, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    agent_session_id = Column(String(255), nullable=True)  # SDK session ID for resume
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -50,12 +47,6 @@ class User(Base):
     # Relationships
     conversations = relationship(
         "Conversation", back_populates="user", cascade="all, delete-orphan"
-    )
-    insights = relationship(
-        "Insight", back_populates="user", cascade="all, delete-orphan"
-    )
-    insight_logs = relationship(
-        "InsightGenerationLog", back_populates="user", cascade="all, delete-orphan"
     )
 
     # Indexes
@@ -97,82 +88,21 @@ class Conversation(Base):
         return f"<Conversation(id={self.id}, user_id={self.user_id}, role='{self.message_role}', timestamp={self.timestamp})>"
 
 
-class Insight(Base):
+class UserMemory(Base):
+    """Stores a single text block of known facts about the user.
+
+    The agent updates this via the 'remember_fact' tool.
+    The text is injected into the system prompt on every message.
     """
-    Insight model for storing user insights and patterns.
-    """
+    __tablename__ = "user_memory"
 
-    __tablename__ = "insights"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(Integer, ForeignKey("users.user_id"), nullable=False, index=True)
-    category = Column(String(100), nullable=False, index=True)
-    insight_key = Column(String(255), nullable=False)
-    insight_value = Column(Text, nullable=False)
-    confidence_score = Column(Float, default=0.0, nullable=False)
-    evidence_messages = Column(JSON, nullable=True)  # List of message IDs or excerpts
-    first_observed = Column(DateTime, default=datetime.utcnow, nullable=False)
-    last_updated = Column(
-        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
-    )
-    version = Column(Integer, default=1, nullable=False)
-    is_active = Column(Boolean, default=True, nullable=False, index=True)
-
-    # Relationships
-    user = relationship("User", back_populates="insights")
-
-    # Indexes
-    __table_args__ = (
-        Index("idx_insight_user_category", "user_id", "category"),
-        Index("idx_insight_user_active", "user_id", "is_active"),
-        Index("idx_insight_category_active", "category", "is_active"),
-        Index("idx_insight_confidence", "confidence_score"),
-        Index("idx_insight_key", "insight_key"),
-        # Unique constraint for active insights with same key per user
-        Index(
-            "idx_unique_active_insight",
-            "user_id",
-            "insight_key",
-            "is_active",
-            unique=True,
-            sqlite_where=Column("is_active") == True,
-        ),
+    user_id = Column(Integer, ForeignKey("users.user_id"), primary_key=True)
+    memory_text = Column(Text, nullable=False, default="")
+    updated_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False,
     )
 
-    def __repr__(self):
-        return f"<Insight(id={self.id}, user_id={self.user_id}, category='{self.category}', key='{self.insight_key}', active={self.is_active})>"
-
-
-class InsightGenerationLog(Base):
-    """
-    Log model for tracking insight generation processes and performance.
-    """
-
-    __tablename__ = "insight_generation_log"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(Integer, ForeignKey("users.user_id"), nullable=False, index=True)
-    messages_analyzed = Column(Integer, default=0, nullable=False)
-    insights_created = Column(Integer, default=0, nullable=False)
-    insights_updated = Column(Integer, default=0, nullable=False)
-    insights_deprecated = Column(Integer, default=0, nullable=False)
-    generation_timestamp = Column(
-        DateTime, default=datetime.utcnow, nullable=False, index=True
-    )
-    processing_time_seconds = Column(Float, default=0.0, nullable=False)
-    tokens_used = Column(Integer, default=0, nullable=False)
-
-    # Relationships
-    user = relationship("User", back_populates="insight_logs")
-
-    # Indexes
-    __table_args__ = (
-        Index("idx_log_user_timestamp", "user_id", "generation_timestamp"),
-        Index("idx_log_timestamp", "generation_timestamp"),
-    )
-
-    def __repr__(self):
-        return f"<InsightGenerationLog(id={self.id}, user_id={self.user_id}, created={self.insights_created}, updated={self.insights_updated}, timestamp={self.generation_timestamp})>"
+    user = relationship("User", backref="memory")
 
 
 # Utility function to create all tables
