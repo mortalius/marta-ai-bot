@@ -44,6 +44,51 @@ class ColoredFormatter(logging.Formatter):
         return result
 
 
+class TelegramLogFilter(logging.Filter):
+    """Cleans up noisy Telegram library log messages.
+
+    - Transient network errors (disconnect, timeout): ERROR → concise WARNING
+    - Shutdown noise (CancelledError): suppressed entirely
+    """
+
+    TRANSIENT_MARKERS = [
+        "Server disconnected",
+        "RemoteProtocolError",
+        "ConnectTimeout",
+        "ReadTimeout",
+        "ConnectError",
+        "NetworkError",
+        "ConnectionResetError",
+        "TimeoutError",
+    ]
+
+    SUPPRESS_MARKERS = [
+        "CancelledError",
+    ]
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = str(record.getMessage())
+
+        # Suppress shutdown noise entirely
+        for marker in self.SUPPRESS_MARKERS:
+            if marker in msg:
+                return False
+
+        # Downgrade transient network errors to concise WARNING
+        if record.levelno >= logging.ERROR:
+            for marker in self.TRANSIENT_MARKERS:
+                if marker in msg:
+                    record.levelno = logging.WARNING
+                    record.levelname = "WARNING"
+                    record.msg = f"Telegram polling: transient network error ({marker}), retrying..."
+                    record.args = None
+                    record.exc_info = None
+                    record.exc_text = None
+                    return True
+
+        return True
+
+
 def setup_logger(
     name: str = "telegram_bot",
     level: str = "INFO",
@@ -105,6 +150,9 @@ def setup_logger(
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("telegram").setLevel(logging.WARNING)
+
+    # Filter noisy Telegram library messages (transient errors + shutdown noise)
+    logging.getLogger("telegram").addFilter(TelegramLogFilter())
 
     return root_logger
 

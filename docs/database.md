@@ -1,0 +1,132 @@
+# Database
+
+**Files:** `src/database/models.py`, `src/database/repository.py`
+
+## Overview
+
+SQLAlchemy ORM with 4 tables and 4 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
+
+## Tables
+
+### `users` — Telegram users with auth state
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | Integer PK | Telegram user ID |
+| `username` | String(255), indexed | @username |
+| `first_name` | String(255) | |
+| `last_name` | String(255) | |
+| `total_messages` | Integer (0) | Incremented per message |
+| `last_message_timestamp` | DateTime | |
+| `is_approved` | Boolean (False) | See [authorization.md](authorization.md) |
+| `is_blocked` | Boolean (False) | |
+| `is_active` | Boolean (True) | Set False when blocked |
+| `agent_session_id` | String(255) | SDK session for resume |
+| `timezone` | String(50) | IANA tz, e.g. "Europe/Moscow" |
+| `created_at` | DateTime | auto |
+| `updated_at` | DateTime | auto on update |
+
+Indexes: `idx_user_active(is_active)`, `idx_user_last_message(last_message_timestamp)`
+
+### `conversations` — Message history
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | Integer PK auto | |
+| `user_id` | FK → users | |
+| `username` | String(255) | Denormalized |
+| `message_role` | String(50) | `'user'` or `'assistant'` |
+| `message_content` | Text | |
+| `timestamp` | DateTime, indexed | |
+| `tokens_used` | Integer (0) | Currently always 0 (SDK doesn't expose per-message tokens) |
+
+Indexes: `(user_id, timestamp)`, `message_role`, `timestamp`
+
+### `user_memory` — Per-user long-term facts
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | Integer PK, FK → users | |
+| `memory_text` | Text ("") | All facts as text, one per line with `- ` prefix |
+| `updated_at` | DateTime | auto on update |
+
+### `scheduled_triggers` — Scheduled proactive actions
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | Integer PK auto | |
+| `user_id` | FK → users | |
+| `name` | String(255) | Human-readable trigger name |
+| `action_type` | String(50) | `"send_message"` or `"agent_process"` |
+| `action_payload` | Text | Message text or agent prompt |
+| `cron_expression` | String(255), nullable | 5-field cron for recurring; NULL = one-shot |
+| `next_fire_at` | DateTime, indexed | UTC |
+| `fire_status` | String(20) | `"pending"`, `"firing"`, `"done"` |
+| `is_active` | Boolean (True) | |
+| `last_fired_at` | DateTime | |
+| `fire_count` | Integer (0) | |
+| `last_error` | Text | |
+| `max_fires` | Integer, nullable | NULL = unlimited for recurring |
+| `created_at` | DateTime | auto |
+| `updated_at` | DateTime | auto on update |
+
+Indexes: `(is_active, next_fire_at)`, `(user_id, is_active)`
+
+## DatabaseManager
+
+```python
+DatabaseManager(database_url: str)
+  .create_tables()       # Base.metadata.create_all()
+  .run_migrations()      # Ad-hoc ALTER TABLE for SQLite
+  .get_session() → Session
+```
+
+### Migrations
+
+No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
+1. `ALTER TABLE users ADD COLUMN timezone` — silently catches if exists
+2. `CREATE TABLE IF NOT EXISTS scheduled_triggers` + indexes
+
+## Repositories
+
+### BaseRepository
+- `commit()` — with rollback on error
+- `rollback()`
+- `refresh(instance)`
+
+### UserRepository
+- `create_user(user_id, username, first_name, last_name)`
+- `get_user(user_id)` → User | None
+- `get_or_create_user(...)` — updates name fields if changed
+- `update_user_activity(user_id)` — increments `total_messages`, updates timestamp
+- `is_user_allowed(user_id, allowed_user_ids)` — see [authorization.md](authorization.md)
+- `approve_user(user_id)`, `block_user(user_id)`, `unblock_user(user_id)`
+- `get_all_users(status_filter)` — filter: `'approved'`, `'pending'`, `'blocked'`
+- `delete_user(user_id)` — cascades to conversations
+
+### ConversationRepository
+- `add_message(user_id, username, role, content, tokens_used)` → Conversation
+- `get_recent_messages(user_id, limit=10)` → List[Conversation] (newest first)
+
+### UserMemoryRepository
+- `get_memory_text(user_id)` → str
+- `set_memory_text(user_id, text)` — upsert
+- `append_to_memory(user_id, fact)` → updated text (prepends `- `)
+
+### TriggerRepository
+- `create_trigger(user_id, name, action_type, payload, next_fire_at, cron, max_fires)`
+- `get_due_triggers(now_utc)` — active + pending + past `next_fire_at`
+- `set_fire_status(trigger, status)`
+- `get_user_triggers(user_id, active_only=True)`
+- `cancel_trigger(trigger_id, user_id)` → bool
+- `mark_fired(trigger, next_fire_at, error)` — updates count, deactivates if max reached
+- `recover_stale_firing()` — crash recovery: reset `"firing"` → `"pending"`
+- `cleanup_inactive(days=30)` — delete old inactive triggers
+
+## Gotchas
+
+- **Database path**: Defaults to `data/bot_database.db` — ensure `data/` directory exists
+- **No Alembic**: Migrations are manual SQL; new columns must be added to `run_migrations()`
+- **Two sessions in main process**: The main bot uses one session for message handlers, and the TriggerScheduler uses a separate session to avoid SQLite lock contention
+- **Admin uses separate sessions**: Each admin route creates its own session via `_get_db_session()`
+- **`tokens_used` always 0**: SDK doesn't expose per-message token counts; field exists for future use

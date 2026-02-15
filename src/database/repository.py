@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, desc
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from .models import Base, User, Conversation, UserMemory
+from .models import Base, User, Conversation, UserMemory, ScheduledTrigger
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -43,8 +43,45 @@ class DatabaseManager:
         logger.info("Database tables created successfully")
 
     def run_migrations(self):
-        """Run ad-hoc schema migrations for SQLite. Currently a no-op."""
-        pass
+        """Run ad-hoc schema migrations for SQLite."""
+        from sqlalchemy import text
+        try:
+            with self.engine.connect() as conn:
+                try:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN timezone VARCHAR(50)"))
+                    conn.commit()
+                except Exception:
+                    pass
+            with self.engine.connect() as conn:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS scheduled_triggers (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL REFERENCES users(user_id),
+                        name VARCHAR(255) NOT NULL,
+                        action_type VARCHAR(50) NOT NULL,
+                        action_payload TEXT NOT NULL,
+                        cron_expression VARCHAR(255),
+                        next_fire_at DATETIME NOT NULL,
+                        fire_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                        is_active BOOLEAN NOT NULL DEFAULT 1,
+                        last_fired_at DATETIME,
+                        fire_count INTEGER NOT NULL DEFAULT 0,
+                        last_error TEXT,
+                        max_fires INTEGER,
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS idx_trigger_active_fire ON scheduled_triggers(is_active, next_fire_at)"
+                ))
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS idx_trigger_user_active ON scheduled_triggers(user_id, is_active)"
+                ))
+                conn.commit()
+            logger.info("Migrations applied successfully")
+        except Exception as e:
+            logger.error(f"Migration error: {e}")
 
     def get_session(self) -> Session:
         """
@@ -399,3 +436,111 @@ class UserMemoryRepository(BaseRepository):
             updated = f"- {fact}"
         self.set_memory_text(user_id, updated)
         return updated
+
+
+class TriggerRepository(BaseRepository):
+    """Repository for ScheduledTrigger operations."""
+
+    def create_trigger(
+        self, user_id: int, name: str, action_type: str,
+        action_payload: str, next_fire_at: datetime,
+        cron_expression: Optional[str] = None, max_fires: Optional[int] = None,
+    ) -> ScheduledTrigger:
+        trigger = ScheduledTrigger(
+            user_id=user_id, name=name, action_type=action_type,
+            action_payload=action_payload, next_fire_at=next_fire_at,
+            cron_expression=cron_expression, is_active=True,
+            max_fires=max_fires if cron_expression else 1,
+        )
+        self.session.add(trigger)
+        self.commit()
+        logger.info(
+            "DB trigger created: id=%s user=%s name=%r type=%s",
+            trigger.id, user_id, name, action_type,
+        )
+        return trigger
+
+    def get_due_triggers(self, now_utc: datetime) -> List[ScheduledTrigger]:
+        return (
+            self.session.query(ScheduledTrigger)
+            .filter(
+                ScheduledTrigger.is_active == True,
+                ScheduledTrigger.next_fire_at <= now_utc,
+                ScheduledTrigger.fire_status == "pending",
+            )
+            .order_by(ScheduledTrigger.next_fire_at).all()
+        )
+
+    def set_fire_status(self, trigger: ScheduledTrigger, status: str) -> None:
+        """Set fire_status to 'pending', 'firing', or 'done'."""
+        trigger.fire_status = status
+        self.commit()
+
+    def get_user_triggers(self, user_id: int, active_only: bool = True) -> List[ScheduledTrigger]:
+        query = self.session.query(ScheduledTrigger).filter(ScheduledTrigger.user_id == user_id)
+        if active_only:
+            query = query.filter(ScheduledTrigger.is_active == True)
+        return query.order_by(ScheduledTrigger.next_fire_at).all()
+
+    def cancel_trigger(self, trigger_id: int, user_id: int) -> bool:
+        trigger = (
+            self.session.query(ScheduledTrigger)
+            .filter(ScheduledTrigger.id == trigger_id, ScheduledTrigger.user_id == user_id,
+                    ScheduledTrigger.is_active == True)
+            .first()
+        )
+        if not trigger:
+            logger.debug("Cancel trigger: id=%s user=%s — not found or already inactive", trigger_id, user_id)
+            return False
+        trigger.is_active = False
+        self.commit()
+        logger.info("Trigger cancelled: id=%s user=%s name=%r", trigger_id, user_id, trigger.name)
+        return True
+
+    def mark_fired(self, trigger: ScheduledTrigger, next_fire_at: Optional[datetime] = None,
+                   error: Optional[str] = None) -> None:
+        trigger.fire_count += 1
+        trigger.last_fired_at = datetime.utcnow()
+        trigger.last_error = error
+        trigger.fire_status = "done"
+        if error:
+            logger.debug("Trigger #%s fired with error: %s (count=%s)", trigger.id, error, trigger.fire_count)
+            self.commit()
+            return
+        if trigger.max_fires and trigger.fire_count >= trigger.max_fires:
+            trigger.is_active = False
+            logger.info("Trigger #%s deactivated: reached max_fires=%s", trigger.id, trigger.max_fires)
+        elif next_fire_at:
+            trigger.next_fire_at = next_fire_at
+            trigger.fire_status = "pending"  # Reset for next cycle
+            logger.info("Trigger #%s rescheduled: next_fire=%s (count=%s)", trigger.id, next_fire_at, trigger.fire_count)
+        else:
+            trigger.is_active = False
+            logger.info("Trigger #%s deactivated: one-shot completed (count=%s)", trigger.id, trigger.fire_count)
+        self.commit()
+
+    def recover_stale_firing(self) -> int:
+        """On startup, find triggers stuck in 'firing' status (crash recovery)."""
+        stale = (
+            self.session.query(ScheduledTrigger)
+            .filter(ScheduledTrigger.fire_status == "firing", ScheduledTrigger.is_active == True)
+            .all()
+        )
+        for trigger in stale:
+            logger.warning(f"Trigger #{trigger.id} '{trigger.name}' stuck in 'firing' (crash recovery), resetting to 'pending'")
+            trigger.fire_status = "pending"
+        if stale:
+            self.commit()
+        return len(stale)
+
+    def cleanup_inactive(self, days: int = 30) -> int:
+        """Remove inactive triggers older than `days`."""
+        from datetime import timedelta
+        cutoff = datetime.utcnow() - timedelta(days=days)
+        count = (
+            self.session.query(ScheduledTrigger)
+            .filter(ScheduledTrigger.is_active == False, ScheduledTrigger.updated_at < cutoff)
+            .delete()
+        )
+        self.commit()
+        return count

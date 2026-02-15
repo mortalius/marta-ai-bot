@@ -51,6 +51,15 @@ class Config:
     agent_permission_mode: str = "default"
     allowed_builtin_sdk_tools: Optional[List[str]] = None
 
+    # Trigger scheduler settings
+    trigger_scheduler_enabled: bool = True
+    trigger_scheduler_interval_seconds: int = 30
+    trigger_agent_max_turns: int = 5
+    trigger_agent_max_budget_usd: float = 0.10
+    trigger_max_per_user: int = 20
+    trigger_min_cron_interval_minutes: int = 30
+    trigger_daily_budget_usd: float = 2.0
+
     @classmethod
     def from_env(cls) -> "Config":
         """Load configuration from environment variables.
@@ -105,6 +114,13 @@ class Config:
             agent_permission_mode=os.getenv("AGENT_PERMISSION_MODE", "default"),
             agent_max_budget_usd=float(agent_max_budget_usd_str) if (agent_max_budget_usd_str := os.getenv("AGENT_MAX_BUDGET_USD", "")) else None,
             allowed_builtin_sdk_tools=[t.strip() for t in builtin_tools_str.split(",") if t.strip()] if (builtin_tools_str := os.getenv("ALLOWED_BUILTIN_SDK_TOOLS", "")) else None,
+            trigger_scheduler_enabled=os.getenv("TRIGGER_SCHEDULER_ENABLED", "true").lower() in ("true", "1", "yes"),
+            trigger_scheduler_interval_seconds=int(os.getenv("TRIGGER_SCHEDULER_INTERVAL_SECONDS", "30")),
+            trigger_agent_max_turns=int(os.getenv("TRIGGER_AGENT_MAX_TURNS", "5")),
+            trigger_agent_max_budget_usd=float(os.getenv("TRIGGER_AGENT_MAX_BUDGET_USD", "0.10")),
+            trigger_max_per_user=int(os.getenv("TRIGGER_MAX_PER_USER", "20")),
+            trigger_min_cron_interval_minutes=int(os.getenv("TRIGGER_MIN_CRON_INTERVAL_MINUTES", "30")),
+            trigger_daily_budget_usd=float(os.getenv("TRIGGER_DAILY_BUDGET_USD", "2.0")),
         )
 
     def validate(self) -> None:

@@ -11,7 +11,7 @@ import sys
 import threading
 from typing import Optional
 
-from telegram import Update
+from telegram import BotCommand, Update
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -26,6 +26,7 @@ from .database.repository import (
     UserRepository,
     ConversationRepository,
     UserMemoryRepository,
+    TriggerRepository,
 )
 from .services.session_manager import SessionManager
 from .services.agent_service import AgentService
@@ -85,6 +86,7 @@ class TelegramAIBot:
         logger.info(f"  agent_max_budget:   {c.agent_max_budget_usd or 'unlimited'}")
         logger.info(f"  builtin_sdk_tools:  {c.allowed_builtin_sdk_tools or 'none (MCP only)'}")
         logger.info(f"  admin_enabled:      {c.admin_enabled}")
+        logger.info(f"  trigger_scheduler:  {'enabled' if c.trigger_scheduler_enabled else 'disabled'}")
         logger.info("=" * 50)
 
         # Initialize database
@@ -102,6 +104,15 @@ class TelegramAIBot:
         user_repository = UserRepository(self.session)
         conversation_repository = ConversationRepository(self.session)
         memory_repository = UserMemoryRepository(self.session)
+        trigger_repository = TriggerRepository(self.session)
+
+        # Create SEPARATE DB session + repos for scheduler (avoids shared session race)
+        self._scheduler_session = self.db_manager.get_session()
+        scheduler_trigger_repo = TriggerRepository(self._scheduler_session)
+        scheduler_user_repo = UserRepository(self._scheduler_session)
+        scheduler_memory_repo = UserMemoryRepository(self._scheduler_session)
+        scheduler_conversation_repo = ConversationRepository(self._scheduler_session)
+
         logger.info("All repositories initialized")
 
         # Initialize services
@@ -111,6 +122,7 @@ class TelegramAIBot:
                 config=self.config,
                 user_repo=user_repository,
                 memory_repo=memory_repository,
+                trigger_repo=trigger_repository,
             )
             logger.info("Session manager initialized")
 
@@ -124,6 +136,12 @@ class TelegramAIBot:
             logger.info("Agent service initialized")
 
             self._session_manager = session_manager
+
+            # Store scheduler repos for TriggerScheduler (separate DB session)
+            self._scheduler_trigger_repo = scheduler_trigger_repo
+            self._scheduler_user_repo = scheduler_user_repo
+            self._scheduler_memory_repo = scheduler_memory_repo
+            self._scheduler_conversation_repo = scheduler_conversation_repo
         except Exception as e:
             logger.error(f"Failed to initialize services: {e}")
             raise
@@ -148,6 +166,7 @@ class TelegramAIBot:
                 conversation_repo=conversation_repository,
                 config=self.config,
                 session_manager=session_manager,
+                trigger_repo=trigger_repository,
             )
 
             self.application.add_handler(
@@ -160,13 +179,13 @@ class TelegramAIBot:
                 CommandHandler("memory", command_handler.memory_command)
             )
             self.application.add_handler(
-                CommandHandler("insights", command_handler.memory_command)
-            )
-            self.application.add_handler(
                 CommandHandler("stats", command_handler.stats_command)
             )
             self.application.add_handler(
                 CommandHandler("reset", command_handler.reset_command)
+            )
+            self.application.add_handler(
+                CommandHandler("triggers", command_handler.triggers_command)
             )
             logger.info("Command handlers registered")
         except Exception as e:
@@ -273,6 +292,29 @@ class TelegramAIBot:
             drop_pending_updates=True,
         )
 
+        # Set bot commands menu in Telegram UI
+        await self.application.bot.set_my_commands([
+            BotCommand("start", "Начать общение"),
+            BotCommand("help", "Список команд"),
+            BotCommand("memory", "Что я о тебе помню"),
+            BotCommand("stats", "Статистика общения"),
+            BotCommand("reset", "Начать диалог заново"),
+            BotCommand("triggers", "Управление триггерами"),
+        ])
+
+        # Start trigger scheduler if enabled
+        if self.config.trigger_scheduler_enabled:
+            from .services.trigger_scheduler import TriggerScheduler
+            self._trigger_scheduler = TriggerScheduler(
+                config=self.config,
+                bot=self.application.bot,
+                trigger_repo=self._scheduler_trigger_repo,
+                user_repo=self._scheduler_user_repo,
+                memory_repo=self._scheduler_memory_repo,
+                conversation_repo=self._scheduler_conversation_repo,
+            )
+            await self._trigger_scheduler.start()
+
         logger.info("Bot is now running and polling for updates!")
         logger.info("Press Ctrl+C to stop the bot")
 
@@ -284,6 +326,10 @@ class TelegramAIBot:
         logger.info("Shutting down bot...")
 
         try:
+            # Stop trigger scheduler
+            if hasattr(self, '_trigger_scheduler'):
+                await self._trigger_scheduler.stop()
+
             # Close all Agent SDK sessions
             if hasattr(self, '_session_manager'):
                 await self._session_manager.close_all()
@@ -302,8 +348,10 @@ class TelegramAIBot:
                 await self.application.shutdown()
 
             if self.session:
-                logger.info("Closing database session...")
+                logger.info("Closing database sessions...")
                 self.session.close()
+                if hasattr(self, '_scheduler_session'):
+                    self._scheduler_session.close()
 
             logger.info("Bot shutdown complete")
         except Exception as e:

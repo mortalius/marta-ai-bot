@@ -25,10 +25,12 @@ class SessionManager:
         config: Config,
         user_repo: UserRepository,
         memory_repo: UserMemoryRepository,
+        trigger_repo=None,
     ):
         self.config = config
         self.user_repo = user_repo
         self.memory_repo = memory_repo
+        self.trigger_repo = trigger_repo
         self._sessions: Dict[int, ClaudeSDKClient] = {}
         self._locks: Dict[int, asyncio.Lock] = {}
 
@@ -45,9 +47,8 @@ class SessionManager:
 
         parts = [CONVERSATION_SYSTEM_PROMPT]
 
-        # DateTime
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        parts.append(f"\nCurrent Date and Time (UTC): {now}")
+        # NOTE: Current time is injected per-message in AgentService.process_message(),
+        # not here, because the system prompt is cached for the session lifetime.
 
         # User info
         user_info_parts = []
@@ -57,6 +58,17 @@ class SessionManager:
             user_info_parts.append(f"Name: {first_name}")
         if user_info_parts:
             parts.append("\nUser Information:\n" + "\n".join(user_info_parts))
+
+        # Timezone info
+        user = self.user_repo.get_user(user_id)
+        if user and hasattr(user, 'timezone') and user.timezone:
+            import pytz
+            user_tz = pytz.timezone(user.timezone)
+            now_local = datetime.now(user_tz).strftime("%Y-%m-%d %H:%M:%S")
+            parts.append(f"\nUser Timezone: {user.timezone}")
+            parts.append(f"User Local Time: {now_local}")
+        else:
+            parts.append("\nUser Timezone: not set (ask user if they want to create scheduled triggers)")
 
         # Memory (facts)
         memory_text = self.memory_repo.get_memory_text(user_id)
@@ -94,6 +106,10 @@ class SessionManager:
             mcp_server = create_bot_mcp_server(
                 user_id=user_id,
                 memory_repo=self.memory_repo,
+                trigger_repo=self.trigger_repo,
+                user_repo=self.user_repo,
+                config=self.config,
+                user_timezone=user.timezone if user else None,
                 tavily_api_key=self.config.tavily_api_key,
                 web_fetch_max_length=self.config.web_fetch_max_length,
             )
@@ -108,6 +124,10 @@ class SessionManager:
                 "mcp__telegram-bot-tools__web_fetch",
                 "mcp__telegram-bot-tools__search_images",
                 "mcp__telegram-bot-tools__youtube_transcript",
+                "mcp__telegram-bot-tools__create_trigger",
+                "mcp__telegram-bot-tools__list_triggers",
+                "mcp__telegram-bot-tools__cancel_trigger",
+                "mcp__telegram-bot-tools__set_timezone",
             ]
             if self.config.tavily_api_key:
                 allowed_tools.append("mcp__telegram-bot-tools__web_search")
@@ -140,7 +160,7 @@ class SessionManager:
 
             logger.info(
                 f"Created Agent SDK session for user {user_id} "
-                f"(resume={'yes' if resume_id else 'no'})"
+                f"(resume={'yes, id=' + resume_id if resume_id else 'no'})"
             )
             return client
 

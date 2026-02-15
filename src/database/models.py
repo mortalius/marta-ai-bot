@@ -39,6 +39,7 @@ class User(Base):
     is_blocked = Column(Boolean, default=False, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
     agent_session_id = Column(String(255), nullable=True)  # SDK session ID for resume
+    timezone = Column(String(50), nullable=True)  # IANA tz, e.g. "Europe/Moscow"
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -103,6 +104,34 @@ class UserMemory(Base):
     )
 
     user = relationship("User", backref="memory")
+
+
+class ScheduledTrigger(Base):
+    """Scheduled trigger for proactive bot actions."""
+    __tablename__ = "scheduled_triggers"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.user_id"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    action_type = Column(String(50), nullable=False)  # "send_message" | "agent_process"
+    action_payload = Column(Text, nullable=False)
+    cron_expression = Column(String(255), nullable=True)  # NULL = one-shot
+    next_fire_at = Column(DateTime, nullable=False, index=True)  # UTC
+    fire_status = Column(String(20), default="pending", nullable=False)  # "pending" | "firing" | "done"
+    is_active = Column(Boolean, default=True, nullable=False, index=True)
+    last_fired_at = Column(DateTime, nullable=True)
+    fire_count = Column(Integer, default=0, nullable=False)
+    last_error = Column(Text, nullable=True)
+    max_fires = Column(Integer, nullable=True)  # NULL = unlimited (recurring)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", backref="triggers")
+
+    __table_args__ = (
+        Index("idx_trigger_active_fire", "is_active", "next_fire_at"),
+        Index("idx_trigger_user_active", "user_id", "is_active"),
+    )
 
 
 # Utility function to create all tables

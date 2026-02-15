@@ -251,7 +251,7 @@ class MessageHandler:
             await update.message.reply_text("Не удалось распознать речь в голосовом сообщении.")
             return
 
-        logger.info(f"Transcribed voice for user {user_id}: {transcribed_text[:100]}...")
+        logger.info(f"Transcribed voice for user {user_id}: {len(transcribed_text)} chars")
 
         # Process transcribed text through agent (direct, no buffer)
         async with self._get_processing_lock(user_id):

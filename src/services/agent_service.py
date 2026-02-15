@@ -1,6 +1,7 @@
 """Agent service — main orchestrator using Claude Agent SDK."""
 
 import base64
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, List, Optional
 from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
 
@@ -31,6 +32,19 @@ class AgentService:
         self.session_manager = session_manager
         self.conversation_repo = conversation_repo
         self.user_repo = user_repo
+
+    def _build_time_prefix(self, user_id: int) -> str:
+        """Build a current-time prefix to prepend to each user message."""
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        parts = [f"[Current time: {now_utc}"]
+        user = self.user_repo.get_user(user_id)
+        if user and hasattr(user, "timezone") and user.timezone:
+            import pytz
+            user_tz = pytz.timezone(user.timezone)
+            now_local = datetime.now(user_tz).strftime("%Y-%m-%d %H:%M:%S")
+            parts.append(f" | User local: {now_local} {user.timezone}")
+        parts.append("]")
+        return "".join(parts)
 
     async def process_message(
         self,
@@ -63,24 +77,27 @@ class AgentService:
             first_name=first_name,
         )
 
+        # Inject fresh current time into every message
+        time_prefix = self._build_time_prefix(user_id)
+
         # Build prompt for the query
         # SDK query() accepts str (simple text) or AsyncIterable[dict] (structured messages)
         if image_data:
             b64_image = base64.standard_b64encode(image_data).decode("utf-8")
+            image_text = text or "The user sent this image. Describe what you see and respond helpfully."
             content_blocks = [
                 {"type": "image", "source": {"type": "base64", "media_type": image_media_type, "data": b64_image}},
-                {"type": "text", "text": text or "The user sent this image. Describe what you see and respond helpfully."},
+                {"type": "text", "text": f"{time_prefix}\n{image_text}"},
             ]
             user_content_for_db = f"[Image attached]\n{text}" if text else "[Image attached]"
-            # Wrap as a structured user message for the async iterable path
             prompt = _single_message({
                 "type": "user",
                 "message": {"role": "user", "content": content_blocks},
                 "parent_tool_use_id": None,
             })
         else:
-            prompt = text or ""
             user_content_for_db = text or ""
+            prompt = f"{time_prefix}\n{text}" if text else time_prefix
 
         # Send to Agent SDK
         try:
@@ -93,6 +110,7 @@ class AgentService:
         response_text = ""
         session_id = None
         total_cost = None
+        usage = None
         num_turns = 0
 
         try:
@@ -104,6 +122,7 @@ class AgentService:
                 elif isinstance(message, ResultMessage):
                     session_id = message.session_id
                     total_cost = message.total_cost_usd
+                    usage = message.usage
                     num_turns = message.num_turns
         except Exception as e:
             logger.error(f"Error receiving response for user {user_id}: {e}", exc_info=True)
@@ -135,12 +154,13 @@ class AgentService:
         logger.info(
             f"Processed message for user {user_id}: "
             f"response_length={len(response_text)}, turns={num_turns}, "
-            f"cost={total_cost}"
+            f"cost=${total_cost}, usage={usage}"
         )
 
         return {
             "response": response_text,
             "session_id": session_id,
             "total_cost_usd": total_cost,
+            "usage": usage,
             "num_turns": num_turns,
         }

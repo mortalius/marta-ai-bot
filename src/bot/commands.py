@@ -26,12 +26,14 @@ class CommandHandler:
         conversation_repo: ConversationRepository,
         config: Config,
         session_manager: SessionManager = None,
+        trigger_repo=None,
     ):
         self.user_repository = user_repository
         self.memory_repo = memory_repo
         self.conversation_repo = conversation_repo
         self.config = config
         self.session_manager = session_manager
+        self.trigger_repo = trigger_repo
         logger.info("CommandHandler initialized")
 
     def _is_user_authorized(self, user_id: int) -> bool:
@@ -114,11 +116,14 @@ class CommandHandler:
             "• Понимать фотографии и изображения\n"
             "• Искать в интернете и открывать ссылки\n"
             "• Показывать погоду и искать картинки\n"
-            "• Делать саммари YouTube видео по ссылке\n\n"
+            "• Делать саммари YouTube видео по ссылке\n"
+            "• Напоминания и расписание — попроси напомнить о чём-то "
+            "или присылать регулярные сообщения (поддерживается cron)\n\n"
             "<b>Команды:</b>\n"
             "/memory — что я о тебе помню\n"
             "/stats — статистика общения\n"
             "/reset — начать диалог заново (память сохраняется)\n"
+            "/triggers — активные напоминания и триггеры\n"
             "/help — эта справка"
         )
         await update.message.reply_text(help_message, parse_mode="HTML")
@@ -126,7 +131,7 @@ class CommandHandler:
     async def memory_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
-        """Show known facts about the user (/memory or /insights)."""
+        """Show known facts about the user (/memory)."""
         if not update.message or not update.effective_user:
             return
 
@@ -215,11 +220,44 @@ class CommandHandler:
         )
 
 
+    async def triggers_command(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Handle /triggers command — list active triggers."""
+        if not update.message or not update.effective_user:
+            return
+        user_id = update.effective_user.id
+        if not self._is_user_authorized(user_id):
+            await update.message.reply_text("Доступ закрыт.")
+            return
+        if not self.trigger_repo:
+            await update.message.reply_text("Триггеры не настроены.")
+            return
+        triggers = self.trigger_repo.get_user_triggers(user_id, active_only=True)
+        if not triggers:
+            await update.message.reply_text(
+                "Нет активных триггеров.\n\n"
+                "Попроси меня напомнить о чём-нибудь или настроить регулярную отправку."
+            )
+            return
+        lines = ["<b>Активные триггеры:</b>\n"]
+        for t in triggers:
+            rec = f"повтор: <code>{t.cron_expression}</code>" if t.cron_expression else "одноразовый"
+            type_label = "отправка" if t.action_type == "send_message" else "агент"
+            lines.append(
+                f"#{t.id} <b>{t.name}</b>\n"
+                f"  Тип: {type_label} | {rec}\n"
+                f"  Следующий: {t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC"
+            )
+        await update.message.reply_text("\n\n".join(lines), parse_mode="HTML")
+
+
 def create_command_handler(
     user_repository: UserRepository,
     memory_repo: UserMemoryRepository,
     conversation_repo: ConversationRepository,
     config: Config,
     session_manager: SessionManager = None,
+    trigger_repo=None,
 ) -> CommandHandler:
-    return CommandHandler(user_repository, memory_repo, conversation_repo, config, session_manager)
+    return CommandHandler(user_repository, memory_repo, conversation_repo, config, session_manager, trigger_repo)

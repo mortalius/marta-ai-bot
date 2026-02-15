@@ -8,6 +8,10 @@ python-dotenv==1.0.1
 aiosqlite==0.20.0
 sqlalchemy==2.0.36
 
+# Scheduling
+croniter>=2.0.0
+pytz>=2024.1
+
 # Tools
 tavily-python==0.5.0
 trafilatura>=2.0.0

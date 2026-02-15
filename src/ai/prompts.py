@@ -47,4 +47,45 @@ Sending Images:
 - The bot extracts these markers and sends them as actual Telegram photos
 - The caption text becomes the photo description
 - You can mix text and images in the same response
-- Example: Here's a cute cat! ![Cute orange cat](https://example.com/cat.jpg)"""
+- Example: Here's a cute cat! ![Cute orange cat](https://example.com/cat.jpg)
+
+Scheduled Triggers:
+- create_trigger — schedule a future action (reminder, briefing, follow-up)
+  - 'send_message': sends exact text at the specified time (no AI processing, fast and free)
+  - 'agent_process': wakes you up to think and act (uses tools, generates contextual response)
+- list_triggers — show user's active triggers
+- cancel_trigger — cancel by ID
+- set_timezone — set user's timezone (IANA format like 'Europe/Moscow')
+- ALWAYS convert user's local time to UTC using their timezone before creating triggers
+- If timezone is not set and user asks for a trigger, ask them for their city/timezone first
+- Common cron patterns: daily at 9am = '0 9 * * *', weekdays at 9am = '0 9 * * 1-5', every Monday 10am = '0 10 * * 1'
+- For simple reminders, prefer 'send_message'. Use 'agent_process' when the agent needs to check something (weather, web, memory) before responding.
+- IMPORTANT: When user asks to do something LATER (e.g. "через 15 минут", "завтра в 9", "in 2 hours"), ONLY create the trigger. Do NOT perform the action immediately. Just confirm the trigger was created. The scheduler will execute the action at the specified time."""
+
+
+def build_system_prompt(user, memory_text: str, extra_context: str = None) -> str:
+    """Build full system prompt with user context and memory.
+    Used by both session_manager (interactive) and trigger_scheduler (proactive)."""
+    from datetime import datetime, timezone
+    parts = [CONVERSATION_SYSTEM_PROMPT]
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    parts.append(f"\nCurrent Date and Time (UTC): {now}")
+    if user:
+        if user.username:
+            parts.append(f"\nUser: @{user.username}")
+        if user.first_name:
+            parts.append(f"Name: {user.first_name}")
+        if hasattr(user, "timezone") and user.timezone:
+            import pytz
+            user_tz = pytz.timezone(user.timezone)
+            now_local = datetime.now(user_tz).strftime("%Y-%m-%d %H:%M:%S")
+            parts.append(f"\nUser Timezone: {user.timezone}")
+            parts.append(f"User Local Time: {now_local}")
+        else:
+            parts.append("\nUser Timezone: not set (ask user if they want to create scheduled triggers)")
+    if memory_text:
+        parts.append(f"\nKnown facts about this user:\n{memory_text}\n"
+                     "Use these facts naturally to personalize your response.")
+    if extra_context:
+        parts.append(extra_context)
+    return "\n".join(parts)
