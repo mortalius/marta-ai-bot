@@ -9,6 +9,7 @@ from .session_manager import SessionManager
 from ..database.repository import ConversationRepository, UserRepository
 from ..utils.config import Config
 from ..utils.logger import get_logger
+from ..utils.telegram import send_formatted_message
 
 logger = get_logger(__name__)
 
@@ -164,3 +165,105 @@ class AgentService:
             "usage": usage,
             "num_turns": num_turns,
         }
+
+    async def _generate_summary(self, user_id: int) -> Optional[str]:
+        """Generate a brief summary of recent conversation using Anthropic Haiku.
+
+        Reads last 20 messages from DB and asks Haiku to summarize them.
+        Returns summary text or None if no messages or on error.
+        """
+        conversation_repo = self.session_manager.conversation_repo or self.conversation_repo
+        messages = conversation_repo.get_recent_messages(user_id, limit=20)
+        if not messages:
+            return None
+
+        # Build conversation text for summarization
+        conv_lines = []
+        for msg in messages:
+            role = "User" if msg.message_role == "user" else "Assistant"
+            conv_lines.append(f"{role}: {msg.message_content[:500]}")
+        conversation_text = "\n".join(conv_lines)
+
+        try:
+            import anthropic
+            client = anthropic.AsyncAnthropic()
+            response = await client.messages.create(
+                model="claude-haiku-4-5-20251001",
+                max_tokens=300,
+                messages=[{
+                    "role": "user",
+                    "content": (
+                        "Summarize this conversation in 2-3 sentences in the same language "
+                        "the conversation is in. Focus on key topics, decisions, and important context.\n\n"
+                        f"{conversation_text}"
+                    ),
+                }],
+            )
+            summary = response.content[0].text
+            logger.info(f"Generated context summary for user {user_id}: {len(summary)} chars")
+            return summary
+        except Exception as e:
+            logger.error(f"Failed to generate summary for user {user_id}: {e}", exc_info=True)
+            return None
+
+    async def initialize_session_with_context(self, user_id: int, bot) -> None:
+        """Initialize a new session with context from previous conversation.
+
+        Called as a background task after an internal session reset (e.g. persona switch).
+        Generates a summary, creates the new session, sends it as the first message,
+        and delivers the agent's acknowledgment to the user.
+
+        Args:
+            user_id: Telegram user ID (also used as chat_id for Telegram).
+            bot: Telegram Bot instance for sending messages.
+        """
+        if not self.session_manager.pop_context_init(user_id):
+            return
+
+        logger.info(f"Starting context preservation for user {user_id}")
+
+        try:
+            # Generate summary from recent conversation history
+            summary = await self._generate_summary(user_id)
+            if not summary:
+                logger.info(f"No conversation history to preserve for user {user_id}")
+                return
+
+            # Create new session
+            client = await self.session_manager.get_or_create_client(user_id=user_id)
+
+            # Send context restoration message
+            init_message = (
+                "[Служебная инициализация сессии]\n"
+                "Это внутренняя перезагрузка — пользователь НЕ выполнял сброс.\n"
+                "Краткое содержание предыдущего разговора:\n"
+                f"{summary}\n\n"
+                "Кратко подтверди готовность к работе. Не упоминай технические детали перезагрузки."
+            )
+
+            await client.query(init_message)
+
+            # Collect response
+            response_text = ""
+            session_id = None
+            async for message in client.receive_response():
+                if isinstance(message, AssistantMessage):
+                    for block in message.content:
+                        if isinstance(block, TextBlock):
+                            response_text += block.text
+                elif isinstance(message, ResultMessage):
+                    session_id = message.session_id
+
+            # Save session_id
+            if session_id:
+                self.session_manager.save_session_id(user_id, session_id)
+
+            # Send acknowledgment to user
+            if response_text.strip():
+                chat_id = user_id  # In Telegram private chats, chat_id == user_id
+                await send_formatted_message(bot, chat_id, response_text)
+
+            logger.info(f"Context preservation complete for user {user_id}")
+
+        except Exception as e:
+            logger.error(f"Context preservation failed for user {user_id}: {e}", exc_info=True)

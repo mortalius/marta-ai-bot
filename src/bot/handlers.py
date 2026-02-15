@@ -269,6 +269,9 @@ class MessageHandler:
 
                 await self._send_response_with_images(result["response"], update, context)
 
+                # Launch context preservation if persona was switched during this query
+                self._maybe_launch_context_init(user_id, context)
+
             except Exception as e:
                 logger.error(f"Error processing voice message from user {user_id}: {e}", exc_info=True)
                 await update.message.reply_text(
@@ -355,6 +358,13 @@ class MessageHandler:
         except Exception:
             await context.bot.send_message(chat_id=chat_id, text=image.url)
 
+    def _maybe_launch_context_init(self, user_id: int, context: ContextTypes.DEFAULT_TYPE) -> None:
+        """Launch background context initialization if pending for this user."""
+        if user_id in self.agent_service.session_manager._pending_context_init:
+            asyncio.create_task(
+                self.agent_service.initialize_session_with_context(user_id, context.bot)
+            )
+
     async def _process_direct(
         self,
         text: str,
@@ -383,6 +393,9 @@ class MessageHandler:
                 )
 
                 await self._send_response_with_images(result["response"], update, context)
+
+                # Launch context preservation if persona was switched during this query
+                self._maybe_launch_context_init(user_id, context)
 
             except Exception as e:
                 logger.error(f"Error processing message with image: {e}", exc_info=True)
@@ -440,6 +453,9 @@ class MessageHandler:
 
                 # Send response with Telegram HTML formatting + images
                 await self._send_response_with_images(result["response"], update, context)
+
+                # Launch context preservation if persona was switched during this query
+                self._maybe_launch_context_init(user_id, context)
 
                 logger.info(
                     f"Successfully processed message for user {user_id}"

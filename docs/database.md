@@ -4,7 +4,7 @@
 
 ## Overview
 
-SQLAlchemy ORM with 4 tables and 4 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
+SQLAlchemy ORM with 5 tables and 5 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
 
 ## Tables
 
@@ -23,6 +23,7 @@ SQLAlchemy ORM with 4 tables and 4 repository classes. Default engine: SQLite (`
 | `is_active` | Boolean (True) | Set False when blocked |
 | `agent_session_id` | String(255) | SDK session for resume |
 | `timezone` | String(50) | IANA tz, e.g. "Europe/Moscow" |
+| `persona` | String(50), NOT NULL ("marta") | Active persona name |
 | `created_at` | DateTime | auto |
 | `updated_at` | DateTime | auto on update |
 
@@ -72,6 +73,21 @@ Indexes: `(user_id, timestamp)`, `message_role`, `timestamp`
 
 Indexes: `(is_active, next_fire_at)`, `(user_id, is_active)`
 
+### `user_notes` — Per-user personal notes
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | Integer PK auto | |
+| `user_id` | FK → users, indexed | |
+| `title` | String(255) | Note title |
+| `content` | Text ("") | Note body |
+| `created_at` | DateTime | auto |
+| `updated_at` | DateTime | auto on update |
+
+Indexes: `idx_note_user_title(user_id, title)` — unique, COLLATE NOCASE
+
+Relationship: `User.notes` with `cascade="all, delete-orphan"` — deleting a user removes all their notes.
+
 ## DatabaseManager
 
 ```python
@@ -86,6 +102,8 @@ DatabaseManager(database_url: str)
 No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 1. `ALTER TABLE users ADD COLUMN timezone` — silently catches if exists
 2. `CREATE TABLE IF NOT EXISTS scheduled_triggers` + indexes
+3. `CREATE TABLE IF NOT EXISTS user_notes` + unique index with COLLATE NOCASE
+4. `ALTER TABLE users ADD COLUMN persona` (default `'marta'`) — silently catches if exists
 
 ## Repositories
 
@@ -102,6 +120,7 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 - `is_user_allowed(user_id, allowed_user_ids)` — see [authorization.md](authorization.md)
 - `approve_user(user_id)`, `block_user(user_id)`, `unblock_user(user_id)`
 - `get_all_users(status_filter)` — filter: `'approved'`, `'pending'`, `'blocked'`
+- `update_persona(user_id, persona_name)` — sets user's active persona
 - `delete_user(user_id)` — cascades to conversations
 
 ### ConversationRepository
@@ -122,6 +141,14 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 - `mark_fired(trigger, next_fire_at, error)` — updates count, deactivates if max reached
 - `recover_stale_firing()` — crash recovery: reset `"firing"` → `"pending"`
 - `cleanup_inactive(days=30)` — delete old inactive triggers
+
+### NoteRepository
+- `upsert_note(user_id, title, content)` → UserNote — create or update by title
+- `get_user_notes(user_id)` → List[UserNote] — ordered by updated_at desc
+- `get_note_by_title(user_id, title)` → UserNote | None
+- `get_note_by_id(note_id, user_id)` → UserNote | None — scoped to user
+- `delete_note(note_id, user_id)` → bool
+- `count_user_notes(user_id)` → int
 
 ## Gotchas
 

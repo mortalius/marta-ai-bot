@@ -17,7 +17,7 @@ from sqlalchemy import (
     Index,
 )
 from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import relationship, backref
 
 Base = declarative_base()
 
@@ -40,6 +40,7 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     agent_session_id = Column(String(255), nullable=True)  # SDK session ID for resume
     timezone = Column(String(50), nullable=True)  # IANA tz, e.g. "Europe/Moscow"
+    persona = Column(String(50), default="marta", nullable=False)  # Active persona name
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(
         DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -132,6 +133,27 @@ class ScheduledTrigger(Base):
         Index("idx_trigger_active_fire", "is_active", "next_fire_at"),
         Index("idx_trigger_user_active", "user_id", "is_active"),
     )
+
+
+class UserNote(Base):
+    """Per-user personal notes. Created/managed explicitly by user via agent."""
+    __tablename__ = "user_notes"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.user_id"), nullable=False, index=True)
+    title = Column(String(255), nullable=False)
+    content = Column(Text, nullable=False, default="")
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    user = relationship("User", backref=backref("notes", cascade="all, delete-orphan"))
+
+    __table_args__ = (
+        Index("idx_note_user_title", "user_id", "title", unique=True),
+    )
+
+    def __repr__(self):
+        return f"<UserNote(id={self.id}, user_id={self.user_id}, title='{self.title}')>"
 
 
 # Utility function to create all tables

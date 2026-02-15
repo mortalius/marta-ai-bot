@@ -31,6 +31,12 @@
                         <td>{{ user.first_name or '' }} {{ user.last_name or '' }}</td>
                     </tr>
                     <tr>
+                        <th class="text-muted">Persona</th>
+                        <td>
+                            <span class="badge bg-secondary">{{ user.persona or 'marta' }}</span>
+                        </td>
+                    </tr>
+                    <tr>
                         <th class="text-muted">Status</th>
                         <td>
                             {% if user.is_blocked %}

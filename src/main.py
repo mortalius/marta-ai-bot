@@ -11,7 +11,7 @@ import sys
 import threading
 from typing import Optional
 
-from telegram import BotCommand, Update
+from telegram import BotCommand, BotCommandScopeAllPrivateChats, Update
 from telegram.ext import (
     Application,
     CommandHandler,
@@ -27,6 +27,7 @@ from .database.repository import (
     ConversationRepository,
     UserMemoryRepository,
     TriggerRepository,
+    NoteRepository,
 )
 from .services.session_manager import SessionManager
 from .services.agent_service import AgentService
@@ -105,6 +106,7 @@ class TelegramAIBot:
         conversation_repository = ConversationRepository(self.session)
         memory_repository = UserMemoryRepository(self.session)
         trigger_repository = TriggerRepository(self.session)
+        note_repository = NoteRepository(self.session)
 
         # Create SEPARATE DB session + repos for scheduler (avoids shared session race)
         self._scheduler_session = self.db_manager.get_session()
@@ -123,6 +125,8 @@ class TelegramAIBot:
                 user_repo=user_repository,
                 memory_repo=memory_repository,
                 trigger_repo=trigger_repository,
+                note_repo=note_repository,
+                conversation_repo=conversation_repository,
             )
             logger.info("Session manager initialized")
 
@@ -167,6 +171,7 @@ class TelegramAIBot:
                 config=self.config,
                 session_manager=session_manager,
                 trigger_repo=trigger_repository,
+                note_repo=note_repository,
             )
 
             self.application.add_handler(
@@ -186,6 +191,9 @@ class TelegramAIBot:
             )
             self.application.add_handler(
                 CommandHandler("triggers", command_handler.triggers_command)
+            )
+            self.application.add_handler(
+                CommandHandler("notes", command_handler.notes_command)
             )
             logger.info("Command handlers registered")
         except Exception as e:
@@ -293,14 +301,18 @@ class TelegramAIBot:
         )
 
         # Set bot commands menu in Telegram UI
-        await self.application.bot.set_my_commands([
-            BotCommand("start", "Начать общение"),
-            BotCommand("help", "Список команд"),
-            BotCommand("memory", "Что я о тебе помню"),
-            BotCommand("stats", "Статистика общения"),
-            BotCommand("reset", "Начать диалог заново"),
-            BotCommand("triggers", "Управление триггерами"),
-        ])
+        await self.application.bot.set_my_commands(
+            [
+                BotCommand("start", "Начать общение"),
+                BotCommand("help", "Список команд"),
+                BotCommand("memory", "Что я о тебе помню"),
+                BotCommand("stats", "Статистика общения"),
+                BotCommand("reset", "Начать диалог заново"),
+                BotCommand("triggers", "Управление триггерами"),
+                BotCommand("notes", "Мои заметки"),
+            ],
+            scope=BotCommandScopeAllPrivateChats(),
+        )
 
         # Start trigger scheduler if enabled
         if self.config.trigger_scheduler_enabled:

@@ -96,6 +96,7 @@
                     <th>ID</th>
                     <th>Username</th>
                     <th>Name</th>
+                    <th>Persona</th>
                     <th>Messages</th>
                     <th>Last Active</th>
                     <th>Registered</th>
@@ -123,6 +124,9 @@
                         {% if not user.first_name and not user.last_name %}
                             <span class="text-muted">-</span>
                         {% endif %}
+                    </td>
+                    <td>
+                        <span class="badge bg-secondary">{{ user.persona or 'marta' }}</span>
                     </td>
                     <td>{{ user.total_messages }}</td>
                     <td>
@@ -175,7 +179,7 @@
                 </tr>
                 {% else %}
                 <tr>
-                    <td colspan="8" class="text-center text-muted py-4">
+                    <td colspan="9" class="text-center text-muted py-4">
                         No users found.
                     </td>
                 </tr>

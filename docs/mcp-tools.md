@@ -4,7 +4,7 @@
 
 ## Overview
 
-MCP tools are created per-user via closure pattern: `create_bot_mcp_server(user_id, memory_repo, ...)` captures `user_id` in each tool function. Returns an SDK MCP server registered as `"telegram-bot-tools"`.
+MCP tools are created per-user via closure pattern: `create_bot_mcp_server(user_id, memory_repo, ..., session_manager=None)` captures `user_id` in each tool function. Returns an SDK MCP server registered as `"telegram-bot-tools"`.
 
 Tools are referenced in code as `mcp__telegram-bot-tools__<name>`.
 
@@ -25,6 +25,11 @@ MCP_TOOL_NAMES = [
     "mcp__telegram-bot-tools__list_triggers",
     "mcp__telegram-bot-tools__cancel_trigger",
     "mcp__telegram-bot-tools__set_timezone",
+    "mcp__telegram-bot-tools__save_note",
+    "mcp__telegram-bot-tools__get_notes",
+    "mcp__telegram-bot-tools__delete_note",
+    "mcp__telegram-bot-tools__list_personas",
+    "mcp__telegram-bot-tools__set_persona",
 ]
 ```
 
@@ -34,9 +39,9 @@ MCP_TOOL_NAMES = [
 
 | Tool | Args | Description |
 |---|---|---|
-| `remember_fact` | `fact: str` | Appends a fact to user's memory. Returns entry count. |
+| `remember_fact` | `fact: str` | Appends a fact to user's memory. Enforces per-user limit (`MEMORY_MAX_FACTS`, default 200). Returns `count/max`. |
 | `get_memory` | — | Returns full memory text. Call before `replace_memory`. |
-| `replace_memory` | `memory_text: str` | Replaces entire memory. Format: `- fact` per line. |
+| `replace_memory` | `memory_text: str` | Replaces entire memory. Format: `- fact` per line. Rejects if exceeds max facts limit. |
 
 ### Information Tools
 
@@ -56,6 +61,21 @@ MCP_TOOL_NAMES = [
 | `list_triggers` | — | List user's active triggers. |
 | `cancel_trigger` | `trigger_id: int` | Cancel a trigger by ID. |
 
+### Note Tools (conditional: `note_repo is not None`)
+
+| Tool | Args | Description |
+|---|---|---|
+| `save_note` | `title: str, content: str` | Save or update a personal note (upsert by title). Max 200 char title, 50KB content. Enforces per-user limit. |
+| `get_notes` | `title: str` (optional) | If title given: returns note content. If empty: returns list of all notes with previews. |
+| `delete_note` | `note_id: int` | Delete a note by its ID. |
+
+### Persona Tools (conditional: `session_manager is not None`)
+
+| Tool | Args | Description |
+|---|---|---|
+| `list_personas` | — | Returns list of available personas with descriptions. |
+| `set_persona` | `persona_name: str` | Switch user's persona. Validates against `AVAILABLE_PERSONAS`, updates DB, recreates session. |
+
 ### User Tools (conditional: `user_repo is not None`)
 
 | Tool | Args | Description |
@@ -70,10 +90,12 @@ create_bot_mcp_server(
     memory_repo,
     trigger_repo=None,      # Enables trigger tools
     user_repo=None,          # Enables set_timezone
-    config=None,             # Needed for trigger limits
+    config=None,             # Needed for trigger/note limits
+    note_repo=None,          # Enables note tools
     user_timezone=None,      # User's IANA timezone
     tavily_api_key=None,     # Enables web_search
     web_fetch_max_length=5000,
+    session_manager=None,    # Enables persona tools
 ) → SDK MCP Server
 ```
 
@@ -107,4 +129,6 @@ All tools return:
 - **`search_images` uses executor**: `DDGS().images()` is sync, wrapped in `run_in_executor`
 - **`youtube_transcript` uses executor**: `YouTubeTranscriptApi` is sync, wrapped in `run_in_executor`
 - **Closure scope**: Each user gets a fresh MCP server instance — tools are scoped to that user
+- **`remember_fact` enforces limit**: rejects with error if `memory_max_facts` reached, instructing agent to consolidate via `replace_memory`
+- **`replace_memory` enforces limit**: rejects if new text exceeds `memory_max_facts` lines
 - **`create_trigger` validates**: per-user limit, cron interval minimum, ISO datetime parsing

@@ -1,5 +1,5 @@
 # Персонализация персоны Marta
-> Status: open
+> Status: done — Implemented as preset-based persona system (Variant A) with 5 personas stored as .md files + MCP tools for switching.
 
 ## Описание
 

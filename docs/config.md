@@ -93,6 +93,18 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 | `TRIGGER_MIN_CRON_INTERVAL_MINUTES` | `30` | `trigger_min_cron_interval_minutes` |
 | `TRIGGER_DAILY_BUDGET_USD` | `2.0` | `trigger_daily_budget_usd` |
 
+### Memory
+
+| Env Var | Default | Field |
+|---|---|---|
+| `MEMORY_MAX_FACTS` | `200` | `memory_max_facts` |
+
+### Notes
+
+| Env Var | Default | Field |
+|---|---|---|
+| `NOTE_MAX_PER_USER` | `50` | `note_max_per_user` |
+
 ## Validation
 
 `Config.validate()` checks:

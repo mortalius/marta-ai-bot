@@ -1,15 +1,26 @@
 """Session manager for Claude Agent SDK — one session per user."""
 
 import asyncio
-from typing import Dict, Optional, Any
+import hashlib
+from typing import Dict, Optional, Any, Set
 from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
 
-from ..database.repository import UserRepository, UserMemoryRepository
-from ..tools.mcp_tools import create_bot_mcp_server
+from ..database.repository import UserRepository, UserMemoryRepository, ConversationRepository
+from ..tools.mcp_tools import create_bot_mcp_server, MCP_TOOL_NAMES
 from ..utils.config import Config
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+def _compute_tools_hash() -> str:
+    """Short hash of current MCP tool names. Changes when tools are added/removed."""
+    blob = ",".join(sorted(MCP_TOOL_NAMES)).encode()
+    return hashlib.md5(blob).hexdigest()[:8]
+
+
+# Stored as "{hash}:{session_id}" in DB. Old plain UUIDs won't match → fresh session.
+_TOOLS_HASH = _compute_tools_hash()
 
 
 class SessionManager:
@@ -26,13 +37,18 @@ class SessionManager:
         user_repo: UserRepository,
         memory_repo: UserMemoryRepository,
         trigger_repo=None,
+        note_repo=None,
+        conversation_repo: Optional[ConversationRepository] = None,
     ):
         self.config = config
         self.user_repo = user_repo
         self.memory_repo = memory_repo
         self.trigger_repo = trigger_repo
+        self.note_repo = note_repo
+        self.conversation_repo = conversation_repo
         self._sessions: Dict[int, ClaudeSDKClient] = {}
         self._locks: Dict[int, asyncio.Lock] = {}
+        self._pending_context_init: Set[int] = set()
 
     def _get_lock(self, user_id: int) -> asyncio.Lock:
         if user_id not in self._locks:
@@ -41,51 +57,20 @@ class SessionManager:
 
     def _build_system_prompt(self, user_id: int, username: Optional[str] = None,
                               first_name: Optional[str] = None) -> str:
-        """Build system prompt with user facts injected."""
-        from ..ai.prompts import CONVERSATION_SYSTEM_PROMPT
-        from datetime import datetime, timezone
+        """Build system prompt with user facts and persona injected."""
+        from ..ai.prompts import build_system_prompt
 
-        parts = [CONVERSATION_SYSTEM_PROMPT]
-
-        # NOTE: Current time is injected per-message in AgentService.process_message(),
-        # not here, because the system prompt is cached for the session lifetime.
-
-        # User info
-        user_info_parts = []
-        if username:
-            user_info_parts.append(f"Username: @{username}")
-        if first_name:
-            user_info_parts.append(f"Name: {first_name}")
-        if user_info_parts:
-            parts.append("\nUser Information:\n" + "\n".join(user_info_parts))
-
-        # Timezone info
         user = self.user_repo.get_user(user_id)
-        if user and hasattr(user, 'timezone') and user.timezone:
-            import pytz
-            user_tz = pytz.timezone(user.timezone)
-            now_local = datetime.now(user_tz).strftime("%Y-%m-%d %H:%M:%S")
-            parts.append(f"\nUser Timezone: {user.timezone}")
-            parts.append(f"User Local Time: {now_local}")
-        else:
-            parts.append("\nUser Timezone: not set (ask user if they want to create scheduled triggers)")
-
-        # Memory (facts)
+        persona_name = user.persona if user and hasattr(user, 'persona') and user.persona else "marta"
         memory_text = self.memory_repo.get_memory_text(user_id)
-        if memory_text:
-            parts.append(
-                "\nKnown facts about this user (from previous conversations):\n"
-                f"{memory_text}\n\n"
-                "Use these facts naturally to personalize responses. "
-                "If you learn new important facts, save them with the remember_fact tool."
-            )
-        else:
-            parts.append(
-                "\nNo facts known about this user yet. "
-                "As you learn important things about them, save them with the remember_fact tool."
-            )
 
-        return "\n".join(parts)
+        # Build a lightweight user-like object for build_system_prompt
+        # (it expects user.username, user.first_name, user.timezone)
+        return build_system_prompt(
+            user=user,
+            memory_text=memory_text,
+            persona_name=persona_name,
+        )
 
     async def get_or_create_client(
         self,
@@ -98,9 +83,22 @@ class SessionManager:
             if user_id in self._sessions:
                 return self._sessions[user_id]
 
-            # Check for stored session_id to resume
+            # Check for stored session_id to resume.
+            # Format: "{tools_hash}:{session_id}". If hash doesn't match
+            # (tools changed since session was created), start fresh.
             user = self.user_repo.get_user(user_id)
-            resume_id = user.agent_session_id if user else None
+            resume_id = None
+            if user and user.agent_session_id:
+                stored = user.agent_session_id
+                if ":" in stored:
+                    stored_hash, stored_sid = stored.split(":", 1)
+                    if stored_hash == _TOOLS_HASH:
+                        resume_id = stored_sid
+                    else:
+                        logger.info(
+                            f"Tools hash mismatch for user {user_id}: "
+                            f"stored={stored_hash}, current={_TOOLS_HASH} — starting fresh session"
+                        )
 
             # Create MCP server scoped to this user
             mcp_server = create_bot_mcp_server(
@@ -109,6 +107,8 @@ class SessionManager:
                 trigger_repo=self.trigger_repo,
                 user_repo=self.user_repo,
                 config=self.config,
+                note_repo=self.note_repo,
+                session_manager=self,
                 user_timezone=user.timezone if user else None,
                 tavily_api_key=self.config.tavily_api_key,
                 web_fetch_max_length=self.config.web_fetch_max_length,
@@ -128,6 +128,11 @@ class SessionManager:
                 "mcp__telegram-bot-tools__list_triggers",
                 "mcp__telegram-bot-tools__cancel_trigger",
                 "mcp__telegram-bot-tools__set_timezone",
+                "mcp__telegram-bot-tools__save_note",
+                "mcp__telegram-bot-tools__get_notes",
+                "mcp__telegram-bot-tools__delete_note",
+                "mcp__telegram-bot-tools__list_personas",
+                "mcp__telegram-bot-tools__set_persona",
             ]
             if self.config.tavily_api_key:
                 allowed_tools.append("mcp__telegram-bot-tools__web_search")
@@ -164,26 +169,54 @@ class SessionManager:
             )
             return client
 
+    def mark_context_init(self, user_id: int) -> None:
+        """Mark user for context preservation on next session creation."""
+        self._pending_context_init.add(user_id)
+        logger.info(f"Marked user {user_id} for context preservation")
+
+    def pop_context_init(self, user_id: int) -> bool:
+        """Check and clear context init flag. Returns True if flag was set."""
+        if user_id in self._pending_context_init:
+            self._pending_context_init.discard(user_id)
+            return True
+        return False
+
     async def update_system_prompt(self, user_id: int, username: Optional[str] = None,
                                      first_name: Optional[str] = None) -> None:
         """Refresh system prompt (e.g., after memory_text changes).
 
         If session doesn't exist, this is a no-op.
         For existing sessions, we'll close and recreate to get a fresh system prompt.
+        Marks user for context preservation so the new session gets a conversation summary.
         """
         if user_id not in self._sessions:
             return
-        await self.close_session(user_id)
+        self.mark_context_init(user_id)
+        self.detach_session(user_id)
 
     def save_session_id(self, user_id: int, session_id: str) -> None:
-        """Persist session_id in the database for resume on restart."""
+        """Persist session_id in the database for resume on restart.
+
+        Stores as '{tools_hash}:{session_id}' so we can detect tool changes.
+        """
         user = self.user_repo.get_user(user_id)
         if user:
-            user.agent_session_id = session_id
+            user.agent_session_id = f"{_TOOLS_HASH}:{session_id}"
             self.user_repo.session.commit()
 
+    def detach_session(self, user_id: int) -> None:
+        """Remove session from cache WITHOUT killing the client.
+
+        Use this when closing from inside a running tool (e.g. set_persona).
+        The current query/response cycle will finish normally on the old client,
+        and the next message will create a fresh session.
+        """
+        client = self._sessions.pop(user_id, None)
+        if client:
+            logger.info(f"Detached session for user {user_id} (client stays alive for current query)")
+
     async def close_session(self, user_id: int) -> None:
-        """Close a user's session."""
+        """Close a user's session (kills the subprocess)."""
         async with self._get_lock(user_id):
             client = self._sessions.pop(user_id, None)
             if client:

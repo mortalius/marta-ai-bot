@@ -60,6 +60,12 @@ class Config:
     trigger_min_cron_interval_minutes: int = 30
     trigger_daily_budget_usd: float = 2.0
 
+    # Memory settings
+    memory_max_facts: int = 200
+
+    # Notes settings
+    note_max_per_user: int = 50
+
     @classmethod
     def from_env(cls) -> "Config":
         """Load configuration from environment variables.
@@ -121,6 +127,8 @@ class Config:
             trigger_max_per_user=int(os.getenv("TRIGGER_MAX_PER_USER", "20")),
             trigger_min_cron_interval_minutes=int(os.getenv("TRIGGER_MIN_CRON_INTERVAL_MINUTES", "30")),
             trigger_daily_budget_usd=float(os.getenv("TRIGGER_DAILY_BUDGET_USD", "2.0")),
+            memory_max_facts=int(os.getenv("MEMORY_MAX_FACTS", "200")),
+            note_max_per_user=int(os.getenv("NOTE_MAX_PER_USER", "50")),
         )
 
     def validate(self) -> None:

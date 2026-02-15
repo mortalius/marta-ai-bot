@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, desc
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from .models import Base, User, Conversation, UserMemory, ScheduledTrigger
+from .models import Base, User, Conversation, UserMemory, ScheduledTrigger, UserNote
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -79,6 +79,28 @@ class DatabaseManager:
                     "CREATE INDEX IF NOT EXISTS idx_trigger_user_active ON scheduled_triggers(user_id, is_active)"
                 ))
                 conn.commit()
+            with self.engine.connect() as conn:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS user_notes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL REFERENCES users(user_id),
+                        title VARCHAR(255) NOT NULL,
+                        content TEXT NOT NULL DEFAULT '',
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+                conn.execute(text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_note_user_title "
+                    "ON user_notes(user_id, title COLLATE NOCASE)"
+                ))
+                conn.commit()
+            with self.engine.connect() as conn:
+                try:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN persona VARCHAR(50) DEFAULT 'marta' NOT NULL"))
+                    conn.commit()
+                except Exception:
+                    pass
             logger.info("Migrations applied successfully")
         except Exception as e:
             logger.error(f"Migration error: {e}")
@@ -327,6 +349,17 @@ class UserRepository(BaseRepository):
 
         return query.order_by(desc(User.last_message_timestamp)).all()
 
+    def update_persona(self, user_id: int, persona_name: str) -> Optional[str]:
+        """Update user's active persona. Returns old persona name or None."""
+        user = self.get_user(user_id)
+        if not user:
+            return None
+        old = user.persona
+        user.persona = persona_name
+        self.commit()
+        logger.info(f"User {user_id} persona changed: {old} -> {persona_name}")
+        return old
+
     def delete_user(self, user_id: int) -> bool:
         """
         Delete a user and all related data.
@@ -426,6 +459,13 @@ class UserMemoryRepository(BaseRepository):
             memory = UserMemory(user_id=user_id, memory_text=text)
             self.session.add(memory)
         self.session.commit()
+
+    def count_memory_facts(self, user_id: int) -> int:
+        """Count the number of fact lines in user memory."""
+        text = self.get_memory_text(user_id)
+        if not text:
+            return 0
+        return len([line for line in text.split("\n") if line.strip()])
 
     def append_to_memory(self, user_id: int, fact: str) -> str:
         """Append a fact to memory. Returns updated text."""
@@ -544,3 +584,61 @@ class TriggerRepository(BaseRepository):
         )
         self.commit()
         return count
+
+
+class NoteRepository(BaseRepository):
+    """Repository for UserNote operations."""
+
+    def upsert_note(self, user_id: int, title: str, content: str) -> UserNote:
+        """Create or update a note by title for the given user."""
+        note = (
+            self.session.query(UserNote)
+            .filter(UserNote.user_id == user_id, UserNote.title == title)
+            .first()
+        )
+        if note:
+            note.content = content
+            note.updated_at = datetime.utcnow()
+        else:
+            note = UserNote(user_id=user_id, title=title, content=content)
+            self.session.add(note)
+        self.commit()
+        return note
+
+    def get_user_notes(self, user_id: int) -> List[UserNote]:
+        """Get all notes for a user, ordered by updated_at desc."""
+        return (
+            self.session.query(UserNote)
+            .filter(UserNote.user_id == user_id)
+            .order_by(UserNote.updated_at.desc())
+            .all()
+        )
+
+    def get_note_by_title(self, user_id: int, title: str) -> Optional[UserNote]:
+        """Get a specific note by title."""
+        return (
+            self.session.query(UserNote)
+            .filter(UserNote.user_id == user_id, UserNote.title == title)
+            .first()
+        )
+
+    def get_note_by_id(self, note_id: int, user_id: int) -> Optional[UserNote]:
+        """Get note by ID (scoped to user)."""
+        return (
+            self.session.query(UserNote)
+            .filter(UserNote.id == note_id, UserNote.user_id == user_id)
+            .first()
+        )
+
+    def delete_note(self, note_id: int, user_id: int) -> bool:
+        """Delete a note by ID. Returns True if deleted."""
+        note = self.get_note_by_id(note_id, user_id)
+        if not note:
+            return False
+        self.session.delete(note)
+        self.commit()
+        return True
+
+    def count_user_notes(self, user_id: int) -> int:
+        """Count notes for a user."""
+        return self.session.query(UserNote).filter(UserNote.user_id == user_id).count()

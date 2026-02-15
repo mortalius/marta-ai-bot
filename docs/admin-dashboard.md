@@ -96,8 +96,8 @@ Bootstrap 5 templates in `src/admin/templates/`:
 |---|---|
 | `base.html` | Layout with navbar, flash messages |
 | `login.html` | Login form |
-| `users.html` | User list table with status badges, filters, search |
-| `user_detail.html` | User info, stats, memory facts display |
+| `users.html` | User list table with status badges, persona badge, filters, search |
+| `user_detail.html` | User info (incl. active persona), stats, memory facts display |
 
 ## Gotchas
 

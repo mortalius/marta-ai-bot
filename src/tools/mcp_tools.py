@@ -20,6 +20,11 @@ MCP_TOOL_NAMES = [
     "mcp__telegram-bot-tools__list_triggers",
     "mcp__telegram-bot-tools__cancel_trigger",
     "mcp__telegram-bot-tools__set_timezone",
+    "mcp__telegram-bot-tools__save_note",
+    "mcp__telegram-bot-tools__get_notes",
+    "mcp__telegram-bot-tools__delete_note",
+    "mcp__telegram-bot-tools__list_personas",
+    "mcp__telegram-bot-tools__set_persona",
 ]
 
 
@@ -29,6 +34,8 @@ def create_bot_mcp_server(
     trigger_repo: Any = None,
     user_repo: Any = None,
     config: Any = None,
+    note_repo: Any = None,
+    session_manager: Any = None,
     user_timezone: Optional[str] = None,
     tavily_api_key: Optional[str] = None,
     web_fetch_max_length: int = 5000,
@@ -38,20 +45,31 @@ def create_bot_mcp_server(
     Called once per user session. Tools capture user_id via closure.
     """
 
+    max_facts = config.memory_max_facts if config else 200
+
     @tool(
         "remember_fact",
         "Save a fact or piece of information about the user to long-term memory. "
         "Call this when the user shares personal info, preferences, goals, or asks "
-        "you to remember something. Each call appends one fact.",
+        "you to remember something. Each call appends one fact. "
+        "Memory is limited to ~200 facts. If the limit is reached, you must call "
+        "get_memory, then replace_memory to consolidate/remove outdated facts first.",
         {"fact": str},
     )
     async def remember_fact(args: dict[str, Any]) -> dict[str, Any]:
         fact = args.get("fact", "").strip()
         if not fact:
             return {"content": [{"type": "text", "text": "No fact provided."}], "is_error": True}
+        current_count = memory_repo.count_memory_facts(user_id)
+        if current_count >= max_facts:
+            return {"content": [{"type": "text", "text":
+                f"Memory limit reached ({current_count}/{max_facts} facts). "
+                "Call get_memory first, then use replace_memory to consolidate, "
+                "remove outdated or duplicate facts, and free up space before adding new ones."}], "is_error": True}
         updated = memory_repo.append_to_memory(user_id, fact)
-        logger.info(f"remember_fact for user {user_id} ({len(fact)} chars)")
-        return {"content": [{"type": "text", "text": f"Fact saved. Current memory has {updated.count(chr(10)) + 1} entries."}]}
+        count = len([l for l in updated.split("\n") if l.strip()])
+        logger.info(f"remember_fact for user {user_id} ({len(fact)} chars, {count}/{max_facts} facts)")
+        return {"content": [{"type": "text", "text": f"Fact saved. Current memory has {count}/{max_facts} entries."}]}
 
     @tool(
         "get_memory",
@@ -71,15 +89,20 @@ def create_bot_mcp_server(
         "Replace the entire user memory with a new version. Use this to reorganize, "
         "deduplicate, or remove outdated facts. The new text completely replaces "
         "the old one. Format: one fact per line, each starting with '- '. "
+        f"Maximum {max_facts} facts allowed. "
         "IMPORTANT: Always call get_memory first to get the current version.",
         {"memory_text": str},
     )
     async def replace_memory(args: dict[str, Any]) -> dict[str, Any]:
         text = args.get("memory_text", "").strip()
-        memory_repo.set_memory_text(user_id, text)
         lines = [l for l in text.split("\n") if l.strip()]
-        logger.info(f"replace_memory for user {user_id}: {len(lines)} facts")
-        return {"content": [{"type": "text", "text": f"Memory replaced. Now contains {len(lines)} entries."}]}
+        if len(lines) > max_facts:
+            return {"content": [{"type": "text", "text":
+                f"Too many facts ({len(lines)}). Maximum allowed: {max_facts}. "
+                "Please consolidate or remove some facts."}], "is_error": True}
+        memory_repo.set_memory_text(user_id, text)
+        logger.info(f"replace_memory for user {user_id}: {len(lines)}/{max_facts} facts")
+        return {"content": [{"type": "text", "text": f"Memory replaced. Now contains {len(lines)}/{max_facts} entries."}]}
 
     @tool(
         "get_weather",
@@ -416,6 +439,152 @@ def create_bot_mcp_server(
                 user_repo.commit()
             return {"content": [{"type": "text", "text": f"Timezone set to {tz_str}."}]}
         tools_list.append(set_timezone)
+
+    # Note tools
+    if note_repo is not None:
+        @tool(
+            "save_note",
+            "Save a personal note for the user. If a note with the same title already exists, "
+            "it will be updated. Use this when the user asks to save, write down, or remember "
+            "a note, list, or any structured text they want to keep. Also use for editing existing notes.",
+            {"title": str, "content": str},
+        )
+        async def save_note(args: dict[str, Any]) -> dict[str, Any]:
+            title = args.get("title", "").strip()
+            content = args.get("content", "").strip()
+            if not title:
+                return {"content": [{"type": "text", "text": "Title is required."}], "is_error": True}
+            if not content:
+                return {"content": [{"type": "text", "text": "Content is required."}], "is_error": True}
+            if len(title) > 200:
+                return {"content": [{"type": "text", "text": "Title too long (max 200 chars)."}], "is_error": True}
+            if len(content) > 50000:
+                return {"content": [{"type": "text", "text": "Content too long (max 50KB)."}], "is_error": True}
+            existing = note_repo.get_note_by_title(user_id, title)
+            if not existing and note_repo.count_user_notes(user_id) >= config.note_max_per_user:
+                return {"content": [{"type": "text", "text":
+                    f"Note limit reached ({config.note_max_per_user}). Delete some notes first."}], "is_error": True}
+            note = note_repo.upsert_note(user_id, title, content)
+            action = "updated" if existing else "saved"
+            logger.info(f"save_note for user {user_id}: title={title!r} ({action})")
+            return {"content": [{"type": "text", "text":
+                f"Note #{note.id} '{title}' {action}. Total notes: {note_repo.count_user_notes(user_id)}."}]}
+        tools_list.append(save_note)
+
+        @tool(
+            "get_notes",
+            "Get user's personal notes. If title is provided, returns that specific note's "
+            "full content. If title is empty or omitted, returns a list of all note titles "
+            "with IDs. Use this when the user asks to see, read, or find their notes.",
+            {"title": str},
+        )
+        async def get_notes(args: dict[str, Any]) -> dict[str, Any]:
+            title = args.get("title", "").strip()
+            if title:
+                note = note_repo.get_note_by_title(user_id, title)
+                if not note:
+                    return {"content": [{"type": "text", "text": f"Note '{title}' not found."}]}
+                return {"content": [{"type": "text", "text":
+                    f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
+                    f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"}]}
+            else:
+                notes = note_repo.get_user_notes(user_id)
+                if not notes:
+                    return {"content": [{"type": "text", "text": "No notes saved yet."}]}
+                lines = [f"Notes ({len(notes)}):"]
+                for n in notes:
+                    preview = n.content[:80].replace("\n", " ")
+                    if len(n.content) > 80:
+                        preview += "..."
+                    lines.append(f"#{n.id} {n.title} — {preview}")
+                return {"content": [{"type": "text", "text": "\n".join(lines)}]}
+        tools_list.append(get_notes)
+
+        @tool(
+            "delete_note",
+            "Delete a user's personal note by its ID. Use when the user asks to remove or "
+            "delete a specific note. Call get_notes first to find the note ID.",
+            {"note_id": int},
+        )
+        async def delete_note(args: dict[str, Any]) -> dict[str, Any]:
+            note_id = args.get("note_id")
+            if not note_id:
+                return {"content": [{"type": "text", "text": "note_id is required."}], "is_error": True}
+            if note_repo.delete_note(note_id, user_id):
+                logger.info(f"delete_note for user {user_id}: id={note_id}")
+                return {"content": [{"type": "text", "text": f"Note #{note_id} deleted."}]}
+            return {"content": [{"type": "text", "text": f"Note #{note_id} not found."}], "is_error": True}
+        tools_list.append(delete_note)
+
+    # Persona tools
+    @tool(
+        "list_personas",
+        "List available persona styles. Each persona has a unique communication style and character. "
+        "Show the user their options so they can choose.",
+        {},
+    )
+    async def list_personas(args: dict[str, Any]) -> dict[str, Any]:
+        from ..ai.prompts import AVAILABLE_PERSONAS
+        lines = []
+        # Get current persona
+        current = "marta"
+        if user_repo:
+            user = user_repo.get_user(user_id)
+            if user:
+                current = user.persona or "marta"
+        for key, (display_name, description) in AVAILABLE_PERSONAS.items():
+            marker = " (текущая)" if key == current else ""
+            lines.append(f"- {display_name}{marker}: {description}")
+        return {"content": [{"type": "text", "text": "\n".join(lines)}]}
+    tools_list.append(list_personas)
+
+    if user_repo is not None and session_manager is not None:
+        @tool(
+            "set_persona",
+            "Switch to a different persona style. The personality and communication tone will change. "
+            "Use list_personas first to show available options. After switching, the next message "
+            "will use the new persona.",
+            {"persona_name": str},
+        )
+        async def set_persona(args: dict[str, Any]) -> dict[str, Any]:
+            from ..ai.prompts import AVAILABLE_PERSONAS
+            name = args.get("persona_name", "").strip().lower()
+            if name not in AVAILABLE_PERSONAS:
+                available = ", ".join(AVAILABLE_PERSONAS.keys())
+                return {"content": [{"type": "text", "text":
+                    f"Unknown persona: '{name}'. Available: {available}"}], "is_error": True}
+
+            # Get current persona
+            user = user_repo.get_user(user_id)
+            old_name = user.persona if user else "marta"
+            if old_name == name:
+                display = AVAILABLE_PERSONAS[name][0]
+                return {"content": [{"type": "text", "text":
+                    f"Already using persona '{display}'."}]}
+
+            # Update in DB
+            user_repo.update_persona(user_id, name)
+
+            # Detach session (don't kill it — we're inside its tool execution).
+            # The current query finishes normally; next message creates a fresh session.
+            try:
+                session_manager.mark_context_init(user_id)
+            except Exception as e:
+                logger.error(f"Failed to mark context init for user {user_id}: {e}")
+            session_manager.detach_session(user_id)
+
+            old_display, old_desc = AVAILABLE_PERSONAS.get(old_name, (old_name, ""))
+            new_display, new_desc = AVAILABLE_PERSONAS[name]
+
+            logger.info(f"set_persona for user {user_id}: {old_name} -> {name}")
+
+            return {"content": [{"type": "text", "text":
+                f"Persona transition: {old_display} -> {new_display}.\n"
+                f"You were: {old_desc}\n"
+                f"You are becoming: {new_desc}\n"
+                f"Describe your experience of this transition — what you feel as your personality shifts. "
+                f"Share your sensations with the user briefly."}]}
+        tools_list.append(set_persona)
 
     return create_sdk_mcp_server(
         name="telegram-bot-tools",

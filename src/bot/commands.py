@@ -27,6 +27,7 @@ class CommandHandler:
         config: Config,
         session_manager: SessionManager = None,
         trigger_repo=None,
+        note_repo=None,
     ):
         self.user_repository = user_repository
         self.memory_repo = memory_repo
@@ -34,6 +35,7 @@ class CommandHandler:
         self.config = config
         self.session_manager = session_manager
         self.trigger_repo = trigger_repo
+        self.note_repo = note_repo
         logger.info("CommandHandler initialized")
 
     def _is_user_authorized(self, user_id: int) -> bool:
@@ -117,12 +119,16 @@ class CommandHandler:
             "• Искать в интернете и открывать ссылки\n"
             "• Показывать погоду и искать картинки\n"
             "• Делать саммари YouTube видео по ссылке\n"
+            "• Хранить персональные заметки (списки, идеи, ссылки)\n"
             "• Напоминания и расписание — попроси напомнить о чём-то "
-            "или присылать регулярные сообщения (поддерживается cron)\n\n"
+            "или присылать регулярные сообщения (поддерживается cron)\n"
+            "• Переключение персоны — попроси сменить стиль общения "
+            "(Марта, Профессионал, Бунтарка, Философ, Хаос)\n\n"
             "<b>Команды:</b>\n"
             "/memory — что я о тебе помню\n"
             "/stats — статистика общения\n"
             "/reset — начать диалог заново (память сохраняется)\n"
+            "/notes — мои заметки\n"
             "/triggers — активные напоминания и триггеры\n"
             "/help — эта справка"
         )
@@ -251,6 +257,37 @@ class CommandHandler:
             )
         await update.message.reply_text("\n\n".join(lines), parse_mode="HTML")
 
+    async def notes_command(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Handle /notes command — list user's notes."""
+        import html as html_module
+        if not update.message or not update.effective_user:
+            return
+        user_id = update.effective_user.id
+        if not self._is_user_authorized(user_id):
+            await update.message.reply_text("Доступ закрыт.")
+            return
+        if not self.note_repo:
+            await update.message.reply_text("Заметки не настроены.")
+            return
+        notes = self.note_repo.get_user_notes(user_id)
+        if not notes:
+            await update.message.reply_text(
+                "Нет сохранённых заметок.\n\n"
+                "Попроси меня сохранить заметку — например:\n"
+                "«Сохрани заметку Покупки: молоко, хлеб, сыр»"
+            )
+            return
+        lines = [f"<b>Твои заметки ({len(notes)}):</b>\n"]
+        for n in notes:
+            title_escaped = html_module.escape(n.title)
+            preview = html_module.escape(n.content[:60].replace("\n", " "))
+            if len(n.content) > 60:
+                preview += "..."
+            lines.append(f"#{n.id} <b>{title_escaped}</b> — {preview}")
+        await update.message.reply_text("\n".join(lines), parse_mode="HTML")
+
 
 def create_command_handler(
     user_repository: UserRepository,
@@ -259,5 +296,6 @@ def create_command_handler(
     config: Config,
     session_manager: SessionManager = None,
     trigger_repo=None,
+    note_repo=None,
 ) -> CommandHandler:
-    return CommandHandler(user_repository, memory_repo, conversation_repo, config, session_manager, trigger_repo)
+    return CommandHandler(user_repository, memory_repo, conversation_repo, config, session_manager, trigger_repo, note_repo)

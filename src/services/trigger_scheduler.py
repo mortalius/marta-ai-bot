@@ -144,7 +144,8 @@ class TriggerScheduler:
             "Act on the instruction naturally and concisely.\n"
             "Do NOT mention that this is a scheduled trigger."
         )
-        system_prompt = build_system_prompt(user, memory_text, extra_context=trigger_context)
+        persona_name = user.persona if hasattr(user, 'persona') and user.persona else "marta"
+        system_prompt = build_system_prompt(user, memory_text, extra_context=trigger_context, persona_name=persona_name)
         logger.debug(
             "Trigger #%s agent_process: user=%s memory_len=%d system_prompt_len=%d",
             trigger.id, trigger.user_id, len(memory_text or ""), len(system_prompt),

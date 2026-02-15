@@ -42,7 +42,7 @@ Ideas, bugs, and research topics that come up during conversations but aren't im
 
 ## Overview
 
-**Marta** — personal AI Telegram Bot powered by Claude Agent SDK (`claude-agent-sdk`) with long-term memory, image support, voice message transcription, YouTube video summarization, and scheduled triggers. Female persona ("Marta"), per-user agent sessions with automatic context compaction, MCP tools for web search/weather/memory/YouTube transcripts/triggers, DB-based user authorization with admin dashboard.
+**Marta** — personal AI Telegram Bot powered by Claude Agent SDK (`claude-agent-sdk`) with long-term memory, image support, voice message transcription, YouTube video summarization, scheduled triggers, and switchable personas. Default female persona ("Marta") with 5 available personas, per-user agent sessions with automatic context compaction, MCP tools for web search/weather/memory/YouTube transcripts/triggers/personas, DB-based user authorization with admin dashboard.
 
 ## Quick Start
 
@@ -69,20 +69,21 @@ src/
 │   ├── formatter.py            # Markdown → Telegram HTML conversion
 │   └── telegram.py             # Shared message sending utility
 ├── database/
-│   ├── models.py               # SQLAlchemy ORM (4 tables)
-│   └── repository.py           # Repository pattern (4 repos + DatabaseManager)
+│   ├── models.py               # SQLAlchemy ORM (5 tables)
+│   └── repository.py           # Repository pattern (5 repos + DatabaseManager)
 ├── ai/
-│   └── prompts.py              # CONVERSATION_SYSTEM_PROMPT constant
+│   ├── prompts.py              # System prompt builder, guardrails, shared instructions
+│   └── personas/               # Persona .md files (marta, professional, rebel, philosopher, chaos)
 ├── bot/
 │   ├── handlers.py             # Telegram message handlers (text + photo + voice)
-│   ├── commands.py             # /start, /help, /memory, /insights, /stats, /reset, /triggers
+│   ├── commands.py             # /start, /help, /memory, /insights, /stats, /reset, /triggers, /notes
 │   └── message_buffer.py       # Per-user debounce (merge rapid-fire messages)
 ├── services/
 │   ├── session_manager.py      # Per-user ClaudeSDKClient management
 │   ├── agent_service.py        # Main orchestrator (query → response)
 │   └── trigger_scheduler.py    # Background scheduler for proactive triggers
 ├── tools/
-│   └── mcp_tools.py            # MCP tools via @tool decorator (11 tools)
+│   └── mcp_tools.py            # MCP tools via @tool decorator (16 tools)
 └── admin/
     ├── app.py                  # Flask app factory
     ├── auth.py                 # Session-based auth decorator
@@ -100,7 +101,7 @@ Detailed docs for each subsystem. **Read the relevant spec before modifying that
 | Configuration & env vars | [docs/config.md](docs/config.md) | `utils/config.py` |
 | Database schema & repos | [docs/database.md](docs/database.md) | `database/models.py`, `database/repository.py` |
 | User authorization | [docs/authorization.md](docs/authorization.md) | `database/repository.py`, `bot/handlers.py` |
-| Persona & system prompt | [docs/persona-and-prompts.md](docs/persona-and-prompts.md) | `ai/prompts.py`, `services/session_manager.py` |
+| Persona & system prompt | [docs/persona-and-prompts.md](docs/persona-and-prompts.md) | `ai/prompts.py`, `ai/personas/`, `services/session_manager.py` |
 | Agent SDK sessions | [docs/session-management.md](docs/session-management.md) | `services/session_manager.py` |
 | MCP tools | [docs/mcp-tools.md](docs/mcp-tools.md) | `tools/mcp_tools.py` |
 | Telegram handlers & commands | [docs/telegram-handlers.md](docs/telegram-handlers.md) | `bot/handlers.py`, `bot/commands.py` |
@@ -130,8 +131,13 @@ Detailed docs for each subsystem. **Read the relevant spec before modifying that
 3. Add validation if needed in `Config.validate()`
 4. Update [docs/config.md](docs/config.md)
 
+### Adding a New Persona
+1. Create `src/ai/personas/{name}.md` with the persona text
+2. Add entry to `AVAILABLE_PERSONAS` dict in `src/ai/prompts.py`
+3. Update [docs/persona-and-prompts.md](docs/persona-and-prompts.md)
+
 ### Modifying Memory Behavior
-- **Prompt**: Edit `CONVERSATION_SYSTEM_PROMPT` in `src/ai/prompts.py`
+- **Prompt**: Edit `SHARED_INSTRUCTIONS` in `src/ai/prompts.py`
 - **Tools**: Modify `remember_fact`/`replace_memory` in `src/tools/mcp_tools.py`
 - Update [docs/persona-and-prompts.md](docs/persona-and-prompts.md) and [docs/mcp-tools.md](docs/mcp-tools.md)
 

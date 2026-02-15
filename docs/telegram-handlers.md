@@ -83,7 +83,7 @@ Callback from `MessageBuffer` after debounce timer expires:
 
 ### Factory
 ```python
-create_command_handler(user_repository, memory_repo, conversation_repo, config, session_manager, trigger_repo) → CommandHandler
+create_command_handler(user_repository, memory_repo, conversation_repo, config, session_manager, trigger_repo, note_repo) → CommandHandler
 ```
 
 ### Commands
@@ -91,12 +91,13 @@ create_command_handler(user_repository, memory_repo, conversation_repo, config, 
 | Command | Method | Description |
 |---|---|---|
 | `/start` | `start_command()` | Welcome message, registers user |
-| `/help` | `help_command()` | Shows capabilities and commands |
+| `/help` | `help_command()` | Shows capabilities, commands, and persona switching |
 | `/memory` | `memory_command()` | Shows stored facts |
 | `/insights` | `memory_command()` | Alias for `/memory` |
 | `/stats` | `stats_command()` | Message count, facts count, member since |
 | `/reset` | `reset_command()` | Closes session + clears `agent_session_id` |
 | `/triggers` | `triggers_command()` | Lists active scheduled triggers (HTML formatted) |
+| `/notes` | `notes_command()` | Lists user's personal notes (HTML formatted) |
 
 All commands check authorization first. `/start` registers user before checking.
 

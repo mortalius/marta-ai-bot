@@ -1,6 +1,6 @@
 # Design Doc: User Notes System
 
-> **Status**: Draft
+> **Status**: Implemented
 > **Date**: 2026-02-15
 > **Related spec**: `docs/backlog/ideas/user-notes-system.md`
 
@@ -637,3 +637,50 @@ BotCommand("notes", "Мои заметки"),
 - **Экспорт**: Выгрузка всех заметок в markdown-файл
 - **Версионирование**: История изменений заметки (отдельная таблица `note_versions`)
 - **Инжект в prompt**: Опционально подключать определённые заметки к контексту разговора
+
+---
+
+## 12. Brainstorm Insights
+
+> Analyzed by 4-agent brainstorm team on 2026-02-15
+
+### Critical
+
+- **[Security]** **TOCTOU race in `save_note` limit check**: The pattern `check count → insert` is not atomic. Two concurrent requests could both pass the limit check and exceed the 50-note cap. Fix: use a DB-level constraint or `INSERT ... WHERE (SELECT COUNT(*) ...) < limit` pattern, or accept the minor overshoot since it's not a security-critical limit.
+- **[Security]** **Missing cascade delete on User→Notes relationship**: Design acknowledges `cascade="all, delete-orphan"` is needed but doesn't include it in Step 1 model code. Without it, deleting a user leaves orphaned notes. Must add `cascade="all, delete-orphan"` to the relationship or handle cleanup in `delete_user()`.
+- **[Architect]** **`NoteRepository.upsert_note()` title match is case-sensitive but claimed case-insensitive in docstring**: The code uses `UserNote.title == title` (case-sensitive in SQLite by default), but the docstring says "case-insensitive match". Either fix the docstring or add `func.lower()` comparison.
+
+### Important
+
+- **[Security]** **No content size validation**: While SQLite Text has no limit, an extremely large note content (e.g., 10MB) could cause memory issues when the agent reads it. Add a reasonable limit (e.g., 50KB) in `save_note` tool validation.
+- **[Architect]** **`save_note` calls `count_user_notes()` on every save even for updates**: For upsert of existing notes, the count check is unnecessary (note already exists). The current flow: `get_note_by_title` → `count_user_notes` → `upsert_note` = 3 DB queries. Optimize: check if existing first, skip count if updating.
+- **[Architect]** **Blocking synchronous DB calls in async MCP tools**: `NoteRepository` methods are synchronous (like existing memory/trigger repos), called from `async def` tools. This is consistent with the existing codebase pattern, but worth documenting as a known limitation. Consider `asyncio.to_thread()` wrapper if DB operations become slow with many notes.
+- **[UX]** **`delete_note` requires ID but user thinks in titles**: Users will say "delete my Shopping note", but the tool requires `note_id`. The design expects the agent to call `get_notes` first to find the ID. Add a `delete_note_by_title(title)` option or let `delete_note` accept either ID or title to reduce round-trips.
+- **[Critic]** **`get_notes` tool with optional `title` parameter is overloaded**: It serves two different purposes (list all vs. get one). Consider: is this confusing for the LLM? In practice, Claude handles optional params well, but the tool description must be very clear about the two modes.
+- **[UX]** **No `edit_note` or `update_note` tool name**: While `save_note` handles upsert, users may say "edit my note" and the agent needs to know that `save_note` is the right tool. The system prompt instructions should explicitly mention this aliasing.
+- **[Security]** **HTML injection in `/notes` command output**: The `notes_command` uses `parse_mode="HTML"` and inserts `n.title` directly into HTML. A title containing `<script>` or HTML tags could break formatting. Use `html.escape()` on title and preview content.
+
+### Nice-to-have
+
+- **[UX]** **`/notes` command could support `/notes <title>` syntax**: Like how some bots allow `/command arg`. Would let users quickly view a specific note without going through the agent.
+- **[Critic]** **`NOTE_MAX_PER_USER` env var is probably YAGNI**: Default 50 is fine for everyone. Making it configurable via env var adds a knob nobody will turn. Could just be a constant in the code.
+- **[Architect]** **Migration numbering**: The design doesn't mention a migration file number. Following the pattern of `migrations/006_add_triggers_and_timezone.py`, this should be `007_add_user_notes.py`.
+- **[UX]** **Empty note title/content error messages are in English**: The bot speaks Russian to users. Tool error messages like "Title is required" should be translated, or the system prompt should instruct the agent to translate tool errors.
+- **[Critic]** **`updated_at` auto-update via `onupdate`**: SQLAlchemy's `onupdate` works with ORM but not with raw SQL or bulk operations. Since we only use ORM here, it's fine, but the manual `note.updated_at = datetime.utcnow()` in `upsert_note` is redundant — `onupdate` handles it automatically. Pick one approach.
+- **[Architect]** **Consider adding `__repr__` to `UserNote` model**: Other models may have it for debugging. Helps in logs.
+
+### Conflicting Views
+
+- **Title case sensitivity**: [Architect] suggests adding `COLLATE NOCASE` to the unique index for better UX (users shouldn't need exact case). [Critic] says keep it simple — case-sensitive is fine, users won't create "Покупки" and "покупки" separately. **Recommendation**: Add `COLLATE NOCASE` — it's a one-line change with zero cost and prevents user confusion.
+- **Complexity level**: [Critic] argues this could be simpler (e.g., skip `NoteRepository`, use inline queries), while [Architect] values consistency with existing patterns (TriggerRepository, UserMemoryRepository). **Recommendation**: Keep the repository pattern — consistency with codebase matters more than saving 30 lines.
+- **Content size limit**: [Security] recommends 50KB max. [Critic] says no limit needed for MVP since it's bounded by agent context anyway. **Recommendation**: Add a 50KB limit — it's one `if` statement and prevents a real (if unlikely) resource issue.
+
+### Recommended Next Steps
+
+1. **Fix cascade delete** — add `cascade="all, delete-orphan"` to the User→Notes relationship in the model
+2. **Fix HTML escaping** in `/notes` command output (use `html.escape()`)
+3. **Add content size validation** (50KB limit in `save_note`)
+4. **Fix docstring** — remove "case-insensitive" claim or implement it
+5. **Optimize save_note** — skip count query when updating existing note
+6. **Consider `COLLATE NOCASE`** on the unique index for better UX
+7. **Add explicit system prompt guidance** that `save_note` is also used for editing/updating notes

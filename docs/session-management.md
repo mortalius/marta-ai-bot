@@ -9,12 +9,13 @@ Manages per-user `ClaudeSDKClient` sessions. Each user gets a persistent session
 ## SessionManager
 
 ```python
-SessionManager(config, user_repo, memory_repo, trigger_repo=None)
+SessionManager(config, user_repo, memory_repo, trigger_repo=None, note_repo=None, conversation_repo=None)
 ```
 
 ### State
 - `_sessions: Dict[int, ClaudeSDKClient]` — in-memory session cache
 - `_locks: Dict[int, asyncio.Lock]` — per-user locks for concurrent access
+- `_pending_context_init: Set[int]` — user IDs pending context preservation after internal reset
 
 ### Key Methods
 
@@ -28,13 +29,19 @@ SessionManager(config, user_repo, memory_repo, trigger_repo=None)
 7. Store in `_sessions`
 
 #### `update_system_prompt(user_id, username, first_name)`
-Refreshes system prompt by closing and recreating the session. Used after memory changes.
+Refreshes system prompt by closing and recreating the session. Used after memory changes. Marks user for context preservation (`mark_context_init`) before closing so the new session gets a conversation summary.
+
+#### `mark_context_init(user_id)` / `pop_context_init(user_id) → bool`
+Flag-based mechanism for context preservation on internal resets. `mark_context_init` adds user to `_pending_context_init` set. `pop_context_init` checks and clears the flag, returning `True` if it was set. Used by `set_persona` tool and `update_system_prompt`.
 
 #### `save_session_id(user_id, session_id)`
 Persists `agent_session_id` in the `users` table for resume on restart.
 
+#### `detach_session(user_id)`
+Remove session from cache WITHOUT killing the client subprocess. Used by `set_persona` and `update_system_prompt` — they run inside the current session's tool execution, so killing the client would cancel the ongoing query. The current query/response finishes normally on the detached client; the next message creates a fresh session.
+
 #### `close_session(user_id)` / `close_all()`
-Gracefully close one or all sessions via `__aexit__()`.
+Gracefully close one or all sessions via `__aexit__()`. Only call from OUTSIDE a running session (e.g. `/reset` command, shutdown).
 
 ## ClaudeAgentOptions
 
@@ -80,6 +87,28 @@ Two separate mechanisms:
 2. On bot restart: `get_or_create_client()` reads `agent_session_id` → passes as `resume=`
 3. SDK resumes conversation context from where it left off
 4. If resume fails (SDK version change, expired session): SDK creates fresh session gracefully
+
+## Context Preservation on Internal Reset
+
+When the bot performs an internal session reset (persona switch via `set_persona`, or prompt refresh via `update_system_prompt`), the new session would normally lose all conversation context. The context preservation mechanism prevents this:
+
+### Flow
+1. `set_persona` or `update_system_prompt` calls `mark_context_init(user_id)` before closing the session
+2. The old agent finishes its response (e.g. "I'm transforming...") and the handler sends it to the user
+3. Handler detects pending context init flag via `_pending_context_init` set
+4. Background `asyncio.create_task` fires `AgentService.initialize_session_with_context()`:
+   a. Generates summary via Anthropic Haiku from last 20 DB messages
+   b. Creates new session via `get_or_create_client()`
+   c. Sends summary + init instruction as first query
+   d. Collects agent's "ready" response
+   e. Sends response to user via `send_formatted_message()`
+
+### Key Design Points
+- **Haiku for summarization** — cheapest model, fast (~1s), sufficient for summary quality
+- **Background task** — doesn't block the handler, user gets the persona switch response immediately
+- **Summary from DB** (not SDK) — SDK client is already closed; DB has conversation history
+- **Flag-based** — simple `Set[int]` on SessionManager, no DB changes needed
+- **Only internal resets** — `/reset` command does NOT set the flag (intentional fresh start)
 
 ## Gotchas
 
