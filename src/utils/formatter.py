@@ -8,6 +8,8 @@ import re
 from dataclasses import dataclass
 from typing import List, Tuple
 
+TELEGRAM_MAX_MESSAGE_LENGTH = 4096
+
 
 @dataclass
 class ImageMarker:
@@ -144,7 +146,7 @@ def markdown_to_telegram_html(text: str) -> str:
     return text.strip()
 
 
-def split_html_message(text: str, max_length: int = 4096) -> List[str]:
+def split_html_message(text: str, max_length: int = TELEGRAM_MAX_MESSAGE_LENGTH) -> List[str]:
     """Split long HTML messages at safe boundaries.
 
     Tries to split at paragraph boundaries (double newlines), then at

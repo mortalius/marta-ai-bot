@@ -3,7 +3,10 @@
 import asyncio
 import hashlib
 from typing import Dict, Optional, Any, Set
-from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions
+from claude_agent_sdk import (
+    ClaudeSDKClient, ClaudeAgentOptions,
+    PermissionResultAllow, PermissionResultDeny, ToolPermissionContext,
+)
 
 from ..database.repository import UserRepository, UserMemoryRepository, ConversationRepository
 from ..tools.mcp_tools import create_bot_mcp_server, MCP_TOOL_NAMES
@@ -11,6 +14,21 @@ from ..utils.config import Config
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# Built-in SDK tools that are ALWAYS blocked regardless of config.
+# These grant dangerous capabilities (shell access, screen control, etc.).
+ALWAYS_BLOCKED_TOOLS = frozenset({
+    "Bash",
+    "ComputerTool",
+})
+
+# All known built-in SDK tools — used for config validation.
+KNOWN_BUILTIN_TOOLS = frozenset({
+    "Read", "Write", "Edit", "Glob", "Grep",
+    "Bash", "ComputerTool",
+    "WebFetch", "WebSearch",
+    "NotebookEdit",
+})
 
 
 def _compute_tools_hash() -> str:
@@ -21,6 +39,43 @@ def _compute_tools_hash() -> str:
 
 # Stored as "{hash}:{session_id}" in DB. Old plain UUIDs won't match → fresh session.
 _TOOLS_HASH = _compute_tools_hash()
+
+
+def _build_permission_callback(
+    allowed_builtin: Optional[set] = None,
+):
+    """Create a can_use_tool callback that enforces tool restrictions.
+
+    Defense-in-depth: even if a tool is somehow made available via the
+    `tools` parameter, this callback will deny it if it's in the blocklist
+    or not in the explicit allowlist.
+    """
+    async def permission_callback(
+        tool_name: str,
+        input_data: dict,
+        context: ToolPermissionContext,
+    ) -> PermissionResultAllow | PermissionResultDeny:
+        # Always block dangerous tools
+        if tool_name in ALWAYS_BLOCKED_TOOLS:
+            logger.warning(f"Blocked dangerous tool: {tool_name}")
+            return PermissionResultDeny(
+                message=f"Tool '{tool_name}' is blocked for security reasons"
+            )
+
+        # MCP tools — always allow (they're controlled by allowed_tools list)
+        if tool_name.startswith("mcp__"):
+            return PermissionResultAllow()
+
+        # Built-in tool: check against explicit allowlist
+        if allowed_builtin is not None and tool_name not in allowed_builtin:
+            logger.warning(f"Blocked non-allowed built-in tool: {tool_name}")
+            return PermissionResultDeny(
+                message=f"Built-in tool '{tool_name}' is not in the allowed list"
+            )
+
+        return PermissionResultAllow()
+
+    return permission_callback
 
 
 class SessionManager:
@@ -60,6 +115,9 @@ class SessionManager:
         """Build system prompt with user facts and persona injected."""
         from ..ai.prompts import build_system_prompt
 
+        # Expire cached ORM objects to ensure we read fresh data from DB
+        # (persona may have been changed by MCP tool or admin dashboard)
+        self.user_repo.session.expire_all()
         user = self.user_repo.get_user(user_id)
         persona_name = user.persona if user and hasattr(user, 'persona') and user.persona else "marta"
         memory_text = self.memory_repo.get_memory_text(user_id)
@@ -114,8 +172,8 @@ class SessionManager:
                 web_fetch_max_length=self.config.web_fetch_max_length,
             )
 
-            # allowed_tools only restricts MCP tools (SDK bug: built-in tools are ignored).
-            # Use `tools` parameter to control which built-in tools are available.
+            # allowed_tools restricts MCP tools; `tools` controls built-in SDK tools.
+            # Additionally, `can_use_tool` callback provides defense-in-depth.
             allowed_tools = [
                 "mcp__telegram-bot-tools__remember_fact",
                 "mcp__telegram-bot-tools__get_memory",
@@ -137,10 +195,20 @@ class SessionManager:
             if self.config.tavily_api_key:
                 allowed_tools.append("mcp__telegram-bot-tools__web_search")
 
-            # Built-in SDK tools: passed via `tools` param (the real restrictor)
-            builtin_tools = self.config.allowed_builtin_sdk_tools or []
+            # Built-in SDK tools: passed via `tools` param + guarded by can_use_tool callback.
+            # Filter out always-blocked tools even if someone puts them in config.
+            builtin_tools = [
+                t for t in (self.config.allowed_builtin_sdk_tools or [])
+                if t not in ALWAYS_BLOCKED_TOOLS
+            ]
+            # Build permission callback (defense-in-depth)
+            allowed_builtin_set = set(builtin_tools) if builtin_tools else set()
+            permission_callback = _build_permission_callback(allowed_builtin=allowed_builtin_set)
 
             system_prompt_text = self._build_system_prompt(user_id, username, first_name)
+
+            def _stderr_callback(line: str):
+                logger.warning(f"Claude CLI stderr [user={user_id}]: {line}")
 
             options = ClaudeAgentOptions(
                 model=self.config.claude_model,
@@ -151,15 +219,49 @@ class SessionManager:
                 },
                 permission_mode=self.config.agent_permission_mode,
                 tools=builtin_tools or None,
+                can_use_tool=permission_callback,
                 mcp_servers={"telegram-bot-tools": mcp_server},
                 allowed_tools=allowed_tools,
                 max_turns=self.config.agent_max_turns,
                 max_budget_usd=self.config.agent_max_budget_usd,
                 resume=resume_id,
+                stderr=_stderr_callback,
             )
 
             client = ClaudeSDKClient(options=options)
-            await client.__aenter__()
+            try:
+                await client.__aenter__()
+            except Exception as e:
+                if resume_id:
+                    logger.warning(
+                        f"Failed to resume session for user {user_id} "
+                        f"(session_id={resume_id}): {e} — starting fresh session"
+                    )
+                    # Clear stale session_id in DB
+                    if user:
+                        user.agent_session_id = None
+                        self.user_repo.session.commit()
+                    # Retry without resume
+                    options = ClaudeAgentOptions(
+                        model=self.config.claude_model,
+                        system_prompt={
+                            "type": "preset",
+                            "preset": "",
+                            "append": system_prompt_text,
+                        },
+                        permission_mode=self.config.agent_permission_mode,
+                        tools=builtin_tools or None,
+                        can_use_tool=permission_callback,
+                        mcp_servers={"telegram-bot-tools": mcp_server},
+                        allowed_tools=allowed_tools,
+                        max_turns=self.config.agent_max_turns,
+                        max_budget_usd=self.config.agent_max_budget_usd,
+                        stderr=_stderr_callback,
+                    )
+                    client = ClaudeSDKClient(options=options)
+                    await client.__aenter__()
+                else:
+                    raise
 
             self._sessions[user_id] = client
 
@@ -216,12 +318,22 @@ class SessionManager:
             logger.info(f"Detached session for user {user_id} (client stays alive for current query)")
 
     async def close_session(self, user_id: int) -> None:
-        """Close a user's session (kills the subprocess)."""
+        """Close a user's session.
+
+        Removes the client from cache and attempts graceful cleanup.
+        Note: __aexit__ may fail if called from a different async task than
+        __aenter__ (anyio cancel scope limitation), so we handle that gracefully.
+        """
         async with self._get_lock(user_id):
             client = self._sessions.pop(user_id, None)
             if client:
                 try:
                     await client.__aexit__(None, None, None)
+                except RuntimeError as e:
+                    # anyio cancel scope error when closing from a different task
+                    # (e.g. /reset command handler vs message handler that created it)
+                    # The subprocess will be cleaned up when the client is GC'd.
+                    logger.warning(f"Could not cleanly close session for user {user_id}: {e}")
                 except Exception as e:
                     logger.error(f"Error closing session for user {user_id}: {e}")
 

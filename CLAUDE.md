@@ -153,7 +153,7 @@ Detailed docs for each subsystem. **Read the relevant spec before modifying that
 - **Admin password**: If not set, random one generated and printed to console at startup
 - **User approval**: New users registered but NOT approved by default
 - **Agent SDK subprocess**: Each user session spawns a subprocess — monitor memory
-- **Built-in SDK tools**: Avoid enabling `Bash` in production — it grants shell access
+- **Built-in SDK tools**: `Bash` and `ComputerTool` are always blocked via `ALWAYS_BLOCKED_TOOLS` + `can_use_tool` callback in `session_manager.py`. Other built-in tools controlled by `ALLOWED_BUILTIN_SDK_TOOLS` env var
 - **System prompt preset**: Uses empty `preset` + `append` to avoid Claude Code identity leaking
 - **No Alembic**: DB migrations are ad-hoc SQL in `run_migrations()`
 

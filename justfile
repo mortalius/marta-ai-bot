@@ -7,6 +7,10 @@ project := "mortaibot"
 # Registry (override via .env or env vars)
 registry := env("DOCKER_REGISTRY", "mortalius")
 image    := registry + "/" + project
+
+# Remote server
+ssh_key  := "../../../id_rsa.mort"
+ssh_host := env("DEPLOY_HOST", "claude@72.56.108.191")
 tag      := `git rev-parse --short HEAD 2>/dev/null || echo "latest"`
 
 # --- Info ---
@@ -90,6 +94,30 @@ push: build
 # Pull latest image from registry
 pull:
     docker pull {{ image }}:latest
+
+# --- Deploy ---
+
+# Copy .env and database to remote server
+deploy-env:
+    sudo scp -i {{ ssh_key }} .env {{ ssh_host }}:/opt/mortaibot/.env
+    sudo scp -i {{ ssh_key }} data/bot_database.db {{ ssh_host }}:/opt/mortaibot/data/
+
+# Copy Claude SDK sessions from local ~/.claude to remote server
+deploy-sessions:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    slug=$(pwd | sed 's|^/||; s|[/_]|-|g')
+    src="$HOME/.claude/projects/-${slug}"
+    if [ ! -d "$src" ]; then
+        echo "No local sessions found at $src"
+        exit 1
+    fi
+    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "mkdir -p /opt/mortaibot/claude-sessions/projects/-app"
+    sudo rsync -az --delete -e "ssh -i {{ ssh_key }}" "$src/" {{ ssh_host }}:/opt/mortaibot/claude-sessions/projects/-app/
+    echo "Sessions synced → remote /opt/mortaibot/claude-sessions/projects/-app/"
+
+# Full deploy: env + database + sessions
+deploy-all: deploy-env deploy-sessions
 
 # --- Database ---
 

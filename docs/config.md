@@ -120,4 +120,4 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 - **DATABASE_PATH vs DATABASE_URL**: If both set, `DATABASE_URL` wins
 - **ALLOWED_USER_IDS**: Invalid format (non-integers) raises `ValueError` at startup
 - **ADMIN_PASSWORD**: If not set, random one generated and printed to console
-- **ALLOWED_BUILTIN_SDK_TOOLS**: Empty string = no built-in tools (only MCP)
+- **ALLOWED_BUILTIN_SDK_TOOLS**: Empty string = no built-in tools (only MCP). Validated against `KNOWN_BUILTIN_TOOLS` at startup. Always-blocked tools (`Bash`, `ComputerTool`) are filtered out at runtime with a warning

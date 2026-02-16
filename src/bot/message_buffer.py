@@ -15,6 +15,8 @@ from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
 
+DEFAULT_DEBOUNCE_MS = 500
+
 
 @dataclass
 class BufferedMessage:
@@ -47,7 +49,7 @@ class MessageBuffer:
 
     def __init__(
         self,
-        delay_ms: int = 500,
+        delay_ms: int = DEFAULT_DEBOUNCE_MS,
         process_callback: Optional[Callable] = None,
     ):
         """

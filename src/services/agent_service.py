@@ -13,6 +13,8 @@ from ..utils.telegram import send_formatted_message
 
 logger = get_logger(__name__)
 
+SUMMARY_MESSAGES_LIMIT = 20
+
 
 async def _single_message(msg: dict) -> AsyncIterator[dict]:
     """Wrap a single message dict into an async iterable for client.query()."""
@@ -173,7 +175,7 @@ class AgentService:
         Returns summary text or None if no messages or on error.
         """
         conversation_repo = self.session_manager.conversation_repo or self.conversation_repo
-        messages = conversation_repo.get_recent_messages(user_id, limit=20)
+        messages = conversation_repo.get_recent_messages(user_id, limit=SUMMARY_MESSAGES_LIMIT)
         if not messages:
             return None
 

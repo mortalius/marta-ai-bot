@@ -156,6 +156,23 @@ class Config:
         if self.log_level.upper() not in valid_log_levels:
             raise ValueError(f"Log level must be one of {valid_log_levels}")
 
+        # Validate built-in SDK tool names
+        if self.allowed_builtin_sdk_tools:
+            from ..services.session_manager import KNOWN_BUILTIN_TOOLS, ALWAYS_BLOCKED_TOOLS
+            unknown = set(self.allowed_builtin_sdk_tools) - KNOWN_BUILTIN_TOOLS
+            if unknown:
+                raise ValueError(
+                    f"Unknown ALLOWED_BUILTIN_SDK_TOOLS: {unknown}. "
+                    f"Known tools: {sorted(KNOWN_BUILTIN_TOOLS)}"
+                )
+            blocked = set(self.allowed_builtin_sdk_tools) & ALWAYS_BLOCKED_TOOLS
+            if blocked:
+                import logging
+                logging.getLogger(__name__).warning(
+                    f"ALLOWED_BUILTIN_SDK_TOOLS contains always-blocked tools "
+                    f"(will be filtered out at runtime): {blocked}"
+                )
+
 
 # Global configuration instance
 _config: Optional[Config] = None

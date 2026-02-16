@@ -65,12 +65,18 @@ ClaudeAgentOptions(
 
 ## Tool Access Control
 
-Two separate mechanisms:
+Three layers of defense:
 
-1. **`allowed_tools`** — restricts MCP tools only. List of `mcp__telegram-bot-tools__<name>` strings.
-2. **`tools`** — controls built-in SDK tools (Bash, Read, Write, etc.). Populated from `ALLOWED_BUILTIN_SDK_TOOLS` env var.
+1. **`allowed_tools`** — restricts MCP tools. List of `mcp__telegram-bot-tools__<name>` strings.
+2. **`tools`** — controls which built-in SDK tools are available (Read, Write, etc.). Populated from `ALLOWED_BUILTIN_SDK_TOOLS` env var. Always-blocked tools (Bash, ComputerTool) are filtered out even if listed.
+3. **`can_use_tool`** callback — defense-in-depth permission layer that intercepts every tool call and denies it if:
+   - The tool is in `ALWAYS_BLOCKED_TOOLS` (Bash, ComputerTool)
+   - The tool is a non-MCP built-in tool not in the explicit allowlist
 
-**SDK bug**: `allowed_tools` has no effect on built-in tools. Only the `tools` parameter controls them.
+### Constants (in `session_manager.py`)
+
+- **`ALWAYS_BLOCKED_TOOLS`** — `{"Bash", "ComputerTool"}` — blocked regardless of config
+- **`KNOWN_BUILTIN_TOOLS`** — full set of known SDK tools, used for config validation
 
 ### Default MCP Tools (always allowed)
 - `remember_fact`, `get_memory`, `replace_memory`
@@ -117,3 +123,5 @@ When the bot performs an internal session reset (persona switch via `set_persona
 - **Session resume across SDK versions**: Old `session_id` may not work after SDK updates
 - **Permission mode**: Set via `AGENT_PERMISSION_MODE` env var (default: `"default"`)
 - **Bypass permissions in production**: `bypassPermissions` grants full shell access — dangerous with `Bash` tool enabled
+- **Always-blocked tools**: `Bash` and `ComputerTool` are blocked by `can_use_tool` callback even if added to `ALLOWED_BUILTIN_SDK_TOOLS`
+- **Trigger agents**: Get `tools=None` + empty allowlist in `can_use_tool` — no built-in tools at all

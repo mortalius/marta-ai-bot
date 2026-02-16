@@ -163,11 +163,16 @@ class TriggerScheduler:
         if self.config.tavily_api_key:
             allowed_tools.append("mcp__telegram-bot-tools__web_search")
 
+        # Trigger agents get NO built-in tools + permission callback as defense-in-depth
+        from .session_manager import _build_permission_callback
+        trigger_permission_cb = _build_permission_callback(allowed_builtin=set())
+
         options = ClaudeAgentOptions(
             model=self.config.claude_model,
             system_prompt={"type": "preset", "preset": "", "append": system_prompt},
             permission_mode=self.config.agent_permission_mode,
             tools=None,
+            can_use_tool=trigger_permission_cb,
             mcp_servers={"telegram-bot-tools": mcp_server},
             allowed_tools=allowed_tools,
             max_turns=self.config.trigger_agent_max_turns,

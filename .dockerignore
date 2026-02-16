@@ -2,6 +2,7 @@
 .env
 .git/
 .claude/
+claude-sessions/
 .gitignore
 __pycache__/
 *.pyc
