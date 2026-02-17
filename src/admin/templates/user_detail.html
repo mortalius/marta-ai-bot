@@ -111,17 +111,25 @@
             </div>
             <div class="card-body">
                 <div class="row text-center">
-                    <div class="col-md-4">
+                    <div class="col">
                         <div class="fs-3 fw-bold text-primary">{{ user.total_messages }}</div>
-                        <div class="text-muted">Total Messages</div>
+                        <div class="text-muted small">Messages</div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col">
                         <div class="fs-3 fw-bold text-success">{{ memory_facts_count }}</div>
-                        <div class="text-muted">Memory Facts</div>
+                        <div class="text-muted small">Memory</div>
                     </div>
-                    <div class="col-md-4">
+                    <div class="col">
+                        <div class="fs-3 fw-bold text-warning">{{ notes_count }}</div>
+                        <div class="text-muted small">Notes</div>
+                    </div>
+                    <div class="col">
+                        <div class="fs-3 fw-bold text-danger">{{ triggers|selectattr('is_active')|list|length }}/{{ triggers|length }}</div>
+                        <div class="text-muted small">Triggers</div>
+                    </div>
+                    <div class="col">
                         <div class="fs-3 fw-bold text-info">{{ message_count }}</div>
-                        <div class="text-muted">Stored Messages</div>
+                        <div class="text-muted small">Stored Msgs</div>
                     </div>
                 </div>
                 {% if memory_updated_at %}
@@ -147,17 +155,97 @@
             </div>
             <div class="card-body">
                 {% if memory_text %}
+                    {% set ns = namespace(fact_idx=0) %}
                     <div class="list-group list-group-flush">
                         {% for line in memory_text.split('\n') %}
                             {% if line.strip() %}
-                                <div class="list-group-item px-0 py-1">
+                                <div class="list-group-item px-0 py-1 d-flex justify-content-between align-items-center">
                                     <small>{{ line }}</small>
+                                    <form method="POST"
+                                          action="{{ url_for('admin.delete_memory_fact', user_id=user.user_id) }}"
+                                          onsubmit="return confirm('Delete this fact?')"
+                                          class="ms-2 flex-shrink-0">
+                                        <input type="hidden" name="fact_index" value="{{ ns.fact_idx }}">
+                                        <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-1" title="Delete fact">
+                                            <i class="bi bi-x-lg" style="font-size: 0.7rem;"></i>
+                                        </button>
+                                    </form>
                                 </div>
+                                {% set ns.fact_idx = ns.fact_idx + 1 %}
                             {% endif %}
                         {% endfor %}
                     </div>
                 {% else %}
                     <p class="text-muted text-center py-3">No facts stored yet. The bot learns as it chats with the user.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Triggers -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-clock-history"></i> Triggers ({{ triggers|length }})</h5>
+            </div>
+            <div class="card-body">
+                {% if triggers %}
+                    <div class="table-responsive">
+                        <table class="table table-sm mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Type</th>
+                                    <th>Cron</th>
+                                    <th>Next Fire</th>
+                                    <th>Fired</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for t in triggers %}
+                                <tr class="{{ 'table-secondary' if not t.is_active }}">
+                                    <td>
+                                        <small class="fw-semibold">{{ t.name }}</small>
+                                    </td>
+                                    <td><span class="badge bg-secondary">{{ t.action_type }}</span></td>
+                                    <td><code class="small">{{ t.cron_expression or 'one-shot' }}</code></td>
+                                    <td>
+                                        <small>
+                                            {% if t.is_active %}
+                                                {{ t.next_fire_at.strftime('%m-%d %H:%M') if t.next_fire_at else '-' }}
+                                            {% else %}
+                                                -
+                                            {% endif %}
+                                        </small>
+                                    </td>
+                                    <td><small>{{ t.fire_count }}{% if t.max_fires %}/{{ t.max_fires }}{% endif %}</small></td>
+                                    <td>
+                                        {% if not t.is_active %}
+                                            <span class="badge bg-secondary">inactive</span>
+                                        {% elif t.fire_status == 'firing' %}
+                                            <span class="badge bg-warning">firing</span>
+                                        {% elif t.fire_status == 'done' %}
+                                            <span class="badge bg-info">done</span>
+                                        {% else %}
+                                            <span class="badge bg-success">active</span>
+                                        {% endif %}
+                                        {% if t.last_error %}
+                                            <i class="bi bi-exclamation-triangle text-danger" title="{{ t.last_error }}"></i>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% if t.action_payload %}
+                                <tr class="{{ 'table-secondary' if not t.is_active }}">
+                                    <td colspan="6" class="pt-0 pb-1 border-0">
+                                        <small class="text-muted">{{ t.action_payload[:150] }}{{ '...' if t.action_payload|length > 150 }}</small>
+                                    </td>
+                                </tr>
+                                {% endif %}
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="text-muted text-center py-3">No triggers configured.</p>
                 {% endif %}
             </div>
         </div>

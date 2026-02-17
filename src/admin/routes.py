@@ -14,7 +14,7 @@ from flask import (
 from sqlalchemy import create_engine, func, desc
 from sqlalchemy.orm import sessionmaker
 
-from ..database.models import User, Conversation, UserMemory
+from ..database.models import User, Conversation, UserMemory, UserNote, ScheduledTrigger
 from .auth import login_required, check_credentials
 
 admin_bp = Blueprint("admin", __name__)
@@ -161,6 +161,21 @@ def user_detail(user_id):
         memory_text = user_memory.memory_text if user_memory else ""
         memory_facts = [l for l in memory_text.split("\n") if l.strip()] if memory_text else []
 
+        # Get notes count
+        notes_count = (
+            db.query(func.count(UserNote.id))
+            .filter(UserNote.user_id == user_id)
+            .scalar()
+        )
+
+        # Get user triggers
+        triggers = (
+            db.query(ScheduledTrigger)
+            .filter(ScheduledTrigger.user_id == user_id)
+            .order_by(desc(ScheduledTrigger.updated_at))
+            .all()
+        )
+
         return render_template(
             "user_detail.html",
             user=user,
@@ -168,6 +183,8 @@ def user_detail(user_id):
             memory_text=memory_text,
             memory_facts_count=len(memory_facts),
             memory_updated_at=user_memory.updated_at if user_memory else None,
+            notes_count=notes_count,
+            triggers=triggers,
         )
     finally:
         db.close()
@@ -227,6 +244,43 @@ def unblock_user(user_id):
     finally:
         db.close()
     return redirect(request.referrer or url_for("admin.users_list"))
+
+
+@admin_bp.route("/users/<int:user_id>/memory/delete-fact", methods=["POST"])
+@login_required
+def delete_memory_fact(user_id):
+    """Delete a single fact (line) from user memory."""
+    db = _get_db_session()
+    try:
+        fact_index = request.form.get("fact_index", type=int)
+        if fact_index is None:
+            flash("Invalid fact index.", "danger")
+            return redirect(url_for("admin.user_detail", user_id=user_id))
+
+        user_memory = (
+            db.query(UserMemory)
+            .filter(UserMemory.user_id == user_id)
+            .first()
+        )
+        if not user_memory or not user_memory.memory_text:
+            flash("No memory found.", "danger")
+            return redirect(url_for("admin.user_detail", user_id=user_id))
+
+        lines = user_memory.memory_text.split("\n")
+        # Build list of non-empty line indices for mapping
+        non_empty_indices = [i for i, l in enumerate(lines) if l.strip()]
+        if fact_index < 0 or fact_index >= len(non_empty_indices):
+            flash("Fact not found.", "danger")
+            return redirect(url_for("admin.user_detail", user_id=user_id))
+
+        # Remove the line at the actual index
+        del lines[non_empty_indices[fact_index]]
+        user_memory.memory_text = "\n".join(lines)
+        db.commit()
+        flash("Memory fact deleted.", "success")
+    finally:
+        db.close()
+    return redirect(url_for("admin.user_detail", user_id=user_id))
 
 
 @admin_bp.route("/users/<int:user_id>/delete", methods=["POST"])

@@ -4,6 +4,7 @@ from typing import Any, Optional
 from claude_agent_sdk import tool, create_sdk_mcp_server
 
 from ..utils.logger import get_logger
+from ..utils.telegram import send_formatted_message
 
 logger = get_logger(__name__)
 
@@ -22,9 +23,11 @@ MCP_TOOL_NAMES = [
     "mcp__telegram-bot-tools__set_timezone",
     "mcp__telegram-bot-tools__save_note",
     "mcp__telegram-bot-tools__get_notes",
+    "mcp__telegram-bot-tools__get_note",
     "mcp__telegram-bot-tools__delete_note",
     "mcp__telegram-bot-tools__list_personas",
     "mcp__telegram-bot-tools__set_persona",
+    "mcp__telegram-bot-tools__show_note",
 ]
 
 
@@ -39,6 +42,8 @@ def create_bot_mcp_server(
     user_timezone: Optional[str] = None,
     tavily_api_key: Optional[str] = None,
     web_fetch_max_length: int = 5000,
+    bot: Any = None,
+    chat_id: Any = None,
 ):
     """Create an MCP server with bot tools scoped to a specific user.
 
@@ -473,32 +478,39 @@ def create_bot_mcp_server(
 
         @tool(
             "get_notes",
-            "Get user's personal notes. If title is provided, returns that specific note's "
-            "full content. If title is empty or omitted, returns a list of all note titles "
-            "with IDs. Use this when the user asks to see, read, or find their notes.",
-            {"title": str},
+            "Get the list of all user's note titles with IDs. ALWAYS call this FIRST before "
+            "get_note, show_note, or delete_note to discover exact titles and IDs.",
+            {},
         )
         async def get_notes(args: dict[str, Any]) -> dict[str, Any]:
-            title = args.get("title", "").strip()
-            if title:
-                note = note_repo.get_note_by_title(user_id, title)
-                if not note:
-                    return {"content": [{"type": "text", "text": f"Note '{title}' not found."}]}
-                return {"content": [{"type": "text", "text":
-                    f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
-                    f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"}]}
-            else:
-                notes = note_repo.get_user_notes(user_id)
-                if not notes:
-                    return {"content": [{"type": "text", "text": "No notes saved yet."}]}
-                lines = [f"Notes ({len(notes)}):"]
-                for n in notes:
-                    preview = n.content[:80].replace("\n", " ")
-                    if len(n.content) > 80:
-                        preview += "..."
-                    lines.append(f"#{n.id} {n.title} — {preview}")
-                return {"content": [{"type": "text", "text": "\n".join(lines)}]}
+            notes = note_repo.get_user_notes(user_id)
+            if not notes:
+                return {"content": [{"type": "text", "text": "No notes saved yet."}]}
+            lines = [f"Notes ({len(notes)}):"]
+            for n in notes:
+                lines.append(f"#{n.id} {n.title}")
+            return {"content": [{"type": "text", "text": "\n".join(lines)}]}
         tools_list.append(get_notes)
+
+        @tool(
+            "get_note",
+            "Read a specific note's full content into your context for processing "
+            "(summarize, translate, analyze, answer questions about it). "
+            "Do NOT use this to display the note to user — use show_note instead. "
+            "Title must be EXACT — get it from get_notes first.",
+            {"title": str},
+        )
+        async def get_note(args: dict[str, Any]) -> dict[str, Any]:
+            title = args.get("title", "").strip()
+            if not title:
+                return {"content": [{"type": "text", "text": "Title is required. Call get_notes first to see available titles."}], "is_error": True}
+            note = note_repo.get_note_by_title(user_id, title)
+            if not note:
+                return {"content": [{"type": "text", "text": f"Note '{title}' not found. Call get_notes to see exact titles."}]}
+            return {"content": [{"type": "text", "text":
+                f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
+                f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"}]}
+        tools_list.append(get_note)
 
         @tool(
             "delete_note",
@@ -515,6 +527,35 @@ def create_bot_mcp_server(
                 return {"content": [{"type": "text", "text": f"Note #{note_id} deleted."}]}
             return {"content": [{"type": "text", "text": f"Note #{note_id} not found."}], "is_error": True}
         tools_list.append(delete_note)
+
+        @tool(
+            "show_note",
+            "Send a note's full content directly to the user's chat. The user sees the content, "
+            "but you do NOT — you only get a confirmation. Do NOT repeat or paraphrase note content. "
+            "Title must be EXACT — call get_notes first to discover titles.",
+            {"title": str},
+        )
+        async def show_note(args: dict[str, Any]) -> dict[str, Any]:
+            title = args.get("title", "").strip()
+            if not title:
+                return {"content": [{"type": "text", "text": "Title is required. Call get_notes first to see available titles."}], "is_error": True}
+            note = note_repo.get_note_by_title(user_id, title)
+            if not note:
+                return {"content": [{"type": "text", "text": f"Note '{title}' not found. Call get_notes to see exact titles."}]}
+            text = (
+                f"**{note.title}**\n\n"
+                f"{note.content}\n\n"
+                f"*Обновлено: {note.updated_at.strftime('%Y-%m-%d %H:%M')}*"
+            )
+            if bot and chat_id:
+                await send_formatted_message(bot, chat_id, text)
+                logger.info(f"show_note for user {user_id}: sent note '{title}' to chat")
+                return {"content": [{"type": "text", "text": f"Note '{title}' sent to chat."}]}
+            else:
+                return {"content": [{"type": "text", "text":
+                    f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
+                    f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"}]}
+        tools_list.append(show_note)
 
     # Persona tools
     @tool(

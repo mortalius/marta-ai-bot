@@ -145,7 +145,7 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 ### NoteRepository
 - `upsert_note(user_id, title, content)` → UserNote — create or update by title
 - `get_user_notes(user_id)` → List[UserNote] — ordered by updated_at desc
-- `get_note_by_title(user_id, title)` → UserNote | None
+- `get_note_by_title(user_id, title)` → UserNote | None — exact match first, then case-insensitive substring fallback
 - `get_note_by_id(note_id, user_id)` → UserNote | None — scoped to user
 - `delete_note(note_id, user_id)` → bool
 - `count_user_notes(user_id)` → int

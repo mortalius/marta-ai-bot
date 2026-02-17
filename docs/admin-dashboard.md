@@ -84,6 +84,7 @@ return Session()
 | `/users/<id>/approve` | POST | Set `is_approved=True` |
 | `/users/<id>/block` | POST | Set `is_blocked=True`, `is_active=False` |
 | `/users/<id>/unblock` | POST | Set `is_blocked=False`, `is_active=True` |
+| `/users/<id>/memory/delete-fact` | POST | Delete a single memory fact by index |
 | `/users/<id>/delete` | POST | Delete user + cascade conversations |
 
 All actions redirect back to referrer or users list.
@@ -97,7 +98,7 @@ Bootstrap 5 templates in `src/admin/templates/`:
 | `base.html` | Layout with navbar, flash messages |
 | `login.html` | Login form |
 | `users.html` | User list table with status badges, persona badge, filters, search |
-| `user_detail.html` | User info (incl. active persona), stats, memory facts display |
+| `user_detail.html` | User info, stats (messages, memory, notes, triggers, stored msgs), memory facts with per-fact delete, triggers table |
 
 ## Gotchas
 

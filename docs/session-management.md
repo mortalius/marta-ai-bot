@@ -9,7 +9,7 @@ Manages per-user `ClaudeSDKClient` sessions. Each user gets a persistent session
 ## SessionManager
 
 ```python
-SessionManager(config, user_repo, memory_repo, trigger_repo=None, note_repo=None, conversation_repo=None)
+SessionManager(config, user_repo, memory_repo, trigger_repo=None, note_repo=None, conversation_repo=None, bot=None)
 ```
 
 ### State
@@ -65,13 +65,52 @@ ClaudeAgentOptions(
 
 ## Tool Access Control
 
-Three layers of defense:
+### SDK Permission Model (reference)
 
-1. **`allowed_tools`** — restricts MCP tools. List of `mcp__telegram-bot-tools__<name>` strings.
-2. **`tools`** — controls which built-in SDK tools are available (Read, Write, etc.). Populated from `ALLOWED_BUILTIN_SDK_TOOLS` env var. Always-blocked tools (Bash, ComputerTool) are filtered out even if listed.
-3. **`can_use_tool`** callback — defense-in-depth permission layer that intercepts every tool call and denies it if:
-   - The tool is in `ALWAYS_BLOCKED_TOOLS` (Bash, ComputerTool)
-   - The tool is a non-MCP built-in tool not in the explicit allowlist
+Claude Agent SDK проверяет разрешения **сверху вниз** при каждом вызове инструмента. Первый уровень, давший ответ — побеждает:
+
+```
+1. Видимость: tools / mcp_servers / allowed_tools / disallowed_tools
+   └─ Определяет какие инструменты Claude ВИДИТ и может вызвать
+2. Hooks (settings.json / код)
+   └─ Могут allow/deny/pass до проверки правил
+3. Permission Rules (settings.json)
+   └─ deny → block, allow → permit, ask → prompt
+4. Permission Mode (default / acceptEdits / bypassPermissions)
+   └─ Определяет что авто-апрувится
+5. canUseTool callback
+   └─ Финальное программное решение (если предыдущие уровни не ответили)
+```
+
+#### Ключевые параметры ClaudeAgentOptions
+
+| Параметр | Что делает | Тип контроля |
+|---|---|---|
+| `tools` | Какие built-in инструменты Claude **видит** (Read, Edit, Glob...) | Видимость |
+| `mcp_servers` | Какие MCP-серверы подключены | Видимость |
+| `allowed_tools` | Белый список — только эти тулы доступны. Поддерживает wildcards (`mcp__github__*`) | Видимость |
+| `disallowed_tools` | Чёрный список — эти тулы скрыты даже если доступны через `tools`/MCP | Видимость |
+| `permission_mode` | `default` = ничего не авто-апрувится, `acceptEdits` = файловые операции, `bypassPermissions` = всё | Авто-апрув |
+| `can_use_tool` | Async callback, вызывается если предыдущие уровни не решили. Возвращает `Allow`/`Deny` | Runtime-решение |
+
+#### Когда вызывается `can_use_tool`
+
+- `default` mode → вызывается для **всех** инструментов (ничего не авто-апрувится)
+- `acceptEdits` mode → вызывается для не-файловых инструментов
+- `bypassPermissions` mode → **НЕ вызывается** (всё авто-апрувится)
+
+### Наша реализация
+
+Три слоя defense-in-depth:
+
+1. **`tools` + `allowed_tools`** (видимость) — Claude видит только разрешённые built-in и MCP-инструменты. `ALWAYS_BLOCKED_TOOLS` фильтруются из `tools` param даже если указаны в конфиге.
+2. **`can_use_tool` callback** (runtime) — перехватывает каждый вызов:
+   - `ALWAYS_BLOCKED_TOOLS` (Bash, ComputerTool) → `Deny`
+   - MCP-инструменты (`mcp__` префикс) → `Allow`
+   - Built-in инструменты → проверка по allowlist, если не в списке → `Deny`
+3. **Config validation** (startup) — отклоняет неизвестные имена в `ALLOWED_BUILTIN_SDK_TOOLS`, предупреждает если указаны заблокированные.
+
+> **Почему не `disallowed_tools`?** Параметр `disallowed_tools` из SDK дал бы один барьер (видимость). Наш подход с `ALWAYS_BLOCKED_TOOLS` + `can_use_tool` даёт два независимых барьера: фильтрация при создании сессии + runtime callback.
 
 ### Constants (in `session_manager.py`)
 
@@ -86,6 +125,7 @@ Three layers of defense:
 - `web_search` — only if `TAVILY_API_KEY` is set
 - `create_trigger`, `list_triggers`, `cancel_trigger` — only if trigger_repo provided
 - `set_timezone` — only if user_repo provided
+- `show_note` — direct-send note display (requires `bot` + `chat_id`; falls back to text for trigger agents)
 
 ## Session Resume
 

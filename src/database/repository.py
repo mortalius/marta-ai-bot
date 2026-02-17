@@ -615,10 +615,23 @@ class NoteRepository(BaseRepository):
         )
 
     def get_note_by_title(self, user_id: int, title: str) -> Optional[UserNote]:
-        """Get a specific note by title."""
-        return (
+        """Get a specific note by title (exact match first, then case-insensitive substring)."""
+        # Exact match
+        note = (
             self.session.query(UserNote)
             .filter(UserNote.user_id == user_id, UserNote.title == title)
+            .first()
+        )
+        if note:
+            return note
+        # Case-insensitive substring fallback
+        from sqlalchemy import func
+        return (
+            self.session.query(UserNote)
+            .filter(
+                UserNote.user_id == user_id,
+                func.lower(UserNote.title).contains(title.lower()),
+            )
             .first()
         )
 

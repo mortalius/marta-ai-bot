@@ -17,9 +17,13 @@ logger = get_logger(__name__)
 
 # Built-in SDK tools that are ALWAYS blocked regardless of config.
 # These grant dangerous capabilities (shell access, screen control, etc.).
+# Tools that are ALWAYS blocked regardless of ALLOWED_BUILTIN_SDK_TOOLS config.
+# - Bash, ComputerTool: direct shell/screen access
+# - Task: spawns subagents that can use Bash, bypassing the Bash block
 ALWAYS_BLOCKED_TOOLS = frozenset({
     "Bash",
     "ComputerTool",
+    "Task",
 })
 
 # All known built-in SDK tools — used for config validation.
@@ -28,6 +32,8 @@ KNOWN_BUILTIN_TOOLS = frozenset({
     "Bash", "ComputerTool",
     "WebFetch", "WebSearch",
     "NotebookEdit",
+    "Task", "TodoWrite",
+    "ListMcpResources", "ReadMcpResource",
 })
 
 
@@ -94,6 +100,7 @@ class SessionManager:
         trigger_repo=None,
         note_repo=None,
         conversation_repo: Optional[ConversationRepository] = None,
+        bot: Any = None,
     ):
         self.config = config
         self.user_repo = user_repo
@@ -101,6 +108,7 @@ class SessionManager:
         self.trigger_repo = trigger_repo
         self.note_repo = note_repo
         self.conversation_repo = conversation_repo
+        self.bot = bot
         self._sessions: Dict[int, ClaudeSDKClient] = {}
         self._locks: Dict[int, asyncio.Lock] = {}
         self._pending_context_init: Set[int] = set()
@@ -170,6 +178,8 @@ class SessionManager:
                 user_timezone=user.timezone if user else None,
                 tavily_api_key=self.config.tavily_api_key,
                 web_fetch_max_length=self.config.web_fetch_max_length,
+                bot=self.bot,
+                chat_id=user_id,
             )
 
             # allowed_tools restricts MCP tools; `tools` controls built-in SDK tools.
@@ -188,9 +198,11 @@ class SessionManager:
                 "mcp__telegram-bot-tools__set_timezone",
                 "mcp__telegram-bot-tools__save_note",
                 "mcp__telegram-bot-tools__get_notes",
+                "mcp__telegram-bot-tools__get_note",
                 "mcp__telegram-bot-tools__delete_note",
                 "mcp__telegram-bot-tools__list_personas",
                 "mcp__telegram-bot-tools__set_persona",
+                "mcp__telegram-bot-tools__show_note",
             ]
             if self.config.tavily_api_key:
                 allowed_tools.append("mcp__telegram-bot-tools__web_search")
@@ -212,11 +224,7 @@ class SessionManager:
 
             options = ClaudeAgentOptions(
                 model=self.config.claude_model,
-                system_prompt={
-                    "type": "preset",
-                    "preset": "",
-                    "append": system_prompt_text,
-                },
+                system_prompt=system_prompt_text,
                 permission_mode=self.config.agent_permission_mode,
                 tools=builtin_tools or None,
                 can_use_tool=permission_callback,
@@ -225,6 +233,7 @@ class SessionManager:
                 max_turns=self.config.agent_max_turns,
                 max_budget_usd=self.config.agent_max_budget_usd,
                 resume=resume_id,
+                setting_sources=[],  # Don't load CLAUDE.md or user settings
                 stderr=_stderr_callback,
             )
 
@@ -244,11 +253,7 @@ class SessionManager:
                     # Retry without resume
                     options = ClaudeAgentOptions(
                         model=self.config.claude_model,
-                        system_prompt={
-                            "type": "preset",
-                            "preset": "",
-                            "append": system_prompt_text,
-                        },
+                        system_prompt=system_prompt_text,
                         permission_mode=self.config.agent_permission_mode,
                         tools=builtin_tools or None,
                         can_use_tool=permission_callback,
@@ -256,6 +261,7 @@ class SessionManager:
                         allowed_tools=allowed_tools,
                         max_turns=self.config.agent_max_turns,
                         max_budget_usd=self.config.agent_max_budget_usd,
+                        setting_sources=[],
                         stderr=_stderr_callback,
                     )
                     client = ClaudeSDKClient(options=options)
@@ -269,6 +275,20 @@ class SessionManager:
                 f"Created Agent SDK session for user {user_id} "
                 f"(resume={'yes, id=' + resume_id if resume_id else 'no'})"
             )
+            opts = client.options
+            logger.debug(
+                f"Session options for user {user_id}: "
+                f"model={opts.model}, "
+                f"permission_mode={opts.permission_mode}, "
+                f"max_turns={opts.max_turns}, "
+                f"max_budget_usd={opts.max_budget_usd}, "
+                f"tools={opts.tools}, "
+                f"allowed_tools={len(opts.allowed_tools)} items, "
+                f"mcp_servers={list(opts.mcp_servers.keys()) if isinstance(opts.mcp_servers, dict) else opts.mcp_servers}, "
+                f"resume={opts.resume}, "
+                f"setting_sources={opts.setting_sources}"
+            )
+            logger.debug(f"System prompt for user {user_id}:\n{opts.system_prompt}")
             return client
 
     def mark_context_init(self, user_id: int) -> None:

@@ -110,13 +110,13 @@ Scheduled Triggers:
 - IMPORTANT: When user asks to do something LATER (e.g. "через 15 минут", "завтра в 9", "in 2 hours"), ONLY create the trigger. Do NOT perform the action immediately. Just confirm the trigger was created. The scheduler will execute the action at the specified time.
 
 Notes:
-- save_note — save a personal note with title and content (lists, ideas, links, etc.). Also use this to edit/update an existing note.
-- get_notes — list all notes or read a specific one by title
-- delete_note — delete a note by its ID (call get_notes first to find the ID)
 - Notes are different from memory: notes are explicitly created by the user, memory is facts you observe
-- Preserve the user's text exactly — do not rephrase or summarize the note content
-- When user says "save/write down/запиши/сохрани заметку", use save_note
-- When user says "edit/update/измени заметку", use save_note with the same title and new content"""
+- ALWAYS call get_notes FIRST before get_note, show_note, or delete_note — it returns exact titles and IDs
+- User asks to see/show/read a note → get_notes → show_note(exact title). Do NOT repeat or paraphrase the content — it goes directly to chat
+- User asks to summarize/translate/analyze a note → get_notes → get_note(exact title) → process content yourself
+- User asks to save/write down/запиши/сохрани → save_note. Also use save_note to edit/update an existing note
+- User asks to delete → get_notes → delete_note(note_id)
+- Preserve the user's text exactly — do not rephrase or summarize note content when saving"""
 
 
 def build_system_prompt(user, memory_text: str, extra_context: str = None,

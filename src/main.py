@@ -158,6 +158,9 @@ class TelegramAIBot:
                 .build()
             )
             logger.info("Telegram bot application created")
+
+            # Pass bot instance to session manager for direct-send tools (e.g. show_notes)
+            session_manager.bot = self.application.bot
         except Exception as e:
             logger.error(f"Failed to create Telegram application: {e}")
             raise

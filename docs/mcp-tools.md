@@ -27,9 +27,11 @@ MCP_TOOL_NAMES = [
     "mcp__telegram-bot-tools__set_timezone",
     "mcp__telegram-bot-tools__save_note",
     "mcp__telegram-bot-tools__get_notes",
+    "mcp__telegram-bot-tools__get_note",
     "mcp__telegram-bot-tools__delete_note",
     "mcp__telegram-bot-tools__list_personas",
     "mcp__telegram-bot-tools__set_persona",
+    "mcp__telegram-bot-tools__show_note",
 ]
 ```
 
@@ -66,8 +68,10 @@ MCP_TOOL_NAMES = [
 | Tool | Args | Description |
 |---|---|---|
 | `save_note` | `title: str, content: str` | Save or update a personal note (upsert by title). Max 200 char title, 50KB content. Enforces per-user limit. |
-| `get_notes` | `title: str` (optional) | If title given: returns note content. If empty: returns list of all notes with previews. |
-| `delete_note` | `note_id: int` | Delete a note by its ID. |
+| `get_notes` | — | Returns list of all note titles with IDs. Call FIRST before `get_note`, `show_note`, or `delete_note` to discover exact titles. |
+| `get_note` | `title: str` | Read specific note's full content into model context for processing (summarize, translate, analyze). Title must be EXACT from `get_notes`. NOT for displaying to user. |
+| `show_note` | `title: str` | Send note content directly to user's chat. Model does NOT see content. Title must be EXACT from `get_notes`. Fallback to text if no `bot`/`chat_id` (trigger agents). |
+| `delete_note` | `note_id: int` | Delete a note by its ID. Call `get_notes` first to find the ID. |
 
 ### Persona Tools (conditional: `session_manager is not None`)
 
@@ -96,6 +100,8 @@ create_bot_mcp_server(
     tavily_api_key=None,     # Enables web_search
     web_fetch_max_length=5000,
     session_manager=None,    # Enables persona tools
+    bot=None,                # Telegram Bot for direct-send tools (show_note)
+    chat_id=None,            # Telegram chat_id for direct-send tools
 ) → SDK MCP Server
 ```
 

@@ -3,7 +3,7 @@
 import base64
 from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, List, Optional
-from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock
+from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
 
 from .session_manager import SessionManager
 from ..database.repository import ConversationRepository, UserRepository
@@ -122,6 +122,8 @@ class AgentService:
                     for block in message.content:
                         if isinstance(block, TextBlock):
                             response_text += block.text
+                        elif isinstance(block, ToolUseBlock):
+                            logger.info(f"Tool call [user={user_id}]: {block.name}({block.input})")
                 elif isinstance(message, ResultMessage):
                     session_id = message.session_id
                     total_cost = message.total_cost_usd
@@ -253,6 +255,8 @@ class AgentService:
                     for block in message.content:
                         if isinstance(block, TextBlock):
                             response_text += block.text
+                        elif isinstance(block, ToolUseBlock):
+                            logger.info(f"Tool call [user={user_id}]: {block.name}({block.input})")
                 elif isinstance(message, ResultMessage):
                     session_id = message.session_id
 
