@@ -1,9 +1,11 @@
 """Services module."""
 
-from .session_manager import SessionManager
+from .session_manager import HistoryManager
 from .agent_service import AgentService
+from .approval_manager import ToolApprovalManager
 
 __all__ = [
-    "SessionManager",
+    "HistoryManager",
     "AgentService",
+    "ToolApprovalManager",
 ]

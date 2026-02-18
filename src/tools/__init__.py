@@ -1,7 +1,7 @@
-"""MCP tools for Claude Agent SDK integration."""
+"""Native pydantic-ai tools for the Telegram AI Bot."""
 
-from .mcp_tools import create_bot_mcp_server
+from .mcp_tools import register_tools
 
 __all__ = [
-    "create_bot_mcp_server",
+    "register_tools",
 ]

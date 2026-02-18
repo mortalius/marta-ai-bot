@@ -11,12 +11,12 @@ Configuration is a singleton `@dataclass` loaded from environment variables via 
 ```python
 _config: Optional[Config] = None
 
-init_config() → Config    # Load from env, validate, store globally
-get_config() → Config     # Get cached instance (raises RuntimeError if not initialized)
-reset_config()            # Reset (for testing)
+init_config() -> Config    # Load from env, validate, store globally
+get_config() -> Config     # Get cached instance (raises RuntimeError if not initialized)
+reset_config()             # Reset (for testing)
 ```
 
-Called once in `main.py` → `TelegramAIBot.initialize()`.
+Called once in `main.py` at startup.
 
 ## Environment Variables
 
@@ -59,18 +59,16 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 
 | Env Var | Default | Notes |
 |---|---|---|
-| `TAVILY_API_KEY` | None | Enables `web_search` MCP tool |
+| `TAVILY_API_KEY` | None | Enables `web_search` tool (hidden when not set) |
 | `WEB_FETCH_MAX_LENGTH` | `5000` | Max chars from web_fetch |
 | `NEXARA_API_KEY` | None | Enables voice transcription |
 
-### Agent SDK
+### Agent
 
 | Env Var | Default | Field |
 |---|---|---|
-| `AGENT_MAX_TURNS` | `25` | `agent_max_turns` |
-| `AGENT_MAX_BUDGET_USD` | None | `agent_max_budget_usd` |
-| `AGENT_PERMISSION_MODE` | `default` | `agent_permission_mode` |
-| `ALLOWED_BUILTIN_SDK_TOOLS` | None | `allowed_builtin_sdk_tools` (comma-separated) |
+| `AGENT_MAX_TURNS` | `25` | `agent_max_turns` -- max tool-call turns per user message |
+| `HISTORY_MAX_MESSAGES` | `100` | `history_max_messages` -- max messages kept in conversation history |
 
 ### Admin Dashboard
 
@@ -92,6 +90,7 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 | `TRIGGER_MAX_PER_USER` | `20` | `trigger_max_per_user` |
 | `TRIGGER_MIN_CRON_INTERVAL_MINUTES` | `30` | `trigger_min_cron_interval_minutes` |
 | `TRIGGER_DAILY_BUDGET_USD` | `2.0` | `trigger_daily_budget_usd` |
+| `TRIGGER_HISTORY_MESSAGES` | `30` | `trigger_history_messages` -- recent messages loaded as read-only context for `agent_process` triggers |
 
 ### Memory
 
@@ -105,6 +104,19 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 |---|---|---|
 | `NOTE_MAX_PER_USER` | `50` | `note_max_per_user` |
 
+### Tool Approval
+
+| Env Var | Default | Field |
+|---|---|---|
+| `TOOLS_REQUIRE_APPROVAL` | None | `tools_require_approval` (comma-separated tool names, e.g. `set_persona,replace_memory`) |
+| `TOOL_APPROVAL_TIMEOUT` | `60` | `tool_approval_timeout` — seconds before auto-deny |
+
+### Hidden Personas
+
+| Env Var | Default | Field |
+|---|---|---|
+| `MARTI_USER_IDS` | None | `marti_user_ids` (comma-separated Telegram user IDs that can access the hidden "marti" persona) |
+
 ## Validation
 
 `Config.validate()` checks:
@@ -113,11 +125,11 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 - `claude_temperature` in `[0.0, 1.0]`
 - `message_buffer_delay_ms >= 0`
 - `log_level` is valid (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)
+- `history_max_messages >= 10`
 
 ## Gotchas
 
-- **Legacy prefix fallback**: `ANTHROPIC_*` is preferred, `CLAUDE_*` is legacy — both work but don't mix them
+- **Legacy prefix fallback**: `ANTHROPIC_*` is preferred, `CLAUDE_*` is legacy -- both work but don't mix them
 - **DATABASE_PATH vs DATABASE_URL**: If both set, `DATABASE_URL` wins
 - **ALLOWED_USER_IDS**: Invalid format (non-integers) raises `ValueError` at startup
 - **ADMIN_PASSWORD**: If not set, random one generated and printed to console
-- **ALLOWED_BUILTIN_SDK_TOOLS**: Empty string = no built-in tools (only MCP). Validated against `KNOWN_BUILTIN_TOOLS` at startup. Always-blocked tools (`Bash`, `ComputerTool`) are filtered out at runtime with a warning

@@ -5,11 +5,12 @@ from flask import Flask
 from ..utils.config import Config
 
 
-def create_app(config: Config) -> Flask:
+def create_app(config: Config, history_manager=None) -> Flask:
     """Create and configure the Flask admin application.
 
     Args:
         config: Application configuration instance.
+        history_manager: Optional HistoryManager for cache invalidation on history reset.
 
     Returns:
         Configured Flask application.
@@ -23,6 +24,9 @@ def create_app(config: Config) -> Flask:
     app.config["DATABASE_URL"] = config.database_url
     app.config["ADMIN_USERNAME"] = config.admin_username
     app.config["ADMIN_PASSWORD"] = config.admin_password or secrets.token_urlsafe(16)
+
+    if history_manager is not None:
+        app.config["HISTORY_MANAGER"] = history_manager
 
     if not config.admin_password:
         print(f"[Admin] Generated random password: {app.config['ADMIN_PASSWORD']}")

@@ -1,0 +1,39 @@
+"""Dependency injection container for pydantic-ai agent tools."""
+
+from dataclasses import dataclass
+from typing import Any, Optional
+
+from ..utils.config import Config
+
+
+@dataclass
+class BotDeps:
+    """Dependencies injected into every agent tool via RunContext[BotDeps]."""
+
+    user_id: int
+    username: Optional[str]
+    first_name: Optional[str]
+
+    # Repositories
+    memory_repo: Any
+    trigger_repo: Any
+    user_repo: Any
+    note_repo: Any
+
+    # Config
+    config: Config
+
+    # History manager (for persona switch flow)
+    history_manager: Any
+
+    # Telegram bot + chat_id (for show_note direct send)
+    bot: Any = None
+    chat_id: Any = None
+
+    # Tool approval manager
+    approval_manager: Any = None
+
+    # Runtime context
+    user_timezone: Optional[str] = None
+    tavily_api_key: Optional[str] = None
+    web_fetch_max_length: int = 5000

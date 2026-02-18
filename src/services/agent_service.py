@@ -1,11 +1,13 @@
-"""Agent service — main orchestrator using Claude Agent SDK."""
+"""Agent service — main orchestrator using pydantic-ai."""
 
-import base64
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Dict, List, Optional
-from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock
+from typing import Any, Dict, List, Optional
 
-from .session_manager import SessionManager
+from pydantic_ai import Agent, UsageLimits
+from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse
+
+from ..ai.deps import BotDeps
+from .session_manager import HistoryManager
 from ..database.repository import ConversationRepository, UserRepository
 from ..utils.config import Config
 from ..utils.logger import get_logger
@@ -16,23 +18,20 @@ logger = get_logger(__name__)
 SUMMARY_MESSAGES_LIMIT = 20
 
 
-async def _single_message(msg: dict) -> AsyncIterator[dict]:
-    """Wrap a single message dict into an async iterable for client.query()."""
-    yield msg
-
-
 class AgentService:
-    """Orchestrates message processing via Claude Agent SDK sessions."""
+    """Orchestrates message processing via pydantic-ai Agent."""
 
     def __init__(
         self,
         config: Config,
-        session_manager: SessionManager,
+        agent: Agent[BotDeps],
+        history_manager: HistoryManager,
         conversation_repo: ConversationRepository,
         user_repo: UserRepository,
     ):
         self.config = config
-        self.session_manager = session_manager
+        self.agent = agent
+        self.history_manager = history_manager
         self.conversation_repo = conversation_repo
         self.user_repo = user_repo
 
@@ -48,6 +47,34 @@ class AgentService:
             parts.append(f" | User local: {now_local} {user.timezone}")
         parts.append("]")
         return "".join(parts)
+
+    def _build_deps(
+        self,
+        user_id: int,
+        username: Optional[str] = None,
+        first_name: Optional[str] = None,
+        bot: Any = None,
+        chat_id: Any = None,
+    ) -> BotDeps:
+        """Build BotDeps for a run."""
+        user = self.user_repo.get_user(user_id)
+        return BotDeps(
+            user_id=user_id,
+            username=username,
+            first_name=first_name,
+            memory_repo=self.history_manager.memory_repo,
+            trigger_repo=getattr(self, '_trigger_repo', None),
+            user_repo=self.user_repo,
+            note_repo=getattr(self, '_note_repo', None),
+            config=self.config,
+            history_manager=self.history_manager,
+            approval_manager=getattr(self, '_approval_manager', None),
+            bot=bot or getattr(self, '_bot', None),
+            chat_id=chat_id or user_id,
+            user_timezone=user.timezone if user else None,
+            tavily_api_key=self.config.tavily_api_key,
+            web_fetch_max_length=self.config.web_fetch_max_length,
+        )
 
     async def process_message(
         self,
@@ -73,69 +100,55 @@ class AgentService:
         """
         logger.info(f"Processing message from user {user_id} (text={bool(text)}, image={bool(image_data)})")
 
-        # Get or create Agent SDK client for this user
-        client = await self.session_manager.get_or_create_client(
-            user_id=user_id,
-            username=username,
-            first_name=first_name,
-        )
+        # Load message history
+        history = self.history_manager.get_message_history(user_id)
 
-        # Inject fresh current time into every message
+        # Build deps
+        deps = self._build_deps(user_id, username, first_name)
+
+        # Inject current time
         time_prefix = self._build_time_prefix(user_id)
 
-        # Build prompt for the query
-        # SDK query() accepts str (simple text) or AsyncIterable[dict] (structured messages)
+        # Build the user prompt
         if image_data:
-            b64_image = base64.standard_b64encode(image_data).decode("utf-8")
             image_text = text or "The user sent this image. Describe what you see and respond helpfully."
-            content_blocks = [
-                {"type": "image", "source": {"type": "base64", "media_type": image_media_type, "data": b64_image}},
-                {"type": "text", "text": f"{time_prefix}\n{image_text}"},
+            user_prompt = [
+                BinaryContent(data=image_data, media_type=image_media_type),
+                f"{time_prefix}\n{image_text}",
             ]
             user_content_for_db = f"[Image attached]\n{text}" if text else "[Image attached]"
-            prompt = _single_message({
-                "type": "user",
-                "message": {"role": "user", "content": content_blocks},
-                "parent_tool_use_id": None,
-            })
         else:
             user_content_for_db = text or ""
-            prompt = f"{time_prefix}\n{text}" if text else time_prefix
+            user_prompt = f"{time_prefix}\n{text}" if text else time_prefix
 
-        # Send to Agent SDK
+        logger.trace("User prompt for %s: %s", user_id, user_prompt if not image_data else f"[image + text] {text}")
+
+        # Run agent
         try:
-            await client.query(prompt)
+            result = await self.agent.run(
+                user_prompt,
+                deps=deps,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+            )
         except Exception as e:
-            logger.error(f"Failed to send query for user {user_id}: {e}", exc_info=True)
+            logger.error(f"Agent run failed for user {user_id}: {e}", exc_info=True)
             raise
 
-        # Collect response
-        response_text = ""
-        session_id = None
-        total_cost = None
-        usage = None
-        num_turns = 0
+        response_text = result.output
 
-        try:
-            async for message in client.receive_response():
-                if isinstance(message, AssistantMessage):
-                    for block in message.content:
-                        if isinstance(block, TextBlock):
-                            response_text += block.text
-                        elif isinstance(block, ToolUseBlock):
-                            logger.info(f"Tool call [user={user_id}]: {block.name}({block.input})")
-                elif isinstance(message, ResultMessage):
-                    session_id = message.session_id
-                    total_cost = message.total_cost_usd
-                    usage = message.usage
-                    num_turns = message.num_turns
-        except Exception as e:
-            logger.error(f"Error receiving response for user {user_id}: {e}", exc_info=True)
-            raise
+        # Log tool calls from this run
+        tool_calls = [
+            f"{tc.tool_name}({tc.args})"
+            for msg in result.new_messages()
+            if isinstance(msg, ModelResponse)
+            for tc in msg.tool_calls
+        ]
+        if tool_calls:
+            logger.info(f"Tool calls for user {user_id}: {', '.join(tool_calls)}")
 
-        # Save session_id for resume
-        if session_id:
-            self.session_manager.save_session_id(user_id, session_id)
+        # Save updated history
+        self.history_manager.save_message_history(user_id, result.all_messages())
 
         # Store messages in DB (backup + analytics)
         self.conversation_repo.add_message(
@@ -158,30 +171,23 @@ class AgentService:
 
         logger.info(
             f"Processed message for user {user_id}: "
-            f"response_length={len(response_text)}, turns={num_turns}, "
-            f"cost=${total_cost}, usage={usage}"
+            f"response_length={len(response_text)}, usage={result.usage()}"
         )
 
         return {
             "response": response_text,
-            "session_id": session_id,
-            "total_cost_usd": total_cost,
-            "usage": usage,
-            "num_turns": num_turns,
+            "session_id": None,
+            "total_cost_usd": None,
+            "usage": result.usage(),
+            "num_turns": None,
         }
 
     async def _generate_summary(self, user_id: int) -> Optional[str]:
-        """Generate a brief summary of recent conversation using Anthropic Haiku.
-
-        Reads last 20 messages from DB and asks Haiku to summarize them.
-        Returns summary text or None if no messages or on error.
-        """
-        conversation_repo = self.session_manager.conversation_repo or self.conversation_repo
-        messages = conversation_repo.get_recent_messages(user_id, limit=SUMMARY_MESSAGES_LIMIT)
+        """Generate a brief summary of recent conversation using Anthropic Haiku."""
+        messages = self.conversation_repo.get_recent_messages(user_id, limit=SUMMARY_MESSAGES_LIMIT)
         if not messages:
             return None
 
-        # Build conversation text for summarization
         conv_lines = []
         for msg in messages:
             role = "User" if msg.message_role == "user" else "Assistant"
@@ -213,60 +219,51 @@ class AgentService:
     async def initialize_session_with_context(self, user_id: int, bot) -> None:
         """Initialize a new session with context from previous conversation.
 
-        Called as a background task after an internal session reset (e.g. persona switch).
-        Generates a summary, creates the new session, sends it as the first message,
-        and delivers the agent's acknowledgment to the user.
-
-        Args:
-            user_id: Telegram user ID (also used as chat_id for Telegram).
-            bot: Telegram Bot instance for sending messages.
+        Called as a background task after persona switch.
+        Generates summary, clears history, runs agent with summary as first message,
+        and delivers acknowledgment to user.
         """
-        if not self.session_manager.pop_context_init(user_id):
+        if not self.history_manager.pop_context_init(user_id):
             return
 
         logger.info(f"Starting context preservation for user {user_id}")
 
         try:
-            # Generate summary from recent conversation history
             summary = await self._generate_summary(user_id)
             if not summary:
                 logger.info(f"No conversation history to preserve for user {user_id}")
                 return
 
-            # Create new session
-            client = await self.session_manager.get_or_create_client(user_id=user_id)
+            # Clear history for fresh start with new persona
+            self.history_manager.clear_history(user_id)
+
+            # Build deps
+            deps = self._build_deps(user_id, bot=bot)
 
             # Send context restoration message
             init_message = (
-                "[Служебная инициализация сессии]\n"
-                "Это внутренняя перезагрузка — пользователь НЕ выполнял сброс.\n"
-                "Краткое содержание предыдущего разговора:\n"
+                "[Service session initialization]\n"
+                "This is an internal reload — the user did NOT perform a reset.\n"
+                "Summary of the previous conversation:\n"
                 f"{summary}\n\n"
-                "Кратко подтверди готовность к работе. Не упоминай технические детали перезагрузки."
+                "Briefly confirm readiness. Do not mention technical details of the reload."
             )
 
-            await client.query(init_message)
+            result = await self.agent.run(
+                init_message,
+                deps=deps,
+                message_history=[],
+                usage_limits=UsageLimits(request_limit=5),
+            )
 
-            # Collect response
-            response_text = ""
-            session_id = None
-            async for message in client.receive_response():
-                if isinstance(message, AssistantMessage):
-                    for block in message.content:
-                        if isinstance(block, TextBlock):
-                            response_text += block.text
-                        elif isinstance(block, ToolUseBlock):
-                            logger.info(f"Tool call [user={user_id}]: {block.name}({block.input})")
-                elif isinstance(message, ResultMessage):
-                    session_id = message.session_id
+            response_text = result.output
 
-            # Save session_id
-            if session_id:
-                self.session_manager.save_session_id(user_id, session_id)
+            # Save the new history
+            self.history_manager.save_message_history(user_id, result.all_messages())
 
             # Send acknowledgment to user
             if response_text.strip():
-                chat_id = user_id  # In Telegram private chats, chat_id == user_id
+                chat_id = user_id
                 await send_formatted_message(bot, chat_id, response_text)
 
             logger.info(f"Context preservation complete for user {user_id}")

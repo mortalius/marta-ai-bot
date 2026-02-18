@@ -4,11 +4,12 @@ import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 
+from pydantic_ai import Agent, UsageLimits
 from telegram import Bot
-from telegram.error import Forbidden
 
+from ..ai.deps import BotDeps
 from ..database.models import ScheduledTrigger
-from ..database.repository import TriggerRepository, UserRepository, UserMemoryRepository, ConversationRepository
+from ..database.repository import TriggerRepository, UserRepository, UserMemoryRepository, ConversationRepository, MessageHistoryRepository
 from ..utils.config import Config
 from ..utils.logger import get_logger
 
@@ -18,26 +19,29 @@ logger = get_logger(__name__)
 class TriggerScheduler:
     """Background scheduler that checks for due triggers and executes them."""
 
-    def __init__(self, config: Config, bot: Bot, trigger_repo: TriggerRepository,
+    def __init__(self, config: Config, bot: Bot, agent: Agent[BotDeps],
+                 trigger_repo: TriggerRepository,
                  user_repo: UserRepository, memory_repo: UserMemoryRepository,
-                 conversation_repo: ConversationRepository):
+                 conversation_repo: ConversationRepository,
+                 note_repo=None, history_repo: MessageHistoryRepository = None):
         self.config = config
         self.bot = bot
+        self.agent = agent
         self.trigger_repo = trigger_repo
         self.user_repo = user_repo
         self.memory_repo = memory_repo
         self.conversation_repo = conversation_repo
+        self.note_repo = note_repo
+        self.history_repo = history_repo
         self._task: Optional[asyncio.Task] = None
         self._running = False
         self._cycle_count = 0
         self._last_check_at: Optional[datetime] = None
 
     async def start(self) -> None:
-        # Recover triggers stuck in 'firing' from a previous crash
         recovered = self.trigger_repo.recover_stale_firing()
         if recovered:
             logger.warning(f"Recovered {recovered} trigger(s) stuck in 'firing' state")
-        # Cleanup old inactive triggers
         cleaned = self.trigger_repo.cleanup_inactive(days=30)
         if cleaned:
             logger.info(f"Cleaned up {cleaned} inactive trigger(s) older than 30 days")
@@ -82,13 +86,7 @@ class TriggerScheduler:
 
     async def _fire_trigger(self, trigger: ScheduledTrigger) -> None:
         logger.info(f"Firing trigger #{trigger.id} '{trigger.name}' [{trigger.action_type}] for user {trigger.user_id}")
-        logger.debug(
-            "Trigger #%s details: payload=%r cron=%r fire_count=%s max_fires=%s next_fire_at=%s",
-            trigger.id, trigger.action_payload, trigger.cron_expression,
-            trigger.fire_count, trigger.max_fires, trigger.next_fire_at,
-        )
 
-        # Set fire_status to 'firing' BEFORE processing (crash protection)
         self.trigger_repo.set_fire_status(trigger, "firing")
 
         if not self.user_repo.is_user_allowed(trigger.user_id, self.config.allowed_user_ids):
@@ -107,11 +105,9 @@ class TriggerScheduler:
             return
 
         next_fire = self._compute_next_fire(trigger)
-        logger.debug("Trigger #%s computed next_fire=%s", trigger.id, next_fire)
         self.trigger_repo.mark_fired(trigger, next_fire_at=next_fire)
 
     async def _send_to_user(self, user_id: int, text: str) -> bool:
-        """Format and send text to user. Returns False if user blocked bot."""
         from ..utils.telegram import send_formatted_message
         return await send_formatted_message(self.bot, user_id, text)
 
@@ -129,15 +125,12 @@ class TriggerScheduler:
         )
 
     async def _fire_agent_process(self, trigger: ScheduledTrigger) -> None:
-        from claude_agent_sdk import ClaudeSDKClient, ClaudeAgentOptions, AssistantMessage, ResultMessage, TextBlock
-        from ..tools.mcp_tools import create_bot_mcp_server, MCP_TOOL_NAMES
         from ..ai.prompts import build_system_prompt
 
         user = self.user_repo.get_user(trigger.user_id)
         if not user:
             return
 
-        memory_text = self.memory_repo.get_memory_text(trigger.user_id)
         trigger_context = (
             f"\nYou are being activated by a scheduled trigger: '{trigger.name}'.\n"
             "This is a proactive message — the user did NOT message you.\n"
@@ -145,60 +138,57 @@ class TriggerScheduler:
             "Do NOT mention that this is a scheduled trigger."
         )
         persona_name = user.persona if hasattr(user, 'persona') and user.persona else "marta"
+        memory_text = self.memory_repo.get_memory_text(trigger.user_id)
         system_prompt = build_system_prompt(user, memory_text, extra_context=trigger_context, persona_name=persona_name)
-        logger.debug(
-            "Trigger #%s agent_process: user=%s memory_len=%d system_prompt_len=%d",
-            trigger.id, trigger.user_id, len(memory_text or ""), len(system_prompt),
-        )
 
-        mcp_server = create_bot_mcp_server(
-            user_id=trigger.user_id, memory_repo=self.memory_repo,
-            trigger_repo=self.trigger_repo, user_repo=self.user_repo,
-            config=self.config, user_timezone=user.timezone,
+        # Build deps for this trigger run
+        deps = BotDeps(
+            user_id=trigger.user_id,
+            username=user.username,
+            first_name=user.first_name,
+            memory_repo=self.memory_repo,
+            trigger_repo=self.trigger_repo,
+            user_repo=self.user_repo,
+            note_repo=self.note_repo,
+            config=self.config,
+            history_manager=None,  # Triggers don't need history manager
+            bot=self.bot,
+            chat_id=trigger.user_id,
+            user_timezone=user.timezone,
             tavily_api_key=self.config.tavily_api_key,
             web_fetch_max_length=self.config.web_fetch_max_length,
         )
 
-        allowed_tools = list(MCP_TOOL_NAMES)
-        if self.config.tavily_api_key:
-            allowed_tools.append("mcp__telegram-bot-tools__web_search")
+        # Load recent conversation history read-only (for context, not saved back)
+        history = self._load_trigger_history(trigger.user_id)
 
-        # Trigger agents get NO built-in tools + permission callback as defense-in-depth
-        from .session_manager import _build_permission_callback
-        trigger_permission_cb = _build_permission_callback(allowed_builtin=set())
+        # Inject current time into trigger prompt (same as agent_service does for user messages)
+        from datetime import datetime, timezone as tz
+        now_utc = datetime.now(tz.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        time_parts = [f"[Current time: {now_utc}"]
+        if user.timezone:
+            import pytz
+            now_local = datetime.now(pytz.timezone(user.timezone)).strftime("%Y-%m-%d %H:%M:%S")
+            time_parts.append(f" | User local: {now_local} {user.timezone}")
+        time_parts.append("]")
+        trigger_prompt = f"{''.join(time_parts)}\n{trigger.action_payload}"
 
-        options = ClaudeAgentOptions(
-            model=self.config.claude_model,
-            system_prompt={"type": "preset", "preset": "", "append": system_prompt},
-            permission_mode=self.config.agent_permission_mode,
-            tools=None,
-            can_use_tool=trigger_permission_cb,
-            mcp_servers={"telegram-bot-tools": mcp_server},
-            allowed_tools=allowed_tools,
-            max_turns=self.config.trigger_agent_max_turns,
-            max_budget_usd=self.config.trigger_agent_max_budget_usd,
-        )
-
-        client = ClaudeSDKClient(options=options)
         try:
-            async with client:
-                await client.query(trigger.action_payload)
-                response_text = ""
-                async for message in client.receive_response():
-                    if isinstance(message, AssistantMessage):
-                        for block in message.content:
-                            if isinstance(block, TextBlock):
-                                response_text += block.text
-                    elif isinstance(message, ResultMessage):
-                        logger.info(f"Trigger #{trigger.id} agent cost: ${message.total_cost_usd}")
+            result = await self.agent.run(
+                trigger_prompt,
+                deps=deps,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=self.config.trigger_agent_max_turns),
+                instructions=system_prompt,  # Override instructions with trigger context
+            )
+            response_text = result.output
+            logger.info(f"Trigger #{trigger.id} agent usage: {result.usage()}")
         except Exception as e:
             logger.error(f"Agent process failed for trigger #{trigger.id}: {e}", exc_info=True)
             raise
 
-        logger.debug("Trigger #%s agent response: %d chars", trigger.id, len(response_text))
-
         if not response_text.strip():
-            logger.info(f"Trigger #{trigger.id} agent returned empty response (no action taken)")
+            logger.info(f"Trigger #{trigger.id} agent returned empty response")
             return
 
         ok = await self._send_to_user(trigger.user_id, response_text)
@@ -212,6 +202,22 @@ class TriggerScheduler:
             message_role="assistant",
             message_content=f"[Trigger: {trigger.name}] {response_text}",
         )
+
+    def _load_trigger_history(self, user_id: int) -> list:
+        """Load recent message history for trigger context (read-only, never saved back)."""
+        if not self.history_repo:
+            return []
+        try:
+            from pydantic_ai.messages import ModelMessagesTypeAdapter
+            json_str = self.history_repo.get_history_json(user_id)
+            messages = ModelMessagesTypeAdapter.validate_json(json_str)
+            limit = self.config.trigger_history_messages
+            if len(messages) > limit:
+                messages = messages[-limit:]
+            return messages
+        except Exception as e:
+            logger.warning(f"Failed to load trigger history for user {user_id}: {e}")
+            return []
 
     def _compute_next_fire(self, trigger: ScheduledTrigger) -> Optional[datetime]:
         if not trigger.cron_expression:

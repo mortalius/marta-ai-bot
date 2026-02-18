@@ -360,7 +360,7 @@ class MessageHandler:
 
     def _maybe_launch_context_init(self, user_id: int, context: ContextTypes.DEFAULT_TYPE) -> None:
         """Launch background context initialization if pending for this user."""
-        if user_id in self.agent_service.session_manager._pending_context_init:
+        if user_id in self.agent_service.history_manager._pending_context_init:
             asyncio.create_task(
                 self.agent_service.initialize_session_with_context(user_id, context.bot)
             )

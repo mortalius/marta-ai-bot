@@ -283,6 +283,19 @@ def delete_memory_fact(user_id):
     return redirect(url_for("admin.user_detail", user_id=user_id))
 
 
+@admin_bp.route("/users/<int:user_id>/reset-history", methods=["POST"])
+@login_required
+def reset_history(user_id):
+    """Delete all conversation history and agent message history for a user."""
+    hm = current_app.config.get("HISTORY_MANAGER")
+    if hm:
+        hm.full_reset(user_id)
+        flash(f"History reset for user {user_id}.", "success")
+    else:
+        flash("History manager not available.", "danger")
+    return redirect(url_for("admin.user_detail", user_id=user_id))
+
+
 @admin_bp.route("/users/<int:user_id>/delete", methods=["POST"])
 @login_required
 def delete_user(user_id):

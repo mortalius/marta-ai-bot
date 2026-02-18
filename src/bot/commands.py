@@ -9,7 +9,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 from ..database.repository import UserRepository, UserMemoryRepository, ConversationRepository
-from ..services.session_manager import SessionManager
+from ..services.session_manager import HistoryManager
 from ..utils.config import Config
 from ..utils.logger import get_logger
 
@@ -25,7 +25,7 @@ class CommandHandler:
         memory_repo: UserMemoryRepository,
         conversation_repo: ConversationRepository,
         config: Config,
-        session_manager: SessionManager = None,
+        history_manager: HistoryManager = None,
         trigger_repo=None,
         note_repo=None,
     ):
@@ -33,7 +33,7 @@ class CommandHandler:
         self.memory_repo = memory_repo
         self.conversation_repo = conversation_repo
         self.config = config
-        self.session_manager = session_manager
+        self.history_manager = history_manager
         self.trigger_repo = trigger_repo
         self.note_repo = note_repo
         logger.info("CommandHandler initialized")
@@ -209,15 +209,9 @@ class CommandHandler:
             await update.message.reply_text("Доступ закрыт.")
             return
 
-        # Close in-memory session
-        if self.session_manager:
-            await self.session_manager.close_session(user_id)
-
-        # Clear persisted session_id in DB
-        user = self.user_repository.get_user(user_id)
-        if user and user.agent_session_id:
-            user.agent_session_id = None
-            self.user_repository.session.commit()
+        # Clear all history (agent messages + conversation log)
+        if self.history_manager:
+            self.history_manager.full_reset(user_id)
 
         logger.info(f"User {user_id} reset their session")
         await update.message.reply_text(
@@ -294,8 +288,8 @@ def create_command_handler(
     memory_repo: UserMemoryRepository,
     conversation_repo: ConversationRepository,
     config: Config,
-    session_manager: SessionManager = None,
+    history_manager: HistoryManager = None,
     trigger_repo=None,
     note_repo=None,
 ) -> CommandHandler:
-    return CommandHandler(user_repository, memory_repo, conversation_repo, config, session_manager, trigger_repo, note_repo)
+    return CommandHandler(user_repository, memory_repo, conversation_repo, config, history_manager, trigger_repo, note_repo)

@@ -1,5 +1,5 @@
 # Tool Confirmation via Telegram Inline Buttons
-> Status: open
+> Status: done
 
 ## Description
 Некоторые MCP-тулы (удаление, перезапись памяти, смена персоны) должны требовать подтверждения от пользователя перед выполнением. Использовать `can_use_tool` callback из Agent SDK + Telegram inline-кнопки для программной гарантии — модель не участвует в решении.

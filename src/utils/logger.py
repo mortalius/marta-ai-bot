@@ -5,12 +5,25 @@ import sys
 from typing import Optional
 from pathlib import Path
 
+# Register custom TRACE level (below DEBUG)
+TRACE = 5
+logging.addLevelName(TRACE, "TRACE")
+
+
+def _trace(self, message, *args, **kwargs):
+    if self.isEnabledFor(TRACE):
+        self._log(TRACE, message, args, **kwargs)
+
+
+logging.Logger.trace = _trace
+
 
 class ColoredFormatter(logging.Formatter):
     """Custom formatter with color support for console output."""
 
     # ANSI color codes
     COLORS = {
+        'TRACE': '\033[90m',      # Dark gray
         'DEBUG': '\033[36m',      # Cyan
         'INFO': '\033[32m',       # Green
         'WARNING': '\033[33m',    # Yellow
@@ -115,7 +128,8 @@ def setup_logger(
     if root_logger.handlers:
         return root_logger
 
-    log_level = getattr(logging, level.upper())
+    level_upper = level.upper()
+    log_level = TRACE if level_upper == "TRACE" else getattr(logging, level_upper)
     root_logger.setLevel(log_level)
 
     # Format string
@@ -150,6 +164,7 @@ def setup_logger(
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     logging.getLogger("telegram").setLevel(logging.WARNING)
+    logging.getLogger("anthropic").setLevel(logging.WARNING)
 
     # Filter noisy Telegram library messages (transient errors + shutdown noise)
     logging.getLogger("telegram").addFilter(TelegramLogFilter())

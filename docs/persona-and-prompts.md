@@ -16,6 +16,21 @@ Personas are defined as standalone Markdown files in `src/ai/personas/`. Each fi
 | `philosopher` | `philosopher.md` | Thoughtful, reflective, Socratic |
 | `chaos` | `chaos.md` | Chaotic, unpredictable, creative |
 
+### Hidden Personas
+
+Some personas are not listed in `list_personas` and are only accessible to specific users configured via env vars.
+
+| Name | File | Access Control | Description |
+|---|---|---|---|
+| `marti` | `marti.md` | `MARTI_USER_IDS` env var | Male persona. Confident, calm, self-ironic, with delicate sarcasm. |
+
+Hidden personas are defined in `HIDDEN_PERSONAS` dict in `src/ai/prompts.py`. They work like regular personas but:
+- Are NOT shown by `list_personas` tool
+- Can only be activated via `set_persona` by users whose Telegram ID is in the corresponding env var
+- Have special secret instructions (`MARTI_SECRET_INSTRUCTIONS`) injected into the system prompt for eligible users, creating an Easter egg discovery flow
+
+The Marti Easter egg flow: when an eligible user asks about "Marti", the agent initially denies knowledge, then gradually "confesses" after persistent asking, revealing that the creator left this persona for someone named Sabina.
+
 ### Persona File Format
 
 Plain Markdown. The entire file content is used as the persona section of the system prompt. No frontmatter or special syntax required.
@@ -73,11 +88,12 @@ Assembles in order:
 1. **Persona** — loaded from `src/ai/personas/{persona_name}.md`
 2. **Security guardrails** — `SECURITY_GUARDRAILS` constant
 3. **Shared instructions** — `SHARED_INSTRUCTIONS` constant
-4. **UTC datetime** — always current
-5. **User info** — username, first_name (from User object)
-6. **Timezone info** — user's timezone + local time (if set), or "not set" hint
-7. **Memory facts** — full `memory_text` from `UserMemoryRepository`
-8. **Extra context** — optional (used by scheduler for trigger-specific instructions)
+4. **Marti secret** — `MARTI_SECRET_INSTRUCTIONS` (only for users in `MARTI_USER_IDS`)
+5. **User context** — username, first_name, timezone (from User object)
+6. **Memory facts** — full `memory_text` from `UserMemoryRepository`
+7. **Extra context** — optional (used by scheduler for trigger-specific instructions)
+
+> **Note:** Current date/time is NOT in the system prompt. It is injected per-message by `AgentService._build_time_prefix()` (and by `TriggerScheduler` for trigger prompts) as a `[Current time: ...]` prefix.
 
 ### `SessionManager._build_system_prompt()`
 
@@ -90,28 +106,39 @@ Calls `build_system_prompt()` with `persona_name=user.persona` when firing `agen
 ### Prompt Example
 
 ```
+<persona>
 [Persona text from marta.md]
+</persona>
 
+<security>
 [SECURITY_GUARDRAILS]
+</security>
 
+<instructions>
 [SHARED_INSTRUCTIONS]
+</instructions>
 
-Current Date and Time (UTC): 2025-01-15 12:30:45 UTC
-
+<user_context>
 User: @john
 Name: John
-
 User Timezone: Europe/Moscow
-User Local Time: 2025-01-15 15:30:45
+</user_context>
 
-Known facts about this user:
+<memory>
 - Lives in Moscow
 - Works as a developer
 - Prefers Russian language
 Use these facts naturally to personalize your response.
+</memory>
 ```
 
 If timezone is not set: `"User Timezone: not set (ask user if they want to create scheduled triggers)"`
+
+Each user message is prefixed with current time by `AgentService._build_time_prefix()`:
+```
+[Current time: 2025-01-15 12:30:45 UTC | User local: 2025-01-15 15:30:45 Europe/Moscow]
+What's the weather today?
+```
 
 If no facts exist: "No facts known about this user yet. As you learn important things about them, save them with the remember_fact tool."
 
@@ -153,7 +180,7 @@ This removes the built-in Claude Code identity while preserving tool infrastruct
 
 ## Gotchas
 
-- **System prompt is fixed per session**: Created once when session starts. Persona changes trigger session recreation
+- **System prompt is dynamic**: Rebuilt on every `agent.run()` via `@agent.instructions`. Persona/memory changes take effect immediately
 - **Empty preset**: If SDK doesn't support `preset: ""`, it falls back — monitor for identity leaks
 - **No streaming**: System prompt is assembled in full before session creation
 - **Guardrails are always included**: Even custom/new personas get the security guardrails injected

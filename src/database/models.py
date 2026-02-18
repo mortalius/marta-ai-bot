@@ -135,6 +135,19 @@ class ScheduledTrigger(Base):
     )
 
 
+class AgentMessageHistory(Base):
+    """Stores serialized pydantic-ai message history per user."""
+    __tablename__ = "agent_message_history"
+
+    user_id = Column(Integer, ForeignKey("users.user_id"), primary_key=True)
+    messages_json = Column(Text, nullable=False, default="[]")
+    updated_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False,
+    )
+
+    user = relationship("User", backref="agent_history")
+
+
 class UserNote(Base):
     """Per-user personal notes. Created/managed explicitly by user via agent."""
     __tablename__ = "user_notes"

@@ -42,16 +42,18 @@ Ideas, bugs, and research topics that come up during conversations but aren't im
 
 ## Overview
 
-**Marta** — personal AI Telegram Bot powered by Claude Agent SDK (`claude-agent-sdk`) with long-term memory, image support, voice message transcription, YouTube video summarization, scheduled triggers, and switchable personas. Default female persona ("Marta") with 5 available personas, per-user agent sessions with automatic context compaction, MCP tools for web search/weather/memory/YouTube transcripts/triggers/personas, DB-based user authorization with admin dashboard.
+**Marta** — personal AI Telegram Bot powered by pydantic-ai (`pydantic-ai`) with long-term memory, image support, voice message transcription, YouTube video summarization, scheduled triggers, and switchable personas. Default female persona ("Marta") with 5 available personas. Single Agent singleton shared across all users, with per-user DB-persisted message history (windowed). Native `@agent.tool` tools for web search/weather/memory/YouTube transcripts/triggers/personas. DB-based user authorization with admin dashboard.
 
 ## Quick Start
 
 ```bash
-python -m venv venv && source venv/bin/activate
-pip install -r requirements.txt
+uv venv .venv && source .venv/bin/activate
+uv pip install -r requirements.txt
 cp .env.example .env  # Set TELEGRAM_BOT_TOKEN and ANTHROPIC_API_KEY
 python -m src.main
 ```
+
+> **Note:** Always use `uv` for virtual environment management and package installation (not `pip` or `python -m venv`).
 
 ## Project Structure
 
@@ -69,9 +71,11 @@ src/
 │   ├── formatter.py            # Markdown → Telegram HTML conversion
 │   └── telegram.py             # Shared message sending utility
 ├── database/
-│   ├── models.py               # SQLAlchemy ORM (5 tables)
-│   └── repository.py           # Repository pattern (5 repos + DatabaseManager)
+│   ├── models.py               # SQLAlchemy ORM (6 tables)
+│   └── repository.py           # Repository pattern (6 repos + DatabaseManager)
 ├── ai/
+│   ├── agent.py                # Agent singleton factory (create_agent, dynamic instructions)
+│   ├── deps.py                 # BotDeps dataclass — DI container for agent tools
 │   ├── prompts.py              # System prompt builder, guardrails, shared instructions
 │   └── personas/               # Persona .md files (marta, professional, rebel, philosopher, chaos)
 ├── bot/
@@ -79,11 +83,12 @@ src/
 │   ├── commands.py             # /start, /help, /memory, /insights, /stats, /reset, /triggers, /notes
 │   └── message_buffer.py       # Per-user debounce (merge rapid-fire messages)
 ├── services/
-│   ├── session_manager.py      # Per-user ClaudeSDKClient management
-│   ├── agent_service.py        # Main orchestrator (query → response)
+│   ├── session_manager.py      # HistoryManager — per-user message history with DB persistence
+│   ├── agent_service.py        # Main orchestrator (query → response via pydantic-ai Agent)
+│   ├── approval_manager.py     # Tool approval via Telegram inline buttons
 │   └── trigger_scheduler.py    # Background scheduler for proactive triggers
 ├── tools/
-│   └── mcp_tools.py            # MCP tools via @tool decorator (16 tools)
+│   └── mcp_tools.py            # Native @agent.tool tools (16 tools)
 └── admin/
     ├── app.py                  # Flask app factory
     ├── auth.py                 # Session-based auth decorator
@@ -101,9 +106,9 @@ Detailed docs for each subsystem. **Read the relevant spec before modifying that
 | Configuration & env vars | [docs/config.md](docs/config.md) | `utils/config.py` |
 | Database schema & repos | [docs/database.md](docs/database.md) | `database/models.py`, `database/repository.py` |
 | User authorization | [docs/authorization.md](docs/authorization.md) | `database/repository.py`, `bot/handlers.py` |
-| Persona & system prompt | [docs/persona-and-prompts.md](docs/persona-and-prompts.md) | `ai/prompts.py`, `ai/personas/`, `services/session_manager.py` |
-| Agent SDK sessions | [docs/session-management.md](docs/session-management.md) | `services/session_manager.py` |
-| MCP tools | [docs/mcp-tools.md](docs/mcp-tools.md) | `tools/mcp_tools.py` |
+| Persona & system prompt | [docs/persona-and-prompts.md](docs/persona-and-prompts.md) | `ai/prompts.py`, `ai/personas/`, `ai/agent.py` |
+| Agent & history management | [docs/session-management.md](docs/session-management.md) | `ai/agent.py`, `ai/deps.py`, `services/session_manager.py` |
+| Tools | [docs/mcp-tools.md](docs/mcp-tools.md) | `tools/mcp_tools.py` |
 | Telegram handlers & commands | [docs/telegram-handlers.md](docs/telegram-handlers.md) | `bot/handlers.py`, `bot/commands.py` |
 | Message buffer (debounce) | [docs/message-buffer.md](docs/message-buffer.md) | `bot/message_buffer.py` |
 | Response formatting | [docs/formatting.md](docs/formatting.md) | `utils/formatter.py`, `utils/telegram.py` |
@@ -119,10 +124,10 @@ Detailed docs for each subsystem. **Read the relevant spec before modifying that
 3. Update `/help` command text in `commands.py`
 4. Update [docs/telegram-handlers.md](docs/telegram-handlers.md)
 
-### Adding a New MCP Tool
-1. Add `@tool` decorated function inside `create_bot_mcp_server()` in `src/tools/mcp_tools.py`
-2. Add tool name to `MCP_TOOL_NAMES` list in `mcp_tools.py`
-3. Add tool name to `allowed_tools` list in `src/services/session_manager.py`
+### Adding a New Tool
+1. Add `@agent.tool` decorated async function inside `register_tools()` in `src/tools/mcp_tools.py`
+2. First parameter must be `ctx: RunContext[BotDeps]`; access deps via `ctx.deps`
+3. Use `ModelRetry` for recoverable errors (agent will retry with the error message)
 4. Update [docs/mcp-tools.md](docs/mcp-tools.md)
 
 ### Adding a New Env Var
@@ -152,9 +157,9 @@ Detailed docs for each subsystem. **Read the relevant spec before modifying that
 - **Database path**: Defaults to `data/bot_database.db` — ensure `data/` directory exists
 - **Admin password**: If not set, random one generated and printed to console at startup
 - **User approval**: New users registered but NOT approved by default
-- **Agent SDK subprocess**: Each user session spawns a subprocess — monitor memory
-- **Built-in SDK tools**: `Bash` and `ComputerTool` are always blocked via `ALWAYS_BLOCKED_TOOLS` + `can_use_tool` callback in `session_manager.py`. Other built-in tools controlled by `ALLOWED_BUILTIN_SDK_TOOLS` env var
-- **System prompt preset**: Uses empty `preset` + `append` to avoid Claude Code identity leaking
+- **Agent singleton**: One `pydantic_ai.Agent` instance is shared across all users — per-user state is injected via `BotDeps` at each `agent.run()` call
+- **Dynamic instructions**: System prompt (persona + memory) is rebuilt on every run via `@agent.instructions`, so persona/memory changes take effect immediately
+- **Message history windowing**: `HistoryManager` keeps the last N messages (configurable via `HISTORY_MAX_MESSAGES`); older messages are trimmed on save
 - **No Alembic**: DB migrations are ad-hoc SQL in `run_migrations()`
 
 See individual spec docs for system-specific gotchas.

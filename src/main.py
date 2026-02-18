@@ -14,6 +14,7 @@ from typing import Optional
 from telegram import BotCommand, BotCommandScopeAllPrivateChats, Update
 from telegram.ext import (
     Application,
+    CallbackQueryHandler,
     CommandHandler,
     MessageHandler as TelegramMessageHandler,
     filters,
@@ -28,9 +29,12 @@ from .database.repository import (
     UserMemoryRepository,
     TriggerRepository,
     NoteRepository,
+    MessageHistoryRepository,
 )
-from .services.session_manager import SessionManager
+from .ai.agent import create_agent
+from .services.session_manager import HistoryManager
 from .services.agent_service import AgentService
+from .services.approval_manager import ToolApprovalManager
 from .bot.commands import create_command_handler
 from .bot.handlers import create_message_handler
 from .bot.message_buffer import MessageBuffer
@@ -84,10 +88,11 @@ class TelegramAIBot:
         logger.info(f"  web_fetch_max_length: {c.web_fetch_max_length}")
         logger.info(f"  message_buffer_delay_ms: {c.message_buffer_delay_ms}")
         logger.info(f"  agent_max_turns:    {c.agent_max_turns}")
-        logger.info(f"  agent_max_budget:   {c.agent_max_budget_usd or 'unlimited'}")
-        logger.info(f"  builtin_sdk_tools:  {c.allowed_builtin_sdk_tools or 'none (MCP only)'}")
+        logger.info(f"  history_max_messages: {c.history_max_messages}")
         logger.info(f"  admin_enabled:      {c.admin_enabled}")
         logger.info(f"  trigger_scheduler:  {'enabled' if c.trigger_scheduler_enabled else 'disabled'}")
+        logger.info(f"  tools_require_approval: {c.tools_require_approval}")
+        logger.info(f"  tool_approval_timeout:  {c.tool_approval_timeout}s")
         logger.info("=" * 50)
 
         # Initialize database
@@ -107,6 +112,7 @@ class TelegramAIBot:
         memory_repository = UserMemoryRepository(self.session)
         trigger_repository = TriggerRepository(self.session)
         note_repository = NoteRepository(self.session)
+        history_repository = MessageHistoryRepository(self.session)
 
         # Create SEPARATE DB session + repos for scheduler (avoids shared session race)
         self._scheduler_session = self.db_manager.get_session()
@@ -114,38 +120,62 @@ class TelegramAIBot:
         scheduler_user_repo = UserRepository(self._scheduler_session)
         scheduler_memory_repo = UserMemoryRepository(self._scheduler_session)
         scheduler_conversation_repo = ConversationRepository(self._scheduler_session)
+        scheduler_note_repo = NoteRepository(self._scheduler_session)
+        scheduler_history_repo = MessageHistoryRepository(self._scheduler_session)
 
         logger.info("All repositories initialized")
 
         # Initialize services
         try:
-            # Session manager (replaces ClaudeClient + ToolRegistry + ContextManager)
-            session_manager = SessionManager(
+            # Create the shared pydantic-ai agent
+            agent = create_agent(self.config.claude_model)
+            logger.info("Pydantic-AI agent created")
+
+            # History manager (replaces SessionManager)
+            history_manager = HistoryManager(
                 config=self.config,
                 user_repo=user_repository,
                 memory_repo=memory_repository,
-                trigger_repo=trigger_repository,
-                note_repo=note_repository,
+                history_repo=history_repository,
                 conversation_repo=conversation_repository,
             )
-            logger.info("Session manager initialized")
+            logger.info("History manager initialized")
 
-            # Agent service (replaces ConversationService)
+            # Agent service
             agent_service = AgentService(
                 config=self.config,
-                session_manager=session_manager,
+                agent=agent,
+                history_manager=history_manager,
                 conversation_repo=conversation_repository,
                 user_repo=user_repository,
             )
+            # Wire additional repos needed by deps builder
+            agent_service._trigger_repo = trigger_repository
+            agent_service._note_repo = note_repository
+
+            # Wire tool approval manager
+            if self.config.tools_require_approval:
+                self._approval_manager = ToolApprovalManager(
+                    timeout=self.config.tool_approval_timeout,
+                )
+                agent_service._approval_manager = self._approval_manager
+                logger.info(
+                    f"Tool approval manager initialized "
+                    f"(tools={self.config.tools_require_approval}, timeout={self.config.tool_approval_timeout}s)"
+                )
+
             logger.info("Agent service initialized")
 
-            self._session_manager = session_manager
+            self._history_manager = history_manager
+            self._agent = agent
 
             # Store scheduler repos for TriggerScheduler (separate DB session)
             self._scheduler_trigger_repo = scheduler_trigger_repo
             self._scheduler_user_repo = scheduler_user_repo
             self._scheduler_memory_repo = scheduler_memory_repo
             self._scheduler_conversation_repo = scheduler_conversation_repo
+            self._scheduler_note_repo = scheduler_note_repo
+            self._scheduler_history_repo = scheduler_history_repo
         except Exception as e:
             logger.error(f"Failed to initialize services: {e}")
             raise
@@ -155,12 +185,13 @@ class TelegramAIBot:
             self.application = (
                 Application.builder()
                 .token(self.config.telegram_bot_token)
+                .concurrent_updates(True)
                 .build()
             )
             logger.info("Telegram bot application created")
 
-            # Pass bot instance to session manager for direct-send tools (e.g. show_notes)
-            session_manager.bot = self.application.bot
+            # Pass bot instance to agent service for direct-send tools (e.g. show_notes)
+            agent_service._bot = self.application.bot
         except Exception as e:
             logger.error(f"Failed to create Telegram application: {e}")
             raise
@@ -172,7 +203,7 @@ class TelegramAIBot:
                 memory_repo=memory_repository,
                 conversation_repo=conversation_repository,
                 config=self.config,
-                session_manager=session_manager,
+                history_manager=history_manager,
                 trigger_repo=trigger_repository,
                 note_repo=note_repository,
             )
@@ -242,6 +273,28 @@ class TelegramAIBot:
             logger.error(f"Failed to register message handler: {e}")
             raise
 
+        # Register tool approval callback handler
+        if hasattr(self, '_approval_manager'):
+            async def _tool_approval_callback(update, context):
+                query = update.callback_query
+                data = query.data  # "tool_approve:<id>" or "tool_deny:<id>"
+                parts = data.split(":", 1)
+                if len(parts) != 2:
+                    await query.answer()
+                    return
+                action, approval_id = parts
+                approved = action == "tool_approve"
+                resolved = self._approval_manager.resolve(approval_id, approved)
+                if resolved:
+                    await query.answer("Принято" if approved else "Отклонено")
+                else:
+                    await query.answer("Запрос устарел")
+
+            self.application.add_handler(
+                CallbackQueryHandler(_tool_approval_callback, pattern=r"^tool_(approve|deny):")
+            )
+            logger.info("Tool approval callback handler registered")
+
         # Register error handler
         self.application.add_error_handler(self._error_handler)
         logger.info("Error handler registered")
@@ -250,7 +303,7 @@ class TelegramAIBot:
         if self.config.admin_enabled:
             try:
                 from .admin.app import create_app
-                admin_app = create_app(self.config)
+                admin_app = create_app(self.config, history_manager=self._history_manager)
                 admin_thread = threading.Thread(
                     target=admin_app.run,
                     kwargs={
@@ -269,15 +322,9 @@ class TelegramAIBot:
         logger.info("Bot initialization complete!")
 
     async def _error_handler(self, update: Update, context) -> None:
-        """Handle errors in the bot.
-
-        Args:
-            update: Telegram update object
-            context: Telegram context object
-        """
+        """Handle errors in the bot."""
         logger.error(f"Update {update} caused error: {context.error}", exc_info=context.error)
 
-        # Notify user of error if possible
         if update and update.effective_message:
             try:
                 await update.effective_message.reply_text(
@@ -323,10 +370,13 @@ class TelegramAIBot:
             self._trigger_scheduler = TriggerScheduler(
                 config=self.config,
                 bot=self.application.bot,
+                agent=self._agent,
                 trigger_repo=self._scheduler_trigger_repo,
                 user_repo=self._scheduler_user_repo,
                 memory_repo=self._scheduler_memory_repo,
                 conversation_repo=self._scheduler_conversation_repo,
+                note_repo=self._scheduler_note_repo,
+                history_repo=self._scheduler_history_repo,
             )
             await self._trigger_scheduler.start()
 
@@ -345,9 +395,9 @@ class TelegramAIBot:
             if hasattr(self, '_trigger_scheduler'):
                 await self._trigger_scheduler.stop()
 
-            # Close all Agent SDK sessions
-            if hasattr(self, '_session_manager'):
-                await self._session_manager.close_all()
+            # Flush message histories to DB
+            if hasattr(self, '_history_manager'):
+                self._history_manager.close_all()
 
             # Cancel pending message buffer timers
             if self.message_buffer:
@@ -373,12 +423,7 @@ class TelegramAIBot:
             logger.error(f"Error during shutdown: {e}", exc_info=True)
 
     def signal_handler(self, signum, frame):
-        """Handle shutdown signals.
-
-        Args:
-            signum: Signal number
-            frame: Current stack frame
-        """
+        """Handle shutdown signals."""
         signal_name = signal.Signals(signum).name
         logger.info(f"Received signal {signal_name}, initiating shutdown...")
         self.shutdown_event.set()

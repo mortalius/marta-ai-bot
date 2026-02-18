@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, desc
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from .models import Base, User, Conversation, UserMemory, ScheduledTrigger, UserNote
+from .models import Base, User, Conversation, UserMemory, ScheduledTrigger, UserNote, AgentMessageHistory
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -101,6 +101,15 @@ class DatabaseManager:
                     conn.commit()
                 except Exception:
                     pass
+            with self.engine.connect() as conn:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS agent_message_history (
+                        user_id INTEGER PRIMARY KEY REFERENCES users(user_id),
+                        messages_json TEXT NOT NULL DEFAULT '[]',
+                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+                conn.commit()
             logger.info("Migrations applied successfully")
         except Exception as e:
             logger.error(f"Migration error: {e}")
@@ -442,6 +451,14 @@ class ConversationRepository(BaseRepository):
         )
 
 
+    def delete_user_conversations(self, user_id: int) -> int:
+        """Delete all conversations for a user. Returns deleted count."""
+        count = self.session.query(Conversation).filter(Conversation.user_id == user_id).delete()
+        self.commit()
+        logger.info(f"Deleted {count} conversations for user {user_id}")
+        return count
+
+
 class UserMemoryRepository(BaseRepository):
     """CRUD for user_memory."""
 
@@ -655,3 +672,31 @@ class NoteRepository(BaseRepository):
     def count_user_notes(self, user_id: int) -> int:
         """Count notes for a user."""
         return self.session.query(UserNote).filter(UserNote.user_id == user_id).count()
+
+
+class MessageHistoryRepository(BaseRepository):
+    """Repository for AgentMessageHistory — stores pydantic-ai message history per user."""
+
+    def get_history_json(self, user_id: int) -> str:
+        """Get serialized message history JSON string."""
+        row = self.session.query(AgentMessageHistory).filter_by(user_id=user_id).first()
+        return row.messages_json if row else "[]"
+
+    def save_history_json(self, user_id: int, json_str: str) -> None:
+        """Save serialized message history JSON string."""
+        row = self.session.query(AgentMessageHistory).filter_by(user_id=user_id).first()
+        if row:
+            row.messages_json = json_str
+            row.updated_at = datetime.utcnow()
+        else:
+            row = AgentMessageHistory(user_id=user_id, messages_json=json_str)
+            self.session.add(row)
+        self.commit()
+
+    def clear_history(self, user_id: int) -> None:
+        """Clear message history for a user."""
+        row = self.session.query(AgentMessageHistory).filter_by(user_id=user_id).first()
+        if row:
+            row.messages_json = "[]"
+            row.updated_at = datetime.utcnow()
+            self.commit()

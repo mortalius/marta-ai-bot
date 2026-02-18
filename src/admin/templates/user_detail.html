@@ -92,6 +92,12 @@
                         </button>
                     </form>
                 {% endif %}
+                <form method="POST" action="{{ url_for('admin.reset_history', user_id=user.user_id) }}"
+                      onsubmit="return confirm('Reset all conversation history for user {{ user.user_id }}? This cannot be undone.')">
+                    <button type="submit" class="btn btn-outline-danger w-100">
+                        <i class="bi bi-arrow-counterclockwise"></i> Reset History
+                    </button>
+                </form>
                 <form method="POST" action="{{ url_for('admin.delete_user', user_id=user.user_id) }}"
                       onsubmit="return confirm('Delete this user? This will remove ALL their data and cannot be undone.')">
                     <button type="submit" class="btn btn-danger w-100">

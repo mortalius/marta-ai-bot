@@ -85,6 +85,7 @@ return Session()
 | `/users/<id>/block` | POST | Set `is_blocked=True`, `is_active=False` |
 | `/users/<id>/unblock` | POST | Set `is_blocked=False`, `is_active=True` |
 | `/users/<id>/memory/delete-fact` | POST | Delete a single memory fact by index |
+| `/users/<id>/reset-history` | POST | Delete all conversation history and agent message history |
 | `/users/<id>/delete` | POST | Delete user + cascade conversations |
 
 All actions redirect back to referrer or users list.

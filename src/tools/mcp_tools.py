@@ -1,137 +1,130 @@
-"""MCP tools for the Telegram AI Bot — registered via Claude Agent SDK."""
+"""Native pydantic-ai tools for the Telegram AI Bot."""
 
 from typing import Any, Optional
-from claude_agent_sdk import tool, create_sdk_mcp_server
 
+from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolDefinition
+
+from ..ai.deps import BotDeps
 from ..utils.logger import get_logger
 from ..utils.telegram import send_formatted_message
 
 logger = get_logger(__name__)
 
-# Canonical list of MCP tool names — used by session_manager.py and trigger_scheduler.py
-MCP_TOOL_NAMES = [
-    "mcp__telegram-bot-tools__remember_fact",
-    "mcp__telegram-bot-tools__get_memory",
-    "mcp__telegram-bot-tools__replace_memory",
-    "mcp__telegram-bot-tools__get_weather",
-    "mcp__telegram-bot-tools__web_fetch",
-    "mcp__telegram-bot-tools__search_images",
-    "mcp__telegram-bot-tools__youtube_transcript",
-    "mcp__telegram-bot-tools__create_trigger",
-    "mcp__telegram-bot-tools__list_triggers",
-    "mcp__telegram-bot-tools__cancel_trigger",
-    "mcp__telegram-bot-tools__set_timezone",
-    "mcp__telegram-bot-tools__save_note",
-    "mcp__telegram-bot-tools__get_notes",
-    "mcp__telegram-bot-tools__get_note",
-    "mcp__telegram-bot-tools__delete_note",
-    "mcp__telegram-bot-tools__list_personas",
-    "mcp__telegram-bot-tools__set_persona",
-    "mcp__telegram-bot-tools__show_note",
-]
+
+class UserDeniedError(Exception):
+    """Raised when a user denies a tool approval request."""
 
 
-def create_bot_mcp_server(
-    user_id: int,
-    memory_repo: Any,
-    trigger_repo: Any = None,
-    user_repo: Any = None,
-    config: Any = None,
-    note_repo: Any = None,
-    session_manager: Any = None,
-    user_timezone: Optional[str] = None,
-    tavily_api_key: Optional[str] = None,
-    web_fetch_max_length: int = 5000,
-    bot: Any = None,
-    chat_id: Any = None,
-):
-    """Create an MCP server with bot tools scoped to a specific user.
+def register_tools(agent: Agent[BotDeps]) -> None:
+    """Register all bot tools on the agent instance."""
 
-    Called once per user session. Tools capture user_id via closure.
-    """
+    async def _require_approval(ctx: RunContext[BotDeps], tool_name: str, description: str) -> None:
+        """Check if a tool requires approval and request it via inline buttons.
 
-    max_facts = config.memory_max_facts if config else 200
+        Raises UserDeniedError if the user denies or the request times out.
+        Silently allows if approval_manager/bot/chat_id are unavailable (e.g. trigger agents).
+        """
+        approval_list = ctx.deps.config.tools_require_approval
+        if not approval_list or tool_name not in approval_list:
+            logger.debug(f"_require_approval skip: tool={tool_name}, list={approval_list}")
+            return
+        am = ctx.deps.approval_manager
+        if not am or not ctx.deps.bot or not ctx.deps.chat_id:
+            logger.warning(
+                f"_require_approval skip (missing deps): am={am is not None}, "
+                f"bot={ctx.deps.bot is not None}, chat_id={ctx.deps.chat_id}"
+            )
+            return
+        logger.info(f"_require_approval requesting: tool={tool_name}, desc={description!r}")
+        approved = await am.request_approval(ctx.deps.bot, ctx.deps.chat_id, description)
+        if not approved:
+            raise UserDeniedError(description)
 
-    @tool(
-        "remember_fact",
-        "Save a fact or piece of information about the user to long-term memory. "
-        "Call this when the user shares personal info, preferences, goals, or asks "
-        "you to remember something. Each call appends one fact. "
-        "Memory is limited to ~200 facts. If the limit is reached, you must call "
-        "get_memory, then replace_memory to consolidate/remove outdated facts first.",
-        {"fact": str},
-    )
-    async def remember_fact(args: dict[str, Any]) -> dict[str, Any]:
-        fact = args.get("fact", "").strip()
+    # ── Memory tools ──────────────────────────────────────────────────
+
+    @agent.tool
+    async def remember_fact(ctx: RunContext[BotDeps], fact: str) -> str:
+        """Save a fact or piece of information about the user to long-term memory.
+        Call this when the user shares personal info, preferences, goals, or asks
+        you to remember something. Each call appends one fact.
+        Memory is limited to ~200 facts. If the limit is reached, you must call
+        get_memory, then replace_memory to consolidate/remove outdated facts first.
+
+        Args:
+            fact: The fact to save about the user.
+        """
+        fact = fact.strip()
         if not fact:
-            return {"content": [{"type": "text", "text": "No fact provided."}], "is_error": True}
-        current_count = memory_repo.count_memory_facts(user_id)
+            raise ModelRetry("No fact provided.")
+        max_facts = ctx.deps.config.memory_max_facts
+        current_count = ctx.deps.memory_repo.count_memory_facts(ctx.deps.user_id)
         if current_count >= max_facts:
-            return {"content": [{"type": "text", "text":
+            raise ModelRetry(
                 f"Memory limit reached ({current_count}/{max_facts} facts). "
                 "Call get_memory first, then use replace_memory to consolidate, "
-                "remove outdated or duplicate facts, and free up space before adding new ones."}], "is_error": True}
-        updated = memory_repo.append_to_memory(user_id, fact)
+                "remove outdated or duplicate facts, and free up space before adding new ones."
+            )
+        updated = ctx.deps.memory_repo.append_to_memory(ctx.deps.user_id, fact)
         count = len([l for l in updated.split("\n") if l.strip()])
-        logger.info(f"remember_fact for user {user_id} ({len(fact)} chars, {count}/{max_facts} facts)")
-        return {"content": [{"type": "text", "text": f"Fact saved. Current memory has {count}/{max_facts} entries."}]}
+        logger.info(f"remember_fact for user {ctx.deps.user_id} ({len(fact)} chars, {count}/{max_facts} facts)")
+        return f"Fact saved. Current memory has {count}/{max_facts} entries."
 
-    @tool(
-        "get_memory",
-        "Retrieve all currently stored facts about the user from long-term memory. "
-        "Always call this before replace_memory to ensure you have the latest version "
-        "and don't accidentally lose recently added facts.",
-        {},
-    )
-    async def get_memory(args: dict[str, Any]) -> dict[str, Any]:
-        text = memory_repo.get_memory_text(user_id)
+    @agent.tool
+    async def get_memory(ctx: RunContext[BotDeps]) -> str:
+        """Retrieve all currently stored facts about the user from long-term memory.
+        Always call this before replace_memory to ensure you have the latest version
+        and don't accidentally lose recently added facts.
+        """
+        text = ctx.deps.memory_repo.get_memory_text(ctx.deps.user_id)
         if not text:
-            return {"content": [{"type": "text", "text": "Memory is empty. No facts stored yet."}]}
-        return {"content": [{"type": "text", "text": text}]}
+            return "Memory is empty. No facts stored yet."
+        return text
 
-    @tool(
-        "replace_memory",
-        "Replace the entire user memory with a new version. Use this to reorganize, "
-        "deduplicate, or remove outdated facts. The new text completely replaces "
-        "the old one. Format: one fact per line, each starting with '- '. "
-        f"Maximum {max_facts} facts allowed. "
-        "IMPORTANT: Always call get_memory first to get the current version.",
-        {"memory_text": str},
-    )
-    async def replace_memory(args: dict[str, Any]) -> dict[str, Any]:
-        text = args.get("memory_text", "").strip()
+    @agent.tool
+    async def replace_memory(ctx: RunContext[BotDeps], memory_text: str) -> str:
+        """Replace the entire user memory with a new version. Use this to reorganize,
+        deduplicate, or remove outdated facts. The new text completely replaces
+        the old one. Format: one fact per line, each starting with '- '.
+        IMPORTANT: Always call get_memory first to get the current version.
+
+        Args:
+            memory_text: The complete new memory text to replace the old one.
+        """
+        text = memory_text.strip()
+        max_facts = ctx.deps.config.memory_max_facts
         lines = [l for l in text.split("\n") if l.strip()]
         if len(lines) > max_facts:
-            return {"content": [{"type": "text", "text":
+            raise ModelRetry(
                 f"Too many facts ({len(lines)}). Maximum allowed: {max_facts}. "
-                "Please consolidate or remove some facts."}], "is_error": True}
-        memory_repo.set_memory_text(user_id, text)
-        logger.info(f"replace_memory for user {user_id}: {len(lines)}/{max_facts} facts")
-        return {"content": [{"type": "text", "text": f"Memory replaced. Now contains {len(lines)}/{max_facts} entries."}]}
+                "Please consolidate or remove some facts."
+            )
+        ctx.deps.memory_repo.set_memory_text(ctx.deps.user_id, text)
+        logger.info(f"replace_memory for user {ctx.deps.user_id}: {len(lines)}/{max_facts} facts")
+        return f"Memory replaced. Now contains {len(lines)}/{max_facts} entries."
 
-    @tool(
-        "get_weather",
-        "Get current weather for a location. Returns temperature, humidity, wind speed.",
-        {"location": str},
-    )
-    async def get_weather(args: dict[str, Any]) -> dict[str, Any]:
+    # ── Weather ───────────────────────────────────────────────────────
+
+    @agent.tool
+    async def get_weather(ctx: RunContext[BotDeps], location: str) -> str:
+        """Get current weather for a location. Returns temperature, humidity, wind speed.
+
+        Args:
+            location: City or location name to get weather for.
+        """
         import aiohttp
-        location = args.get("location", "")
-        logger.info(f"get_weather for user {user_id}: location={location!r}")
+        logger.info(f"get_weather for user {ctx.deps.user_id}: location={location!r}")
         try:
             async with aiohttp.ClientSession() as session:
-                # Geocoding
                 geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={location}&count=1"
                 async with session.get(geo_url) as resp:
                     geo_data = await resp.json()
                 if not geo_data.get("results"):
-                    return {"content": [{"type": "text", "text": f"Location '{location}' not found."}]}
+                    return f"Location '{location}' not found."
 
                 result = geo_data["results"][0]
                 lat, lon = result["latitude"], result["longitude"]
                 name = result.get("name", location)
 
-                # Weather
                 weather_url = (
                     f"https://api.open-meteo.com/v1/forecast?"
                     f"latitude={lat}&longitude={lon}"
@@ -141,53 +134,60 @@ def create_bot_mcp_server(
                     weather_data = await resp.json()
 
                 current = weather_data.get("current", {})
-                text = (
+                return (
                     f"Weather in {name}:\n"
                     f"Temperature: {current.get('temperature_2m', 'N/A')}°C\n"
                     f"Humidity: {current.get('relative_humidity_2m', 'N/A')}%\n"
                     f"Wind: {current.get('wind_speed_10m', 'N/A')} km/h"
                 )
-                return {"content": [{"type": "text", "text": text}]}
         except Exception as e:
-            return {"content": [{"type": "text", "text": f"Weather error: {e}"}], "is_error": True}
+            raise ModelRetry(f"Weather error: {e}")
 
-    tools_list = [remember_fact, get_memory, replace_memory, get_weather]
+    # ── Web search (conditional via prepare) ──────────────────────────
 
-    # Conditional tools
-    if tavily_api_key:
-        @tool(
-            "web_search",
-            "Search the web for current information. Use for news, facts, or anything "
-            "you don't know or that might have changed recently.",
-            {"query": str, "max_results": int},
-        )
-        async def web_search(args: dict[str, Any]) -> dict[str, Any]:
-            from tavily import TavilyClient
-            query = args.get("query", "")
-            max_results = args.get("max_results", 5)
-            logger.info(f"web_search for user {user_id}: query={query!r}, max_results={max_results}")
-            try:
-                client = TavilyClient(api_key=tavily_api_key)
-                results = client.search(query=query, max_results=max_results)
-                text_parts = []
-                if results.get("answer"):
-                    text_parts.append(f"Summary: {results['answer']}")
-                for r in results.get("results", []):
-                    text_parts.append(f"- {r.get('title', '')}: {r.get('content', '')[:200]} ({r.get('url', '')})")
-                return {"content": [{"type": "text", "text": "\n".join(text_parts) or "No results found."}]}
-            except Exception as e:
-                return {"content": [{"type": "text", "text": f"Search error: {e}"}], "is_error": True}
-        tools_list.append(web_search)
+    async def _web_search_prepare(
+        ctx: RunContext[BotDeps], tool_def: ToolDefinition
+    ) -> ToolDefinition | None:
+        """Hide web_search tool when Tavily API key is not configured."""
+        if ctx.deps.tavily_api_key:
+            return tool_def
+        return None
 
-    @tool(
-        "web_fetch",
-        "Fetch and extract readable content from a URL. Use when the user shares a link.",
-        {"url": str},
-    )
-    async def web_fetch(args: dict[str, Any]) -> dict[str, Any]:
+    @agent.tool(prepare=_web_search_prepare)
+    async def web_search(ctx: RunContext[BotDeps], query: str, max_results: int = 5) -> str:
+        """Search the web for current information. Use for news, facts, or anything
+        you don't know or that might have changed recently.
+
+        Args:
+            query: Search query string.
+            max_results: Maximum number of results to return (default 5).
+        """
+        from tavily import TavilyClient
+        logger.info(f"web_search for user {ctx.deps.user_id}: query={query!r}, max_results={max_results}")
+        try:
+            client = TavilyClient(api_key=ctx.deps.tavily_api_key)
+            results = client.search(query=query, max_results=max_results)
+            text_parts = []
+            if results.get("answer"):
+                text_parts.append(f"Summary: {results['answer']}")
+            for r in results.get("results", []):
+                text_parts.append(f"- {r.get('title', '')}: {r.get('content', '')[:200]} ({r.get('url', '')})")
+            return "\n".join(text_parts) or "No results found."
+        except Exception as e:
+            raise ModelRetry(f"Search error: {e}")
+
+    # ── Web fetch ─────────────────────────────────────────────────────
+
+    @agent.tool
+    async def web_fetch(ctx: RunContext[BotDeps], url: str) -> str:
+        """Fetch and extract readable content from a URL. Use when the user shares a link.
+
+        Args:
+            url: The URL to fetch content from.
+        """
         import httpx
-        url = args.get("url", "")
-        logger.info(f"web_fetch for user {user_id}: url={url!r}")
+        logger.info(f"web_fetch for user {ctx.deps.user_id}: url={url!r}")
+        max_len = ctx.deps.web_fetch_max_length
         try:
             async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
                 resp = await client.get(url)
@@ -196,27 +196,29 @@ def create_bot_mcp_server(
                 import trafilatura
                 text = trafilatura.extract(html) or ""
             except ImportError:
-                text = html[:web_fetch_max_length]
-            text = text[:web_fetch_max_length]
-            return {"content": [{"type": "text", "text": text or "Could not extract content."}]}
+                text = html[:max_len]
+            text = text[:max_len]
+            return text or "Could not extract content."
         except Exception as e:
-            return {"content": [{"type": "text", "text": f"Fetch error: {e}"}], "is_error": True}
-    tools_list.append(web_fetch)
+            raise ModelRetry(f"Fetch error: {e}")
 
-    @tool(
-        "search_images",
-        "Search for images on the web. Use when the user asks for pictures, photos, "
-        "or images of something. Returns image URLs with titles. Include the best "
-        "results as ![caption](url) in your response so the bot sends them as photos.",
-        {"query": str, "max_results": int},
-    )
-    async def search_images(args: dict[str, Any]) -> dict[str, Any]:
+    # ── Image search ──────────────────────────────────────────────────
+
+    @agent.tool
+    async def search_images(ctx: RunContext[BotDeps], query: str, max_results: int = 3) -> str:
+        """Search for images on the web. Use when the user asks for pictures, photos,
+        or images of something. Returns image URLs with titles. Include the best
+        results as ![caption](url) in your response so the bot sends them as photos.
+
+        Args:
+            query: Image search query.
+            max_results: Maximum images to return (default 3, max 5).
+        """
         import asyncio
         from duckduckgo_search import DDGS
 
-        query = args.get("query", "")
-        max_results = min(args.get("max_results", 3), 5)
-        logger.info(f"search_images for user {user_id}: query={query!r}, max_results={max_results}")
+        max_results = min(max_results, 5)
+        logger.info(f"search_images for user {ctx.deps.user_id}: query={query!r}, max_results={max_results}")
         try:
             loop = asyncio.get_event_loop()
             results = await loop.run_in_executor(
@@ -224,36 +226,37 @@ def create_bot_mcp_server(
                 lambda: DDGS().images(keywords=query, safesearch="moderate", max_results=max_results),
             )
             if not results:
-                return {"content": [{"type": "text", "text": "No images found."}]}
+                return "No images found."
             text_parts = []
             for r in results:
                 title = r.get("title", "Image")
-                url = r.get("image", "")
+                img_url = r.get("image", "")
                 source = r.get("source", "")
-                text_parts.append(f"- {title}: {url} (source: {source})")
-            return {"content": [{"type": "text", "text": "\n".join(text_parts)}]}
+                text_parts.append(f"- {title}: {img_url} (source: {source})")
+            return "\n".join(text_parts)
         except Exception as e:
-            return {"content": [{"type": "text", "text": f"Image search error: {e}"}], "is_error": True}
-    tools_list.append(search_images)
+            raise ModelRetry(f"Image search error: {e}")
 
-    @tool(
-        "youtube_transcript",
-        "Get the transcript (subtitles) of a YouTube video. Use when the user sends "
-        "a YouTube link and asks for a summary, translation, or analysis of the video. "
-        "Returns the full transcript text with a label indicating subtitle type and language.",
-        {"url": str},
-    )
-    async def youtube_transcript(args: dict[str, Any]) -> dict[str, Any]:
+    # ── YouTube transcript ────────────────────────────────────────────
+
+    @agent.tool
+    async def youtube_transcript(ctx: RunContext[BotDeps], url: str) -> str:
+        """Get the transcript (subtitles) of a YouTube video. Use when the user sends
+        a YouTube link and asks for a summary, translation, or analysis of the video.
+        Returns the full transcript text with a label indicating subtitle type and language.
+
+        Args:
+            url: YouTube video URL.
+        """
         import re
         import asyncio
         from youtube_transcript_api import YouTubeTranscriptApi
 
-        url = args.get("url", "").strip()
-        logger.info(f"youtube_transcript for user {user_id}: url={url!r}")
+        url = url.strip()
+        logger.info(f"youtube_transcript for user {ctx.deps.user_id}: url={url!r}")
         if not url:
-            return {"content": [{"type": "text", "text": "No URL provided."}], "is_error": True}
+            raise ModelRetry("No URL provided.")
 
-        # Parse video_id from various YouTube URL formats
         video_id = None
         patterns = [
             r"(?:youtube\.com/watch\?.*v=|youtu\.be/|youtube\.com/shorts/)([a-zA-Z0-9_-]{11})",
@@ -265,7 +268,7 @@ def create_bot_mcp_server(
                 break
 
         if not video_id:
-            return {"content": [{"type": "text", "text": f"Could not extract video ID from URL: {url}"}], "is_error": True}
+            raise ModelRetry(f"Could not extract video ID from URL: {url}")
 
         try:
             ytt_api = YouTubeTranscriptApi()
@@ -274,7 +277,6 @@ def create_bot_mcp_server(
                 None, lambda: ytt_api.list(video_id)
             )
 
-            # Separate manual and auto-generated transcripts
             manual = []
             auto = []
             for t in transcript_list:
@@ -286,7 +288,6 @@ def create_bot_mcp_server(
             chosen = None
             label = ""
 
-            # Priority 1: manual subtitles (ru > en > any)
             if manual:
                 lang_map = {t.language_code: t for t in manual}
                 if "ru" in lang_map:
@@ -295,9 +296,8 @@ def create_bot_mcp_server(
                     chosen = lang_map["en"]
                 else:
                     chosen = manual[0]
-                label = f"[Ручные субтитры, {chosen.language_code}]"
+                label = f"[Manual subtitles, {chosen.language_code}]"
 
-            # Priority 2: auto subtitles (en > ru)
             if not chosen and auto:
                 lang_map = {t.language_code: t for t in auto}
                 if "en" in lang_map:
@@ -306,329 +306,338 @@ def create_bot_mcp_server(
                     chosen = lang_map["ru"]
                 else:
                     chosen = auto[0]
-                label = f"[Автоматические субтитры, {chosen.language_code}]"
+                label = f"[Auto subtitles, {chosen.language_code}]"
 
             if not chosen:
-                return {"content": [{"type": "text", "text": "No subtitles available for this video."}]}
+                return "No subtitles available for this video."
 
-            # Fetch the transcript segments
             segments = await loop.run_in_executor(None, chosen.fetch)
             text = " ".join(s.text for s in segments)
-
-            result = f"{label}\n\n{text}"
-            return {"content": [{"type": "text", "text": result}]}
+            return f"{label}\n\n{text}"
 
         except Exception as e:
             error_msg = str(e)
             if "disabled" in error_msg.lower() or "no transcript" in error_msg.lower():
-                return {"content": [{"type": "text", "text": "Subtitles are disabled or unavailable for this video."}]}
-            return {"content": [{"type": "text", "text": f"YouTube transcript error: {error_msg}"}], "is_error": True}
+                return "Subtitles are disabled or unavailable for this video."
+            raise ModelRetry(f"YouTube transcript error: {error_msg}")
 
-    tools_list.append(youtube_transcript)
+    # ── Trigger tools ─────────────────────────────────────────────────
 
-    # Trigger tools (always available if trigger_repo is provided)
-    if trigger_repo is not None:
-        @tool(
-            "create_trigger",
-            "Create a scheduled trigger to send a message or perform an action at a specific time. "
-            "Use when user asks to be reminded, to receive scheduled updates, or to do something later.\n"
-            "- action_type 'send_message': sends exact text at fire time (no LLM call, cheap) — PREFER THIS for simple reminders\n"
-            "- action_type 'agent_process': wakes up the agent to think and respond (uses tools, costly) — only when agent needs to check something\n"
-            "- fire_at_iso: UTC datetime in ISO 8601 format. CONVERT user's local time to UTC!\n"
-            "- cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am)\n"
-            "If user's timezone is not set, ask them first and use set_timezone.",
-            {"name": str, "action_type": str, "action_payload": str,
-             "fire_at_iso": str, "cron_expression": str},
-        )
-        async def create_trigger(args: dict[str, Any]) -> dict[str, Any]:
-            from datetime import datetime as dt, timezone as tz
-            name = args.get("name", "").strip()
-            action_type = args.get("action_type", "").strip()
-            payload = args.get("action_payload", "").strip()
-            fire_at_iso = args.get("fire_at_iso", "").strip()
-            cron_expr = args.get("cron_expression", "").strip() or None
+    @agent.tool
+    async def create_trigger(
+        ctx: RunContext[BotDeps],
+        name: str,
+        action_type: str,
+        action_payload: str,
+        fire_at_iso: str,
+        cron_expression: str = "",
+    ) -> str:
+        """Create a scheduled trigger to send a message or perform an action at a specific time.
+        Use when user asks to be reminded, to receive scheduled updates, or to do something later.
+        - action_type 'send_message': sends exact text at fire time (no LLM call, cheap) - PREFER THIS for simple reminders
+        - action_type 'agent_process': wakes up the agent to think and respond (uses tools, costly) - only when agent needs to check something
+        - fire_at_iso: UTC datetime in ISO 8601 format. CONVERT user's local time to UTC!
+        - cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am)
+        If user's timezone is not set, ask them first and use set_timezone.
 
-            if action_type not in ("send_message", "agent_process"):
-                return {"content": [{"type": "text", "text": "action_type must be 'send_message' or 'agent_process'"}], "is_error": True}
-            if not name or not payload:
-                return {"content": [{"type": "text", "text": "name and action_payload are required"}], "is_error": True}
+        Args:
+            name: Short descriptive name for the trigger.
+            action_type: Either 'send_message' or 'agent_process'.
+            action_payload: The message text or agent instruction.
+            fire_at_iso: UTC datetime in ISO 8601 format.
+            cron_expression: Optional 5-field cron expression for recurring triggers.
+        """
+        from datetime import datetime as dt, timezone as tz
 
-            # Enforce per-user trigger limit
-            existing = trigger_repo.get_user_triggers(user_id, active_only=True)
-            if len(existing) >= config.trigger_max_per_user:
-                return {"content": [{"type": "text", "text":
-                    f"Trigger limit reached ({config.trigger_max_per_user} active triggers). "
-                    "Cancel some existing triggers first."}], "is_error": True}
+        if action_type not in ("send_message", "agent_process"):
+            raise ModelRetry("action_type must be 'send_message' or 'agent_process'")
+        if not name.strip() or not action_payload.strip():
+            raise ModelRetry("name and action_payload are required")
 
-            try:
-                fire_at = dt.fromisoformat(fire_at_iso.replace("Z", "+00:00"))
-                if fire_at.tzinfo:
-                    fire_at = fire_at.astimezone(tz.utc).replace(tzinfo=None)
-            except (ValueError, AttributeError):
-                return {"content": [{"type": "text", "text": f"Invalid fire_at_iso: {fire_at_iso}"}], "is_error": True}
+        config = ctx.deps.config
+        trigger_repo = ctx.deps.trigger_repo
+        user_id = ctx.deps.user_id
 
-            if cron_expr:
-                try:
-                    from croniter import croniter
-                    cron = croniter(cron_expr)
-                    # Validate minimum interval between fires
-                    t1 = cron.get_next(dt)
-                    t2 = cron.get_next(dt)
-                    interval_minutes = (t2 - t1).total_seconds() / 60
-                    if interval_minutes < config.trigger_min_cron_interval_minutes:
-                        return {"content": [{"type": "text", "text":
-                            f"Cron interval too short ({interval_minutes:.0f}m). "
-                            f"Minimum is {config.trigger_min_cron_interval_minutes}m."}], "is_error": True}
-                except (ValueError, KeyError) as e:
-                    return {"content": [{"type": "text", "text": f"Invalid cron: {e}"}], "is_error": True}
-
-            logger.debug(
-                "create_trigger called: user_id=%s name=%r action_type=%s "
-                "fire_at=%s cron=%r",
-                user_id, name, action_type, fire_at, cron_expr,
+        existing = trigger_repo.get_user_triggers(user_id, active_only=True)
+        if len(existing) >= config.trigger_max_per_user:
+            raise ModelRetry(
+                f"Trigger limit reached ({config.trigger_max_per_user} active triggers). "
+                "Cancel some existing triggers first."
             )
-            trigger = trigger_repo.create_trigger(
-                user_id=user_id, name=name, action_type=action_type,
-                action_payload=payload, next_fire_at=fire_at, cron_expression=cron_expr,
-            )
-            logger.info("Trigger created: id=%s max_fires=%s", trigger.id, trigger.max_fires)
-            return {"content": [{"type": "text", "text":
-                f"Trigger #{trigger.id} created: '{name}'\n"
-                f"Type: {action_type}\n"
-                f"Next fire: {fire_at.strftime('%Y-%m-%d %H:%M')} UTC\n"
-                f"Recurring: {'yes (' + cron_expr + ')' if cron_expr else 'no (one-shot)'}"}]}
-        tools_list.append(create_trigger)
 
-        @tool("list_triggers", "List user's active scheduled triggers.", {})
-        async def list_triggers(args: dict[str, Any]) -> dict[str, Any]:
-            triggers = trigger_repo.get_user_triggers(user_id, active_only=True)
-            if not triggers:
-                return {"content": [{"type": "text", "text": "No active triggers."}]}
-            lines = []
-            for t in triggers:
-                rec = f"cron: {t.cron_expression}" if t.cron_expression else "one-shot"
-                fired = f", fired {t.fire_count}x" if t.fire_count > 0 else ""
-                lines.append(f"#{t.id} '{t.name}' [{t.action_type}] — next: {t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC ({rec}{fired})")
-            return {"content": [{"type": "text", "text": "\n".join(lines)}]}
-        tools_list.append(list_triggers)
+        try:
+            fire_at = dt.fromisoformat(fire_at_iso.strip().replace("Z", "+00:00"))
+            if fire_at.tzinfo:
+                fire_at = fire_at.astimezone(tz.utc).replace(tzinfo=None)
+        except (ValueError, AttributeError):
+            raise ModelRetry(f"Invalid fire_at_iso: {fire_at_iso}")
 
-        @tool("cancel_trigger", "Cancel a scheduled trigger by its ID.", {"trigger_id": int})
-        async def cancel_trigger(args: dict[str, Any]) -> dict[str, Any]:
-            tid = args.get("trigger_id")
-            if not tid:
-                return {"content": [{"type": "text", "text": "trigger_id is required"}], "is_error": True}
-            if trigger_repo.cancel_trigger(tid, user_id):
-                return {"content": [{"type": "text", "text": f"Trigger #{tid} cancelled."}]}
-            return {"content": [{"type": "text", "text": f"Trigger #{tid} not found or already inactive."}], "is_error": True}
-        tools_list.append(cancel_trigger)
-
-    if user_repo is not None:
-        @tool(
-            "set_timezone",
-            "Set user's timezone. Use IANA names (e.g. 'Europe/Moscow', 'America/New_York'). "
-            "Ask the user before creating triggers if timezone is unknown.",
-            {"timezone": str},
-        )
-        async def set_timezone(args: dict[str, Any]) -> dict[str, Any]:
-            import pytz
-            tz_str = args.get("timezone", "").strip()
-            if not tz_str:
-                return {"content": [{"type": "text", "text": "timezone is required"}], "is_error": True}
+        cron_expr = cron_expression.strip() or None
+        if cron_expr:
             try:
-                pytz.timezone(tz_str)
-            except pytz.exceptions.UnknownTimeZoneError:
-                return {"content": [{"type": "text", "text": f"Unknown timezone: {tz_str}"}], "is_error": True}
-            user = user_repo.get_user(user_id)
-            if user:
-                user.timezone = tz_str
-                user_repo.commit()
-            return {"content": [{"type": "text", "text": f"Timezone set to {tz_str}."}]}
-        tools_list.append(set_timezone)
+                from croniter import croniter
+                cron = croniter(cron_expr)
+                t1 = cron.get_next(dt)
+                t2 = cron.get_next(dt)
+                interval_minutes = (t2 - t1).total_seconds() / 60
+                if interval_minutes < config.trigger_min_cron_interval_minutes:
+                    raise ModelRetry(
+                        f"Cron interval too short ({interval_minutes:.0f}m). "
+                        f"Minimum is {config.trigger_min_cron_interval_minutes}m."
+                    )
+            except (ValueError, KeyError) as e:
+                raise ModelRetry(f"Invalid cron: {e}")
 
-    # Note tools
-    if note_repo is not None:
-        @tool(
-            "save_note",
-            "Save a personal note for the user. If a note with the same title already exists, "
-            "it will be updated. Use this when the user asks to save, write down, or remember "
-            "a note, list, or any structured text they want to keep. Also use for editing existing notes.",
-            {"title": str, "content": str},
+        trigger = trigger_repo.create_trigger(
+            user_id=user_id, name=name.strip(), action_type=action_type,
+            action_payload=action_payload.strip(), next_fire_at=fire_at, cron_expression=cron_expr,
         )
-        async def save_note(args: dict[str, Any]) -> dict[str, Any]:
-            title = args.get("title", "").strip()
-            content = args.get("content", "").strip()
-            if not title:
-                return {"content": [{"type": "text", "text": "Title is required."}], "is_error": True}
-            if not content:
-                return {"content": [{"type": "text", "text": "Content is required."}], "is_error": True}
-            if len(title) > 200:
-                return {"content": [{"type": "text", "text": "Title too long (max 200 chars)."}], "is_error": True}
-            if len(content) > 50000:
-                return {"content": [{"type": "text", "text": "Content too long (max 50KB)."}], "is_error": True}
-            existing = note_repo.get_note_by_title(user_id, title)
-            if not existing and note_repo.count_user_notes(user_id) >= config.note_max_per_user:
-                return {"content": [{"type": "text", "text":
-                    f"Note limit reached ({config.note_max_per_user}). Delete some notes first."}], "is_error": True}
-            note = note_repo.upsert_note(user_id, title, content)
-            action = "updated" if existing else "saved"
-            logger.info(f"save_note for user {user_id}: title={title!r} ({action})")
-            return {"content": [{"type": "text", "text":
-                f"Note #{note.id} '{title}' {action}. Total notes: {note_repo.count_user_notes(user_id)}."}]}
-        tools_list.append(save_note)
+        logger.info("Trigger created: id=%s max_fires=%s", trigger.id, trigger.max_fires)
+        return (
+            f"Trigger #{trigger.id} created: '{name.strip()}'\n"
+            f"Type: {action_type}\n"
+            f"Next fire: {fire_at.strftime('%Y-%m-%d %H:%M')} UTC\n"
+            f"Recurring: {'yes (' + cron_expr + ')' if cron_expr else 'no (one-shot)'}"
+        )
 
-        @tool(
-            "get_notes",
-            "Get the list of all user's note titles with IDs. ALWAYS call this FIRST before "
-            "get_note, show_note, or delete_note to discover exact titles and IDs.",
-            {},
-        )
-        async def get_notes(args: dict[str, Any]) -> dict[str, Any]:
-            notes = note_repo.get_user_notes(user_id)
-            if not notes:
-                return {"content": [{"type": "text", "text": "No notes saved yet."}]}
-            lines = [f"Notes ({len(notes)}):"]
-            for n in notes:
-                lines.append(f"#{n.id} {n.title}")
-            return {"content": [{"type": "text", "text": "\n".join(lines)}]}
-        tools_list.append(get_notes)
+    @agent.tool
+    async def list_triggers(ctx: RunContext[BotDeps]) -> str:
+        """List user's active scheduled triggers."""
+        triggers = ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
+        if not triggers:
+            return "No active triggers."
+        lines = []
+        for t in triggers:
+            rec = f"cron: {t.cron_expression}" if t.cron_expression else "one-shot"
+            fired = f", fired {t.fire_count}x" if t.fire_count > 0 else ""
+            lines.append(
+                f"#{t.id} '{t.name}' [{t.action_type}] — next: "
+                f"{t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC ({rec}{fired})"
+            )
+        return "\n".join(lines)
 
-        @tool(
-            "get_note",
-            "Read a specific note's full content into your context for processing "
-            "(summarize, translate, analyze, answer questions about it). "
-            "Do NOT use this to display the note to user — use show_note instead. "
-            "Title must be EXACT — get it from get_notes first.",
-            {"title": str},
+    @agent.tool
+    async def cancel_trigger(ctx: RunContext[BotDeps], trigger_id: int) -> str:
+        """Cancel a scheduled trigger by its ID.
+
+        Args:
+            trigger_id: The ID of the trigger to cancel.
+        """
+        if ctx.deps.trigger_repo.cancel_trigger(trigger_id, ctx.deps.user_id):
+            return f"Trigger #{trigger_id} cancelled."
+        raise ModelRetry(f"Trigger #{trigger_id} not found or already inactive.")
+
+    # ── Timezone ──────────────────────────────────────────────────────
+
+    @agent.tool
+    async def set_timezone(ctx: RunContext[BotDeps], timezone: str) -> str:
+        """Set user's timezone. Use IANA names (e.g. 'Europe/Moscow', 'America/New_York').
+        Ask the user before creating triggers if timezone is unknown.
+
+        Args:
+            timezone: IANA timezone name.
+        """
+        import pytz
+        tz_str = timezone.strip()
+        if not tz_str:
+            raise ModelRetry("timezone is required")
+        try:
+            pytz.timezone(tz_str)
+        except pytz.exceptions.UnknownTimeZoneError:
+            raise ModelRetry(f"Unknown timezone: {tz_str}")
+        user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
+        if user:
+            user.timezone = tz_str
+            ctx.deps.user_repo.commit()
+        return f"Timezone set to {tz_str}."
+
+    # ── Note tools ────────────────────────────────────────────────────
+
+    @agent.tool
+    async def save_note(ctx: RunContext[BotDeps], title: str, content: str) -> str:
+        """Save a personal note for the user. If a note with the same title already exists,
+        it will be updated. Use this when the user asks to save, write down, or remember
+        a note, list, or any structured text they want to keep. Also use for editing existing notes.
+
+        Args:
+            title: Note title (max 200 chars).
+            content: Note content (max 50KB).
+        """
+        title = title.strip()
+        content = content.strip()
+        if not title:
+            raise ModelRetry("Title is required.")
+        if not content:
+            raise ModelRetry("Content is required.")
+        if len(title) > 200:
+            raise ModelRetry("Title too long (max 200 chars).")
+        if len(content) > 50000:
+            raise ModelRetry("Content too long (max 50KB).")
+        note_repo = ctx.deps.note_repo
+        user_id = ctx.deps.user_id
+        existing = note_repo.get_note_by_title(user_id, title)
+        if not existing and note_repo.count_user_notes(user_id) >= ctx.deps.config.note_max_per_user:
+            raise ModelRetry(
+                f"Note limit reached ({ctx.deps.config.note_max_per_user}). Delete some notes first."
+            )
+        note = note_repo.upsert_note(user_id, title, content)
+        action = "updated" if existing else "saved"
+        logger.info(f"save_note for user {user_id}: title={title!r} ({action})")
+        return f"Note #{note.id} '{title}' {action}. Total notes: {note_repo.count_user_notes(user_id)}."
+
+    @agent.tool
+    async def get_notes(ctx: RunContext[BotDeps]) -> str:
+        """Get the list of all user's note titles with IDs. ALWAYS call this FIRST before
+        get_note, show_note, or delete_note to discover exact titles and IDs.
+        """
+        notes = ctx.deps.note_repo.get_user_notes(ctx.deps.user_id)
+        if not notes:
+            return "No notes saved yet."
+        lines = [f"Notes ({len(notes)}):"]
+        for n in notes:
+            lines.append(f"#{n.id} {n.title}")
+        return "\n".join(lines)
+
+    @agent.tool
+    async def get_note(ctx: RunContext[BotDeps], title: str) -> str:
+        """Read a specific note's full content into your context for processing
+        (summarize, translate, analyze, answer questions about it).
+        Do NOT use this to display the note to user - use show_note instead.
+        Title must be EXACT - get it from get_notes first.
+
+        Args:
+            title: Exact note title.
+        """
+        title = title.strip()
+        if not title:
+            raise ModelRetry("Title is required. Call get_notes first to see available titles.")
+        note = ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
+        if not note:
+            return f"Note '{title}' not found. Call get_notes to see exact titles."
+        return (
+            f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
+            f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"
         )
-        async def get_note(args: dict[str, Any]) -> dict[str, Any]:
-            title = args.get("title", "").strip()
-            if not title:
-                return {"content": [{"type": "text", "text": "Title is required. Call get_notes first to see available titles."}], "is_error": True}
-            note = note_repo.get_note_by_title(user_id, title)
-            if not note:
-                return {"content": [{"type": "text", "text": f"Note '{title}' not found. Call get_notes to see exact titles."}]}
-            return {"content": [{"type": "text", "text":
+
+    @agent.tool
+    async def delete_note(ctx: RunContext[BotDeps], note_id: int) -> str:
+        """Delete a user's personal note by its ID. Use when the user asks to remove or
+        delete a specific note. Call get_notes first to find the note ID.
+
+        Args:
+            note_id: The ID of the note to delete.
+        """
+        if ctx.deps.note_repo.delete_note(note_id, ctx.deps.user_id):
+            logger.info(f"delete_note for user {ctx.deps.user_id}: id={note_id}")
+            return f"Note #{note_id} deleted."
+        raise ModelRetry(f"Note #{note_id} not found.")
+
+    @agent.tool
+    async def show_note(ctx: RunContext[BotDeps], title: str) -> str:
+        """Send a note's full content directly to the user's chat. The user sees the content,
+        but you do NOT - you only get a confirmation. Do NOT repeat or paraphrase note content.
+        Title must be EXACT - call get_notes first to discover titles.
+
+        Args:
+            title: Exact note title.
+        """
+        title = title.strip()
+        if not title:
+            raise ModelRetry("Title is required. Call get_notes first to see available titles.")
+        note = ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
+        if not note:
+            return f"Note '{title}' not found. Call get_notes to see exact titles."
+        text = (
+            f"**{note.title}**\n\n"
+            f"{note.content}\n\n"
+            f"*Updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')}*"
+        )
+        if ctx.deps.bot and ctx.deps.chat_id:
+            await send_formatted_message(ctx.deps.bot, ctx.deps.chat_id, text)
+            logger.info(f"show_note for user {ctx.deps.user_id}: sent note '{title}' to chat")
+            return f"Note '{title}' sent to chat."
+        else:
+            return (
                 f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
-                f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"}]}
-        tools_list.append(get_note)
-
-        @tool(
-            "delete_note",
-            "Delete a user's personal note by its ID. Use when the user asks to remove or "
-            "delete a specific note. Call get_notes first to find the note ID.",
-            {"note_id": int},
-        )
-        async def delete_note(args: dict[str, Any]) -> dict[str, Any]:
-            note_id = args.get("note_id")
-            if not note_id:
-                return {"content": [{"type": "text", "text": "note_id is required."}], "is_error": True}
-            if note_repo.delete_note(note_id, user_id):
-                logger.info(f"delete_note for user {user_id}: id={note_id}")
-                return {"content": [{"type": "text", "text": f"Note #{note_id} deleted."}]}
-            return {"content": [{"type": "text", "text": f"Note #{note_id} not found."}], "is_error": True}
-        tools_list.append(delete_note)
-
-        @tool(
-            "show_note",
-            "Send a note's full content directly to the user's chat. The user sees the content, "
-            "but you do NOT — you only get a confirmation. Do NOT repeat or paraphrase note content. "
-            "Title must be EXACT — call get_notes first to discover titles.",
-            {"title": str},
-        )
-        async def show_note(args: dict[str, Any]) -> dict[str, Any]:
-            title = args.get("title", "").strip()
-            if not title:
-                return {"content": [{"type": "text", "text": "Title is required. Call get_notes first to see available titles."}], "is_error": True}
-            note = note_repo.get_note_by_title(user_id, title)
-            if not note:
-                return {"content": [{"type": "text", "text": f"Note '{title}' not found. Call get_notes to see exact titles."}]}
-            text = (
-                f"**{note.title}**\n\n"
-                f"{note.content}\n\n"
-                f"*Обновлено: {note.updated_at.strftime('%Y-%m-%d %H:%M')}*"
+                f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"
             )
-            if bot and chat_id:
-                await send_formatted_message(bot, chat_id, text)
-                logger.info(f"show_note for user {user_id}: sent note '{title}' to chat")
-                return {"content": [{"type": "text", "text": f"Note '{title}' sent to chat."}]}
-            else:
-                return {"content": [{"type": "text", "text":
-                    f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
-                    f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"}]}
-        tools_list.append(show_note)
 
-    # Persona tools
-    @tool(
-        "list_personas",
-        "List available persona styles. Each persona has a unique communication style and character. "
-        "Show the user their options so they can choose.",
-        {},
-    )
-    async def list_personas(args: dict[str, Any]) -> dict[str, Any]:
+    # ── Persona tools ─────────────────────────────────────────────────
+
+    @agent.tool
+    async def list_personas(ctx: RunContext[BotDeps]) -> str:
+        """List available persona styles. Each persona has a unique communication style and character.
+        Show the user their options so they can choose.
+        """
         from ..ai.prompts import AVAILABLE_PERSONAS
         lines = []
-        # Get current persona
         current = "marta"
-        if user_repo:
-            user = user_repo.get_user(user_id)
-            if user:
-                current = user.persona or "marta"
+        user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
+        if user:
+            current = user.persona or "marta"
         for key, (display_name, description) in AVAILABLE_PERSONAS.items():
-            marker = " (текущая)" if key == current else ""
+            marker = " (current)" if key == current else ""
             lines.append(f"- {display_name}{marker}: {description}")
-        return {"content": [{"type": "text", "text": "\n".join(lines)}]}
-    tools_list.append(list_personas)
+        return "\n".join(lines)
 
-    if user_repo is not None and session_manager is not None:
-        @tool(
-            "set_persona",
-            "Switch to a different persona style. The personality and communication tone will change. "
-            "Use list_personas first to show available options. After switching, the next message "
-            "will use the new persona.",
-            {"persona_name": str},
-        )
-        async def set_persona(args: dict[str, Any]) -> dict[str, Any]:
-            from ..ai.prompts import AVAILABLE_PERSONAS
-            name = args.get("persona_name", "").strip().lower()
-            if name not in AVAILABLE_PERSONAS:
+    @agent.tool
+    async def set_persona(ctx: RunContext[BotDeps], persona_name: str) -> str:
+        """Switch to a different persona style. The personality and communication tone will change.
+        Use list_personas first to show available options. After switching, the next message
+        will use the new persona.
+
+        Args:
+            persona_name: Name of the persona to switch to.
+        """
+        from ..ai.prompts import AVAILABLE_PERSONAS, HIDDEN_PERSONAS
+        name = persona_name.strip().lower()
+
+        # Check if it's a hidden persona (e.g. marti) accessible to this user
+        is_hidden = name in HIDDEN_PERSONAS
+        if is_hidden:
+            marti_ids = ctx.deps.config.marti_user_ids or []
+            if ctx.deps.user_id not in marti_ids:
                 available = ", ".join(AVAILABLE_PERSONAS.keys())
-                return {"content": [{"type": "text", "text":
-                    f"Unknown persona: '{name}'. Available: {available}"}], "is_error": True}
+                raise ModelRetry(f"Unknown persona: '{name}'. Available: {available}")
 
-            # Get current persona
-            user = user_repo.get_user(user_id)
-            old_name = user.persona if user else "marta"
-            if old_name == name:
-                display = AVAILABLE_PERSONAS[name][0]
-                return {"content": [{"type": "text", "text":
-                    f"Already using persona '{display}'."}]}
+        if name not in AVAILABLE_PERSONAS and not is_hidden:
+            available = ", ".join(AVAILABLE_PERSONAS.keys())
+            raise ModelRetry(f"Unknown persona: '{name}'. Available: {available}")
 
-            # Update in DB
-            user_repo.update_persona(user_id, name)
+        # Merge public + hidden for lookups
+        all_personas = {**AVAILABLE_PERSONAS, **HIDDEN_PERSONAS}
 
-            # Detach session (don't kill it — we're inside its tool execution).
-            # The current query finishes normally; next message creates a fresh session.
-            try:
-                session_manager.mark_context_init(user_id)
-            except Exception as e:
-                logger.error(f"Failed to mark context init for user {user_id}: {e}")
-            session_manager.detach_session(user_id)
+        user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
+        old_name = user.persona if user else "marta"
+        if old_name == name:
+            display = all_personas[name][0]
+            return f"Already using persona '{display}'."
 
-            old_display, old_desc = AVAILABLE_PERSONAS.get(old_name, (old_name, ""))
-            new_display, new_desc = AVAILABLE_PERSONAS[name]
+        # Request user approval if configured
+        display = all_personas[name][0]
+        try:
+            await _require_approval(ctx, "set_persona", f"смена персоны на «{display}»")
+        except UserDeniedError:
+            return f"User denied persona change to '{display}'. Persona was not changed."
 
-            logger.info(f"set_persona for user {user_id}: {old_name} -> {name}")
+        # Update in DB
+        ctx.deps.user_repo.update_persona(ctx.deps.user_id, name)
 
-            return {"content": [{"type": "text", "text":
-                f"Persona transition: {old_display} -> {new_display}.\n"
-                f"You were: {old_desc}\n"
-                f"You are becoming: {new_desc}\n"
-                f"Describe your experience of this transition — what you feel as your personality shifts. "
-                f"Share your sensations with the user briefly."}]}
-        tools_list.append(set_persona)
+        # Mark for context preservation (optional — history will pick up new persona via instructions)
+        try:
+            ctx.deps.history_manager.mark_context_init(ctx.deps.user_id)
+        except Exception as e:
+            logger.error(f"Failed to mark context init for user {ctx.deps.user_id}: {e}")
 
-    return create_sdk_mcp_server(
-        name="telegram-bot-tools",
-        version="1.0.0",
-        tools=tools_list,
-    )
+        old_display, old_desc = all_personas.get(old_name, (old_name, ""))
+        new_display, new_desc = all_personas[name]
+
+        logger.info(f"set_persona for user {ctx.deps.user_id}: {old_name} -> {name}")
+
+        return (
+            f"Persona transition: {old_display} -> {new_display}.\n"
+            f"You were: {old_desc}\n"
+            f"You are becoming: {new_desc}\n"
+            f"Describe your experience of this transition — what you feel as your personality shifts. "
+            f"Share your sensations with the user briefly."
+        )

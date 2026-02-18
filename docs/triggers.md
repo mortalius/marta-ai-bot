@@ -86,6 +86,7 @@ If user's timezone is unknown, the agent should ask and use `set_timezone` befor
 | `TRIGGER_MAX_PER_USER` | `20` | Max active triggers per user |
 | `TRIGGER_MIN_CRON_INTERVAL_MINUTES` | `30` | Min interval between cron fires |
 | `TRIGGER_DAILY_BUDGET_USD` | `2.0` | Daily budget for all trigger fires |
+| `TRIGGER_HISTORY_MESSAGES` | `30` | Recent messages loaded as context for `agent_process` |
 
 ## TriggerScheduler
 
@@ -107,7 +108,7 @@ The scheduler uses a **separate DB session** from the main handler to avoid SQLi
 ### Class
 
 ```python
-TriggerScheduler(config, bot, trigger_repo, user_repo, memory_repo, conversation_repo)
+TriggerScheduler(config, bot, agent, trigger_repo, user_repo, memory_repo, conversation_repo, note_repo, history_repo)
 ```
 
 ### Lifecycle
@@ -136,12 +137,14 @@ TriggerScheduler(config, bot, trigger_repo, user_repo, memory_repo, conversation
 
 1. Load user + memory from DB
 2. Build system prompt via `build_system_prompt()` from `src/ai/prompts.py`
-3. Create **ephemeral** `ClaudeSDKClient` (not the user's main session) with limited turns/budget
-4. Feed trigger's `action_payload` as the query
-5. Collect response text → send to user via `send_formatted_message()`
-6. Log to `conversations` table
+3. Load recent conversation history **read-only** (last N messages, configurable via `TRIGGER_HISTORY_MESSAGES`, default 30) — gives the agent conversational context without polluting the user's main history
+4. Create ephemeral `agent.run()` call with fresh `BotDeps` and limited turns
+5. Inject current time prefix (`[Current time: ...]`) + trigger's `action_payload` as the query
+6. Collect response text → send to user via `send_formatted_message()`
+7. Log to `conversations` table
+8. **History is NOT saved back** — trigger output does not appear in the user's message history
 
-Ephemeral sessions prevent race conditions when user is chatting simultaneously.
+The read-only history allows triggers to reference recent conversations (e.g., "remind me about what we discussed") while keeping the main history clean. The scheduler uses its own `MessageHistoryRepository` on a separate DB session to avoid contention.
 
 ### Crash Recovery
 
@@ -173,5 +176,5 @@ scheduler_trigger_repo = TriggerRepository(self._scheduler_session)
 - **`send_message` vs `agent_process`**: Agent should prefer `send_message` for simple text reminders (cheaper)
 - **Separate DB session**: Scheduler uses its own SQLAlchemy session to avoid contention with message handlers
 - **Sequential processing**: Triggers fire one at a time within a cycle. If a trigger takes >30s, the next cycle starts late.
-- **Ephemeral sessions**: `agent_process` creates a new `ClaudeSDKClient` per fire — not the user's main session
+- **Ephemeral agent runs**: `agent_process` creates a standalone `agent.run()` call with read-only history context — results are NOT saved back to user's message history
 - **User blocked bot**: `Forbidden` exception deactivates the trigger (no retry)

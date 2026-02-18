@@ -4,7 +4,7 @@
 
 ## Overview
 
-SQLAlchemy ORM with 5 tables and 5 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
+SQLAlchemy ORM with 6 tables and 6 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
 
 ## Tables
 
@@ -21,7 +21,7 @@ SQLAlchemy ORM with 5 tables and 5 repository classes. Default engine: SQLite (`
 | `is_approved` | Boolean (False) | See [authorization.md](authorization.md) |
 | `is_blocked` | Boolean (False) | |
 | `is_active` | Boolean (True) | Set False when blocked |
-| `agent_session_id` | String(255) | SDK session for resume |
+| `agent_session_id` | String(255) | Legacy (unused since pydantic-ai migration) |
 | `timezone` | String(50) | IANA tz, e.g. "Europe/Moscow" |
 | `persona` | String(50), NOT NULL ("marta") | Active persona name |
 | `created_at` | DateTime | auto |
@@ -39,7 +39,7 @@ Indexes: `idx_user_active(is_active)`, `idx_user_last_message(last_message_times
 | `message_role` | String(50) | `'user'` or `'assistant'` |
 | `message_content` | Text | |
 | `timestamp` | DateTime, indexed | |
-| `tokens_used` | Integer (0) | Currently always 0 (SDK doesn't expose per-message tokens) |
+| `tokens_used` | Integer (0) | Currently always 0; field exists for future use |
 
 Indexes: `(user_id, timestamp)`, `message_role`, `timestamp`
 
@@ -88,6 +88,18 @@ Indexes: `idx_note_user_title(user_id, title)` — unique, COLLATE NOCASE
 
 Relationship: `User.notes` with `cascade="all, delete-orphan"` — deleting a user removes all their notes.
 
+### `agent_message_history` — Serialized pydantic-ai message history
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | Integer PK, FK → users | One row per user |
+| `messages_json` | Text ("[]") | JSON-serialized `List[ModelMessage]` from pydantic-ai |
+| `updated_at` | DateTime | auto on update |
+
+Relationship: `User.agent_history`
+
+Used by `HistoryManager` to persist/restore pydantic-ai conversation state across bot restarts. The JSON is serialized via `pydantic_ai.messages.ModelMessagesTypeAdapter`.
+
 ## DatabaseManager
 
 ```python
@@ -104,6 +116,7 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 2. `CREATE TABLE IF NOT EXISTS scheduled_triggers` + indexes
 3. `CREATE TABLE IF NOT EXISTS user_notes` + unique index with COLLATE NOCASE
 4. `ALTER TABLE users ADD COLUMN persona` (default `'marta'`) — silently catches if exists
+5. `CREATE TABLE IF NOT EXISTS agent_message_history` — pydantic-ai message history
 
 ## Repositories
 
@@ -150,10 +163,16 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 - `delete_note(note_id, user_id)` → bool
 - `count_user_notes(user_id)` → int
 
+### MessageHistoryRepository
+- `get_history_json(user_id)` → str — returns serialized JSON (defaults to `"[]"`)
+- `save_history_json(user_id, json_str)` — upsert serialized message history
+- `clear_history(user_id)` — resets to `"[]"` (used by `/reset` command)
+
 ## Gotchas
 
 - **Database path**: Defaults to `data/bot_database.db` — ensure `data/` directory exists
 - **No Alembic**: Migrations are manual SQL; new columns must be added to `run_migrations()`
 - **Two sessions in main process**: The main bot uses one session for message handlers, and the TriggerScheduler uses a separate session to avoid SQLite lock contention
 - **Admin uses separate sessions**: Each admin route creates its own session via `_get_db_session()`
-- **`tokens_used` always 0**: SDK doesn't expose per-message token counts; field exists for future use
+- **`tokens_used` always 0**: pydantic-ai does not populate per-message token counts; field exists for future use
+- **`agent_session_id` unused**: Legacy column from claude-agent-sdk migration; kept for schema compatibility but no longer read/written by application code
