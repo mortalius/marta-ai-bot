@@ -43,7 +43,7 @@ Called once at agent creation time in `session_manager.py`.
 
 | Tool | Args | Description |
 |---|---|---|
-| `create_trigger` | `name, action_type, action_payload, fire_at_iso, cron_expression` | Create scheduled trigger. See [triggers.md](triggers.md). |
+| `create_trigger` | `name, action_type, action_payload, fire_at_iso, cron_expression` | Create scheduled trigger. `action_type`: `send_message` (delivers static text, no LLM call — for reminders) or `agent_process` (full LLM call with tools — for dynamic content like weather, news). See [triggers.md](triggers.md). |
 | `list_triggers` | -- | List user's active triggers. |
 | `cancel_trigger` | `trigger_id: int` | Cancel a trigger by ID. |
 
@@ -90,7 +90,8 @@ class BotDeps:
     chat_id: Any = None       # Telegram chat_id
     user_timezone: Optional[str] = None
     tavily_api_key: Optional[str] = None
-    web_fetch_max_length: int = 5000
+    web_fetch_max_length: int = 25000
+    web_search_snippet_length: int = 300
 ```
 
 ## Conditional Tool Visibility

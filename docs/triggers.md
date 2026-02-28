@@ -22,7 +22,7 @@ User asks "Remind me at 9am"
 Sends exact `action_payload` text at fire time. No LLM call, cheap. **Preferred for simple reminders.**
 
 ### `agent_process`
-Wakes up the agent to think and respond using `action_payload` as prompt. Uses tools, costs money. **Only when agent needs to check something** (e.g., "check weather and tell me").
+Wakes up the agent to think and respond using `action_payload` as prompt. Uses the **main agent** with **full conversation history** — the trigger runs as a continuation of the user's conversation. The agent sees all previous messages (including results of earlier trigger runs), enabling it to avoid repeating information. History is saved back after each run. Uses tools (web search, etc.), costs money. **Use when agent needs to actively do something** (e.g., "search for news on AI", "check weather and tell me").
 
 ## MCP Tools
 
@@ -81,10 +81,10 @@ If user's timezone is unknown, the agent should ask and use `set_timezone` befor
 |---|---|---|
 | `TRIGGER_SCHEDULER_ENABLED` | `true` | Enable/disable scheduler |
 | `TRIGGER_SCHEDULER_INTERVAL_SECONDS` | `30` | Poll interval |
-| `TRIGGER_AGENT_MAX_TURNS` | `5` | Max turns for `agent_process` triggers |
+| `TRIGGER_AGENT_MAX_TURNS` | `10` | Max turns for `agent_process` triggers |
 | `TRIGGER_AGENT_MAX_BUDGET_USD` | `0.10` | Max cost per trigger fire |
 | `TRIGGER_MAX_PER_USER` | `20` | Max active triggers per user |
-| `TRIGGER_MIN_CRON_INTERVAL_MINUTES` | `30` | Min interval between cron fires |
+| `TRIGGER_MIN_CRON_INTERVAL_MINUTES` | `5` | Min interval between cron fires |
 | `TRIGGER_DAILY_BUDGET_USD` | `2.0` | Daily budget for all trigger fires |
 | `TRIGGER_HISTORY_MESSAGES` | `30` | Recent messages loaded as context for `agent_process` |
 
@@ -108,7 +108,7 @@ The scheduler uses a **separate DB session** from the main handler to avoid SQLi
 ### Class
 
 ```python
-TriggerScheduler(config, bot, agent, trigger_repo, user_repo, memory_repo, conversation_repo, note_repo, history_repo)
+TriggerScheduler(config, bot, agent, trigger_repo, user_repo, memory_repo, conversation_repo, note_repo, history_repo, history_manager)
 ```
 
 ### Lifecycle
@@ -136,15 +136,15 @@ TriggerScheduler(config, bot, agent, trigger_repo, user_repo, memory_repo, conve
 ### `agent_process` Firing
 
 1. Load user + memory from DB
-2. Build system prompt via `build_system_prompt()` from `src/ai/prompts.py`
-3. Load recent conversation history **read-only** (last N messages, configurable via `TRIGGER_HISTORY_MESSAGES`, default 30) — gives the agent conversational context without polluting the user's main history
-4. Create ephemeral `agent.run()` call with fresh `BotDeps` and limited turns
+2. Build system prompt via `build_system_prompt()` with trigger context injected (tells agent it's a proactive trigger, not a user message)
+3. Load **full conversation history** via the shared `HistoryManager` — same history as regular messages, including results of previous trigger runs
+4. Run `agent.run()` with `BotDeps` (including `history_manager`) and limited turns (`TRIGGER_AGENT_MAX_TURNS`)
 5. Inject current time prefix (`[Current time: ...]`) + trigger's `action_payload` as the query
-6. Collect response text → send to user via `send_formatted_message()`
-7. Log to `conversations` table
-8. **History is NOT saved back** — trigger output does not appear in the user's message history
+6. **Save updated history back** via `HistoryManager` — trigger messages become part of the conversation, enabling context continuity between runs
+7. Collect response text → send to user via `send_formatted_message()`
+8. Log to `conversations` table
 
-The read-only history allows triggers to reference recent conversations (e.g., "remind me about what we discussed") while keeping the main history clean. The scheduler uses its own `MessageHistoryRepository` on a separate DB session to avoid contention.
+The shared history enables triggers to maintain conversation context across runs. For example, a recurring "news every 30 min" trigger will see its own previous responses and avoid repeating the same news. The `HistoryManager` handles windowing (keeps last N messages) automatically. Falls back to read-only history if `history_manager` is not available.
 
 ### Crash Recovery
 
@@ -176,5 +176,5 @@ scheduler_trigger_repo = TriggerRepository(self._scheduler_session)
 - **`send_message` vs `agent_process`**: Agent should prefer `send_message` for simple text reminders (cheaper)
 - **Separate DB session**: Scheduler uses its own SQLAlchemy session to avoid contention with message handlers
 - **Sequential processing**: Triggers fire one at a time within a cycle. If a trigger takes >30s, the next cycle starts late.
-- **Ephemeral agent runs**: `agent_process` creates a standalone `agent.run()` call with read-only history context — results are NOT saved back to user's message history
+- **Shared history**: `agent_process` uses the main `HistoryManager` — trigger messages are saved back and become part of the conversation. This enables context continuity but means trigger output appears in user's history.
 - **User blocked bot**: `Forbidden` exception deactivates the trigger (no retry)

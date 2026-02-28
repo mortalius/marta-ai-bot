@@ -77,6 +77,7 @@ class AgentService:
             user_timezone=user.timezone if user else None,
             tavily_api_key=self.config.tavily_api_key,
             web_fetch_max_length=self.config.web_fetch_max_length,
+            web_search_snippet_length=self.config.web_search_snippet_length,
         )
 
     async def process_message(

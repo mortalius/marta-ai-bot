@@ -59,7 +59,8 @@ Called once in `main.py` at startup.
 | Env Var | Default | Notes |
 |---|---|---|
 | `TAVILY_API_KEY` | None | Enables `web_search` tool (hidden when not set) |
-| `WEB_FETCH_MAX_LENGTH` | `5000` | Max chars from web_fetch |
+| `WEB_FETCH_MAX_LENGTH` | `25000` | Max chars from web_fetch |
+| `WEB_SEARCH_SNIPPET_LENGTH` | `300` | Max chars per search result snippet |
 | `NEXARA_API_KEY` | None | Enables voice transcription |
 
 ### Agent

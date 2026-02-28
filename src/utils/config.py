@@ -35,7 +35,8 @@ class Config:
 
     # Tool settings
     tavily_api_key: Optional[str] = None
-    web_fetch_max_length: int = 5000
+    web_fetch_max_length: int = 25000
+    web_search_snippet_length: int = 300
 
     # Voice transcription (Nexara API)
     nexara_api_key: Optional[str] = None
@@ -53,10 +54,10 @@ class Config:
     # Trigger scheduler settings
     trigger_scheduler_enabled: bool = True
     trigger_scheduler_interval_seconds: int = 30
-    trigger_agent_max_turns: int = 5
+    trigger_agent_max_turns: int = 10
     trigger_agent_max_budget_usd: float = 0.10
     trigger_max_per_user: int = 20
-    trigger_min_cron_interval_minutes: int = 30
+    trigger_min_cron_interval_minutes: int = 5
     trigger_daily_budget_usd: float = 2.0
     trigger_history_messages: int = 30
 
@@ -136,7 +137,8 @@ class Config:
             log_file=os.getenv("LOG_FILE", "logs/telegram_bot.log"),
             tavily_api_key=os.getenv("TAVILY_API_KEY"),
             nexara_api_key=os.getenv("NEXARA_API_KEY"),
-            web_fetch_max_length=int(os.getenv("WEB_FETCH_MAX_LENGTH", "5000")),
+            web_fetch_max_length=int(os.getenv("WEB_FETCH_MAX_LENGTH", "25000")),
+            web_search_snippet_length=int(os.getenv("WEB_SEARCH_SNIPPET_LENGTH", "300")),
             message_buffer_delay_ms=int(os.getenv("MESSAGE_BUFFER_DELAY_MS", "500")),
             admin_enabled=os.getenv("ADMIN_ENABLED", "false").lower() in ("true", "1", "yes"),
             admin_port=int(os.getenv("ADMIN_PORT", "8080")),
@@ -146,10 +148,10 @@ class Config:
             history_max_messages=int(os.getenv("HISTORY_MAX_MESSAGES", "100")),
             trigger_scheduler_enabled=os.getenv("TRIGGER_SCHEDULER_ENABLED", "true").lower() in ("true", "1", "yes"),
             trigger_scheduler_interval_seconds=int(os.getenv("TRIGGER_SCHEDULER_INTERVAL_SECONDS", "30")),
-            trigger_agent_max_turns=int(os.getenv("TRIGGER_AGENT_MAX_TURNS", "5")),
+            trigger_agent_max_turns=int(os.getenv("TRIGGER_AGENT_MAX_TURNS", "10")),
             trigger_agent_max_budget_usd=float(os.getenv("TRIGGER_AGENT_MAX_BUDGET_USD", "0.10")),
             trigger_max_per_user=int(os.getenv("TRIGGER_MAX_PER_USER", "20")),
-            trigger_min_cron_interval_minutes=int(os.getenv("TRIGGER_MIN_CRON_INTERVAL_MINUTES", "30")),
+            trigger_min_cron_interval_minutes=int(os.getenv("TRIGGER_MIN_CRON_INTERVAL_MINUTES", "5")),
             trigger_daily_budget_usd=float(os.getenv("TRIGGER_DAILY_BUDGET_USD", "2.0")),
             trigger_history_messages=int(os.getenv("TRIGGER_HISTORY_MESSAGES", "30")),
             memory_max_facts=int(os.getenv("MEMORY_MAX_FACTS", "200")),

@@ -12,6 +12,7 @@ from ..database.models import ScheduledTrigger
 from ..database.repository import TriggerRepository, UserRepository, UserMemoryRepository, ConversationRepository, MessageHistoryRepository
 from ..utils.config import Config
 from ..utils.logger import get_logger
+from .session_manager import HistoryManager
 
 logger = get_logger(__name__)
 
@@ -23,7 +24,8 @@ class TriggerScheduler:
                  trigger_repo: TriggerRepository,
                  user_repo: UserRepository, memory_repo: UserMemoryRepository,
                  conversation_repo: ConversationRepository,
-                 note_repo=None, history_repo: MessageHistoryRepository = None):
+                 note_repo=None, history_repo: MessageHistoryRepository = None,
+                 history_manager: HistoryManager = None):
         self.config = config
         self.bot = bot
         self.agent = agent
@@ -33,6 +35,7 @@ class TriggerScheduler:
         self.conversation_repo = conversation_repo
         self.note_repo = note_repo
         self.history_repo = history_repo
+        self.history_manager = history_manager
         self._task: Optional[asyncio.Task] = None
         self._running = False
         self._cycle_count = 0
@@ -135,13 +138,14 @@ class TriggerScheduler:
             f"\nYou are being activated by a scheduled trigger: '{trigger.name}'.\n"
             "This is a proactive message — the user did NOT message you.\n"
             "Act on the instruction naturally and concisely.\n"
-            "Do NOT mention that this is a scheduled trigger."
+            "Do NOT mention that this is a scheduled trigger.\n"
+            "You have full conversation history — avoid repeating information you already sent."
         )
         persona_name = user.persona if hasattr(user, 'persona') and user.persona else "marta"
         memory_text = self.memory_repo.get_memory_text(trigger.user_id)
         system_prompt = build_system_prompt(user, memory_text, extra_context=trigger_context, persona_name=persona_name)
 
-        # Build deps for this trigger run
+        # Build deps for this trigger run (with history_manager for full context)
         deps = BotDeps(
             user_id=trigger.user_id,
             username=user.username,
@@ -151,16 +155,20 @@ class TriggerScheduler:
             user_repo=self.user_repo,
             note_repo=self.note_repo,
             config=self.config,
-            history_manager=None,  # Triggers don't need history manager
+            history_manager=self.history_manager,
             bot=self.bot,
             chat_id=trigger.user_id,
             user_timezone=user.timezone,
             tavily_api_key=self.config.tavily_api_key,
             web_fetch_max_length=self.config.web_fetch_max_length,
+            web_search_snippet_length=self.config.web_search_snippet_length,
         )
 
-        # Load recent conversation history read-only (for context, not saved back)
-        history = self._load_trigger_history(trigger.user_id)
+        # Load full conversation history (shared with regular messages)
+        if self.history_manager:
+            history = self.history_manager.get_message_history(trigger.user_id)
+        else:
+            history = self._load_trigger_history(trigger.user_id)
 
         # Inject current time into trigger prompt (same as agent_service does for user messages)
         from datetime import datetime, timezone as tz
@@ -186,6 +194,10 @@ class TriggerScheduler:
         except Exception as e:
             logger.error(f"Agent process failed for trigger #{trigger.id}: {e}", exc_info=True)
             raise
+
+        # Save updated history (trigger messages become part of conversation)
+        if self.history_manager:
+            self.history_manager.save_message_history(trigger.user_id, result.all_messages())
 
         if not response_text.strip():
             logger.info(f"Trigger #{trigger.id} agent returned empty response")

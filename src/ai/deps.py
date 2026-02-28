@@ -36,4 +36,5 @@ class BotDeps:
     # Runtime context
     user_timezone: Optional[str] = None
     tavily_api_key: Optional[str] = None
-    web_fetch_max_length: int = 5000
+    web_fetch_max_length: int = 25000
+    web_search_snippet_length: int = 300

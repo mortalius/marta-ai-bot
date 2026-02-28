@@ -171,7 +171,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             if results.get("answer"):
                 text_parts.append(f"Summary: {results['answer']}")
             for r in results.get("results", []):
-                text_parts.append(f"- {r.get('title', '')}: {r.get('content', '')[:200]} ({r.get('url', '')})")
+                text_parts.append(f"- {r.get('title', '')}: {r.get('content', '')[:ctx.deps.web_search_snippet_length]} ({r.get('url', '')})")
             return "\n".join(text_parts) or "No results found."
         except Exception as e:
             raise ModelRetry(f"Search error: {e}")
@@ -334,16 +334,31 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     ) -> str:
         """Create a scheduled trigger to send a message or perform an action at a specific time.
         Use when user asks to be reminded, to receive scheduled updates, or to do something later.
-        - action_type 'send_message': sends exact text at fire time (no LLM call, cheap) - PREFER THIS for simple reminders
-        - action_type 'agent_process': wakes up the agent to think and respond (uses tools, costly) - only when agent needs to check something
-        - fire_at_iso: UTC datetime in ISO 8601 format. CONVERT user's local time to UTC!
-        - cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am)
+
+        action_type — choose based on whether the task needs tools or just a static message:
+
+        'send_message' (preferred, cheap — no LLM call):
+          Delivers action_payload as-is at fire time. Use for:
+          - Simple reminders: "напомни купить молоко в 18:00" → action_payload="Напоминание: купить молоко!"
+          - Fixed greetings: "говори доброе утро каждый день" → action_payload="Доброе утро! ☀️"
+          - Any trigger where the exact text is known in advance.
+
+        'agent_process' (costly — full LLM call with tools):
+          Wakes up the agent with action_payload as instruction. The agent can think, use tools (web search, weather, memory, etc.) and compose a dynamic response. Use for:
+          - Weather/news briefings: "каждое утро рассказывай погоду" → action_payload="Проверь погоду для пользователя и расскажи прогноз на сегодня"
+          - Research tasks: "каждый понедельник найди новости по AI" → action_payload="Найди главные новости по AI за последнюю неделю и сделай краткий обзор"
+          - Anything requiring fresh data, tool calls, or creative generation at fire time.
+
+        Rule of thumb: if the message text is fully known now → 'send_message'. If the agent needs to look something up or generate content at fire time → 'agent_process'.
+
+        fire_at_iso: UTC datetime in ISO 8601 format. CONVERT user's local time to UTC!
+        cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am UTC)
         If user's timezone is not set, ask them first and use set_timezone.
 
         Args:
             name: Short descriptive name for the trigger.
             action_type: Either 'send_message' or 'agent_process'.
-            action_payload: The message text or agent instruction.
+            action_payload: For 'send_message' — the exact text to deliver. For 'agent_process' — instruction for the agent describing what to do.
             fire_at_iso: UTC datetime in ISO 8601 format.
             cron_expression: Optional 5-field cron expression for recurring triggers.
         """

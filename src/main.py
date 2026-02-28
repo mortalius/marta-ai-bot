@@ -377,6 +377,7 @@ class TelegramAIBot:
                 conversation_repo=self._scheduler_conversation_repo,
                 note_repo=self._scheduler_note_repo,
                 history_repo=self._scheduler_history_repo,
+                history_manager=self._history_manager,
             )
             await self._trigger_scheduler.start()
 
