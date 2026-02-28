@@ -110,12 +110,6 @@ Called once in `main.py` at startup.
 | `TOOLS_REQUIRE_APPROVAL` | None | `tools_require_approval` (comma-separated tool names, e.g. `set_persona,replace_memory`) |
 | `TOOL_APPROVAL_TIMEOUT` | `60` | `tool_approval_timeout` — seconds before auto-deny |
 
-### Hidden Personas
-
-| Env Var | Default | Field |
-|---|---|---|
-| `MARTI_USER_IDS` | None | `marti_user_ids` (comma-separated Telegram user IDs that can access the hidden "marti" persona) |
-
 ## Validation
 
 `Config.validate()` checks:

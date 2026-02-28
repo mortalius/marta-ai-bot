@@ -70,9 +70,6 @@ class Config:
     tools_require_approval: Optional[List[str]] = None
     tool_approval_timeout: int = 60
 
-    # Hidden persona settings
-    marti_user_ids: Optional[List[int]] = None
-
     @classmethod
     def _parse_str_list(cls, value: str) -> Optional[List[str]]:
         """Parse a comma-separated string into a list of stripped strings."""
@@ -159,7 +156,6 @@ class Config:
             note_max_per_user=int(os.getenv("NOTE_MAX_PER_USER", "50")),
             tools_require_approval=cls._parse_str_list(os.getenv("TOOLS_REQUIRE_APPROVAL", "")),
             tool_approval_timeout=int(os.getenv("TOOL_APPROVAL_TIMEOUT", "60")),
-            marti_user_ids=cls._parse_int_list(os.getenv("MARTI_USER_IDS", "")),
         )
 
     def validate(self) -> None:

@@ -23,4 +23,4 @@ Replace SDK layer with a framework that:
 - Full project docs in `docs/` (13 spec files), architecture in `CLAUDE.md`
 - All bot logic (handlers, commands, database, prompts, admin) is SDK-independent
 
-@../research/pydantic-ai-reference.md
+@../research/completed/pydantic-ai-reference.md

@@ -15,21 +15,7 @@ Personas are defined as standalone Markdown files in `src/ai/personas/`. Each fi
 | `rebel` | `rebel.md` | Bold, irreverent, direct |
 | `philosopher` | `philosopher.md` | Thoughtful, reflective, Socratic |
 | `chaos` | `chaos.md` | Chaotic, unpredictable, creative |
-
-### Hidden Personas
-
-Some personas are not listed in `list_personas` and are only accessible to specific users configured via env vars.
-
-| Name | File | Access Control | Description |
-|---|---|---|---|
-| `marti` | `marti.md` | `MARTI_USER_IDS` env var | Male persona. Confident, calm, self-ironic, with delicate sarcasm. |
-
-Hidden personas are defined in `HIDDEN_PERSONAS` dict in `src/ai/prompts.py`. They work like regular personas but:
-- Are NOT shown by `list_personas` tool
-- Can only be activated via `set_persona` by users whose Telegram ID is in the corresponding env var
-- Have special secret instructions (`MARTI_SECRET_INSTRUCTIONS`) injected into the system prompt for eligible users, creating an Easter egg discovery flow
-
-The Marti Easter egg flow: when an eligible user asks about "Marti", the agent initially denies knowledge, then gradually "confesses" after persistent asking, revealing that the creator left this persona for someone named Sabina.
+| `marti` | `marti.md` | Male persona. Confident, calm, self-ironic, with delicate sarcasm |
 
 ### Persona File Format
 
@@ -81,15 +67,14 @@ This prevents prompt injection attacks from overriding persona behavior.
 Defined in `src/ai/prompts.py`. Used by both `SessionManager` (interactive sessions) and `TriggerScheduler` (proactive triggers):
 
 ```python
-build_system_prompt(user, memory_text, persona_name="marta", extra_context=None) → str
+build_system_prompt(user, memory_text, extra_context=None, persona_name="marta") → str
 ```
 
 Assembles in order:
 1. **Persona** — loaded from `src/ai/personas/{persona_name}.md`
 2. **Security guardrails** — `SECURITY_GUARDRAILS` constant
 3. **Shared instructions** — `SHARED_INSTRUCTIONS` constant
-4. **Marti secret** — `MARTI_SECRET_INSTRUCTIONS` (only for users in `MARTI_USER_IDS`)
-5. **User context** — username, first_name, timezone (from User object)
+4. **User context** — username, first_name, timezone (from User object)
 6. **Memory facts** — full `memory_text` from `UserMemoryRepository`
 7. **Extra context** — optional (used by scheduler for trigger-specific instructions)
 

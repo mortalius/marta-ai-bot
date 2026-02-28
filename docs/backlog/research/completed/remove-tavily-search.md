@@ -1,5 +1,5 @@
 # Remove Tavily Search
-> Status: open
+> Status: done — No longer relevant. Migrated to pydantic-ai with native @agent.tool; Tavily dependency is legacy.
 
 ## Description
 Оценить, нужен ли Tavily для веб-поиска, если встроенных возможностей Claude Agent SDK (web_search) достаточно. Если да — убрать зависимость и упростить конфигурацию.

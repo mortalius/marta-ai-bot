@@ -1,5 +1,5 @@
 # Agent SDK Hooks
-> Status: open
+> Status: done — No longer relevant. Migrated from claude-agent-sdk to pydantic-ai; hooks replaced by agent.iter() and ToolApprovalManager.
 
 ## Description
 

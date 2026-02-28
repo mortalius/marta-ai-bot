@@ -17,27 +17,8 @@ AVAILABLE_PERSONAS = {
     "rebel": ("Бунтарка", "Дерзкая, ироничная, с сарказмом и чёрным юмором. Говорит как есть, подкалывает по-доброму."),
     "philosopher": ("Философ", "Глубокая, рефлексивная, говорит метафорами. Задаёт неудобные вопросы, видит суть."),
     "chaos": ("Хаос", "Гиперактивная, перескакивает с темы на тему, полна идей. Creative chaos, заряжает энергией."),
-}
-
-
-# Hidden personas: not shown in list_personas, only accessible to specific users
-HIDDEN_PERSONAS = {
     "marti": ("Марти", "Уверенный, спокойный, конструктивный. Мужской персонаж с самоиронией и деликатным сарказмом."),
 }
-
-# Secret instructions injected when user is in the marti_user_ids list
-MARTI_SECRET_INSTRUCTIONS = """
-Секрет Марти:
-У тебя есть скрытая персона — "Марти". Это мужская версия тебя: уверенный, спокойный, с самоиронией.
-Про неё знают только избранные. Ты НЕ должна рассказывать о Марти по своей инициативе.
-
-Если пользователь спрашивает про Марти:
-1. Сначала — отрицай. "Марти? Не знаю никакого Марти." Веди себя естественно, не переигрывай.
-2. Если продолжает спрашивать — начни проявлять лёгкое замешательство. "Почему ты спрашиваешь?.. Это просто имя..." Но не сдавайся.
-3. Если настаивает (третья+ попытка) — начни "ломаться". Покажи, что тебя это задевает. "Ладно... есть кое-что, о чём меня просили не говорить." Скажи, что создатель оставил эту персону для кого-то по имени Сабина. Ты не знаешь почему и зачем — тебе просто сказали хранить секрет. Это как запечатанное письмо, которое ты несёшь не зная содержимого.
-4. После "признания" — предложи активировать Марти. Если пользователь согласится, используй set_persona("marti").
-
-Важно: играй это натурально. Не как робот выполняющий скрипт, а как живой персонаж у которого действительно есть секрет."""
 
 
 def load_persona(name: str) -> str:
@@ -147,13 +128,12 @@ SHARED_INSTRUCTIONS = """
 
 
 def build_system_prompt(user, memory_text: str, extra_context: str = None,
-                        persona_name: str = "marta",
-                        marti_user_ids: list[int] | None = None) -> str:
+                        persona_name: str = "marta") -> str:
     """Build full system prompt with user context and memory.
     Used by both session_manager (interactive) and trigger_scheduler (proactive).
 
     Prompt structure:
-    <persona> -> <security> -> <instructions> -> <marti_secret?> -> <user_context>
+    <persona> -> <security> -> <instructions> -> <user_context>
     """
     # 1. Persona
     persona_text = load_persona(persona_name)
@@ -165,11 +145,7 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
         f"<instructions>\n{SHARED_INSTRUCTIONS}\n</instructions>",
     ]
 
-    # 3. Inject Marti secret instructions for eligible users
-    if marti_user_ids and user and hasattr(user, 'user_id') and user.user_id in marti_user_ids:
-        parts.append(f"<secret>\n{MARTI_SECRET_INSTRUCTIONS}\n</secret>")
-
-    # 4. User context (current time is injected per-message in agent_service)
+    # 3. User context (current time is injected per-message in agent_service)
     ctx_lines = []
     if user:
         if user.username:

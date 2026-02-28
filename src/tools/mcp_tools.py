@@ -589,32 +589,21 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         Args:
             persona_name: Name of the persona to switch to.
         """
-        from ..ai.prompts import AVAILABLE_PERSONAS, HIDDEN_PERSONAS
+        from ..ai.prompts import AVAILABLE_PERSONAS
         name = persona_name.strip().lower()
 
-        # Check if it's a hidden persona (e.g. marti) accessible to this user
-        is_hidden = name in HIDDEN_PERSONAS
-        if is_hidden:
-            marti_ids = ctx.deps.config.marti_user_ids or []
-            if ctx.deps.user_id not in marti_ids:
-                available = ", ".join(AVAILABLE_PERSONAS.keys())
-                raise ModelRetry(f"Unknown persona: '{name}'. Available: {available}")
-
-        if name not in AVAILABLE_PERSONAS and not is_hidden:
+        if name not in AVAILABLE_PERSONAS:
             available = ", ".join(AVAILABLE_PERSONAS.keys())
             raise ModelRetry(f"Unknown persona: '{name}'. Available: {available}")
-
-        # Merge public + hidden for lookups
-        all_personas = {**AVAILABLE_PERSONAS, **HIDDEN_PERSONAS}
 
         user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
         old_name = user.persona if user else "marta"
         if old_name == name:
-            display = all_personas[name][0]
+            display = AVAILABLE_PERSONAS[name][0]
             return f"Already using persona '{display}'."
 
         # Request user approval if configured
-        display = all_personas[name][0]
+        display = AVAILABLE_PERSONAS[name][0]
         try:
             await _require_approval(ctx, "set_persona", f"смена персоны на «{display}»")
         except UserDeniedError:
@@ -629,8 +618,8 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         except Exception as e:
             logger.error(f"Failed to mark context init for user {ctx.deps.user_id}: {e}")
 
-        old_display, old_desc = all_personas.get(old_name, (old_name, ""))
-        new_display, new_desc = all_personas[name]
+        old_display, old_desc = AVAILABLE_PERSONAS.get(old_name, (old_name, ""))
+        new_display, new_desc = AVAILABLE_PERSONAS[name]
 
         logger.info(f"set_persona for user {ctx.deps.user_id}: {old_name} -> {name}")
 

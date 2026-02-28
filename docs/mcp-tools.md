@@ -62,7 +62,7 @@ Called once at agent creation time in `session_manager.py`.
 | Tool | Args | Description |
 |---|---|---|
 | `list_personas` | -- | Returns list of available personas with descriptions and marks current. |
-| `set_persona` | `persona_name: str` | Switch user's persona. Validates against `AVAILABLE_PERSONAS` (+ `HIDDEN_PERSONAS` for eligible users), updates DB, marks context for reinitialization. Hidden persona `"marti"` is allowed only if user's Telegram ID is in `MARTI_USER_IDS`. |
+| `set_persona` | `persona_name: str` | Switch user's persona. Validates against `AVAILABLE_PERSONAS`, updates DB, marks context for reinitialization. |
 
 ### User Tools
 

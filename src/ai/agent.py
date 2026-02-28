@@ -3,7 +3,7 @@
 from pydantic_ai import Agent, RunContext
 
 from .deps import BotDeps
-from .prompts import build_system_prompt, AVAILABLE_PERSONAS, HIDDEN_PERSONAS, PERSONAS_DIR
+from .prompts import build_system_prompt, AVAILABLE_PERSONAS, PERSONAS_DIR
 from ..utils.config import Config
 from ..utils.logger import get_logger
 
@@ -12,16 +12,14 @@ logger = get_logger(__name__)
 
 def _log_loaded_personas() -> None:
     """Log which persona files are actually present on disk."""
-    all_personas = {**AVAILABLE_PERSONAS, **HIDDEN_PERSONAS}
     loaded = []
     missing = []
-    for name, (display_name, _desc) in all_personas.items():
+    for name, (display_name, _desc) in AVAILABLE_PERSONAS.items():
         path = PERSONAS_DIR / f"{name}.md"
-        hidden_tag = " [hidden]" if name in HIDDEN_PERSONAS else ""
         if path.exists():
-            loaded.append(f"{name} ({display_name}{hidden_tag})")
+            loaded.append(f"{name} ({display_name})")
         else:
-            missing.append(f"{name} ({display_name}{hidden_tag})")
+            missing.append(f"{name} ({display_name})")
     logger.info("Loaded personas: %s", ", ".join(loaded))
     if missing:
         logger.warning("Missing persona files: %s", ", ".join(missing))
@@ -56,7 +54,6 @@ def create_agent(config: Config) -> Agent[BotDeps]:
             user=user,
             memory_text=memory_text,
             persona_name=persona_name,
-            marti_user_ids=deps.config.marti_user_ids,
         )
         logger.trace("System prompt for user %s (persona=%s):\n%s",
                       deps.user_id, persona_name, prompt)

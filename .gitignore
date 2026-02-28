@@ -9,8 +9,11 @@ wheels/
 # Virtual environments
 .venv
 .env
+.env*
+!.env.example
 .claude/settings.local.json
 claude-sessions/
 
 logs/**
 data/**.db.ba**
+data/bot_database.dev.db
