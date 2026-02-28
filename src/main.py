@@ -75,11 +75,11 @@ class TelegramAIBot:
         logger.info("=" * 50)
         c = self.config
         logger.info(f"  telegram_bot_token: {c.telegram_bot_token[:8]}...{c.telegram_bot_token[-4:]}")
-        logger.info(f"  anthropic_api_key:  {c.anthropic_api_key[:12]}...{c.anthropic_api_key[-4:]}")
+        logger.info(f"  openrouter_api_key: ***{c.openrouter_api_key[-4:]}")
+        logger.info(f"  openrouter_model:   {c.openrouter_model}")
+        logger.info(f"  openrouter_summary_model: {c.openrouter_summary_model or '(uses main model)'}")
+        logger.info(f"  openrouter_temperature: {c.openrouter_temperature}")
         logger.info(f"  allowed_user_ids:   {c.allowed_user_ids}")
-        logger.info(f"  claude_model:       {c.claude_model}")
-        logger.info(f"  claude_max_tokens:  {c.claude_max_tokens}")
-        logger.info(f"  claude_temperature: {c.claude_temperature}")
         logger.info(f"  database_url:       {c.database_url}")
         logger.info(f"  log_level:          {c.log_level}")
         logger.info(f"  log_file:           {c.log_file}")
@@ -128,7 +128,7 @@ class TelegramAIBot:
         # Initialize services
         try:
             # Create the shared pydantic-ai agent
-            agent = create_agent(self.config.claude_model)
+            agent = create_agent(self.config)
             logger.info("Pydantic-AI agent created")
 
             # History manager (replaces SessionManager)

@@ -2,6 +2,15 @@
 
 This file is the **source of truth** about the project architecture and conventions for Claude Code.
 
+## IMPORTANT: Verify Before Implementing
+
+**When integrating with external APIs or libraries, ALWAYS check the official documentation first.** Do not guess parameter names, formats, or values from memory — look them up. This applies to:
+- API request/response formats (OpenRouter, Telegram, etc.)
+- Library constructor parameters (pydantic-ai Agent, model_settings, etc.)
+- Provider-specific features (reasoning tokens, caching, tool calling schemas)
+
+Use `WebFetch` or `WebSearch` to read the actual docs before writing integration code.
+
 ## IMPORTANT: Documentation Maintenance
 
 **When making any code changes, ALWAYS update the relevant documentation in `docs/`.** This includes:

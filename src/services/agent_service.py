@@ -1,9 +1,11 @@
 """Agent service — main orchestrator using pydantic-ai."""
 
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from pydantic_ai import Agent, UsageLimits
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse
 
 from ..ai.deps import BotDeps
@@ -98,10 +100,10 @@ class AgentService:
         Returns:
             Dict with 'response' (str) and metadata.
         """
-        logger.info(f"Processing message from user {user_id} (text={bool(text)}, image={bool(image_data)})")
-
         # Load message history
         history = self.history_manager.get_message_history(user_id)
+
+        logger.info(f"Processing message from user {user_id} (text={bool(text)}, image={bool(image_data)}, history={len(history)}/{self.config.history_max_messages})")
 
         # Build deps
         deps = self._build_deps(user_id, username, first_name)
@@ -124,6 +126,7 @@ class AgentService:
         logger.trace("User prompt for %s: %s", user_id, user_prompt if not image_data else f"[image + text] {text}")
 
         # Run agent
+        t0 = time.monotonic()
         try:
             result = await self.agent.run(
                 user_prompt,
@@ -131,11 +134,25 @@ class AgentService:
                 message_history=history,
                 usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
             )
+        except ModelHTTPError as e:
+            if e.status_code == 400 and "tool_result" in str(e.body):
+                logger.warning(f"Corrupted history for user {user_id}, clearing and retrying: {e}")
+                self.history_manager.clear_history(user_id)
+                result = await self.agent.run(
+                    user_prompt,
+                    deps=deps,
+                    message_history=[],
+                    usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+                )
+            else:
+                logger.error(f"Agent run failed for user {user_id} after {time.monotonic() - t0:.1f}s: {e}", exc_info=True)
+                raise
         except Exception as e:
-            logger.error(f"Agent run failed for user {user_id}: {e}", exc_info=True)
+            logger.error(f"Agent run failed for user {user_id} after {time.monotonic() - t0:.1f}s: {e}", exc_info=True)
             raise
 
         response_text = result.output
+        logger.info(f"Agent run completed for user {user_id} in {time.monotonic() - t0:.1f}s")
 
         # Log tool calls from this run
         tool_calls = [
@@ -182,8 +199,16 @@ class AgentService:
             "num_turns": None,
         }
 
+    def _resolve_summary_model(self) -> str:
+        """Resolve the model string for summary generation.
+
+        Uses OPENROUTER_SUMMARY_MODEL if set, otherwise falls back to main model.
+        """
+        model = self.config.openrouter_summary_model or self.config.openrouter_model
+        return f"openrouter:{model}"
+
     async def _generate_summary(self, user_id: int) -> Optional[str]:
-        """Generate a brief summary of recent conversation using Anthropic Haiku."""
+        """Generate a brief summary of recent conversation."""
         messages = self.conversation_repo.get_recent_messages(user_id, limit=SUMMARY_MESSAGES_LIMIT)
         if not messages:
             return None
@@ -194,23 +219,24 @@ class AgentService:
             conv_lines.append(f"{role}: {msg.message_content[:500]}")
         conversation_text = "\n".join(conv_lines)
 
+        prompt = (
+            "Summarize this conversation in 2-3 sentences in the same language "
+            "the conversation is in. Focus on key topics, decisions, and important context.\n\n"
+            f"{conversation_text}"
+        )
+
         try:
-            import anthropic
-            client = anthropic.AsyncAnthropic()
-            response = await client.messages.create(
-                model="claude-haiku-4-5-20251001",
-                max_tokens=300,
-                messages=[{
-                    "role": "user",
-                    "content": (
-                        "Summarize this conversation in 2-3 sentences in the same language "
-                        "the conversation is in. Focus on key topics, decisions, and important context.\n\n"
-                        f"{conversation_text}"
-                    ),
-                }],
+            summary_model = self._resolve_summary_model()
+            summary_agent = Agent(
+                summary_model,
+                model_settings={
+                    "temperature": 0.3,
+                    "extra_body": {"reasoning": {"enabled": False}},
+                },
             )
-            summary = response.content[0].text
-            logger.info(f"Generated context summary for user {user_id}: {len(summary)} chars")
+            result = await summary_agent.run(prompt)
+            summary = result.output
+            logger.info(f"Generated context summary for user {user_id}: {len(summary)} chars (model={summary_model})")
             return summary
         except Exception as e:
             logger.error(f"Failed to generate summary for user {user_id}: {e}", exc_info=True)
@@ -229,7 +255,11 @@ class AgentService:
         logger.info(f"Starting context preservation for user {user_id}")
 
         try:
+            t0 = time.monotonic()
             summary = await self._generate_summary(user_id)
+            t1 = time.monotonic()
+            logger.info(f"Context preservation summary took {t1 - t0:.1f}s for user {user_id}")
+
             if not summary:
                 logger.info(f"No conversation history to preserve for user {user_id}")
                 return
@@ -255,6 +285,8 @@ class AgentService:
                 message_history=[],
                 usage_limits=UsageLimits(request_limit=5),
             )
+            t2 = time.monotonic()
+            logger.info(f"Context preservation agent.run took {t2 - t1:.1f}s for user {user_id}")
 
             response_text = result.output
 
@@ -266,7 +298,7 @@ class AgentService:
                 chat_id = user_id
                 await send_formatted_message(bot, chat_id, response_text)
 
-            logger.info(f"Context preservation complete for user {user_id}")
+            logger.info(f"Context preservation complete for user {user_id} (total {t2 - t0:.1f}s)")
 
         except Exception as e:
             logger.error(f"Context preservation failed for user {user_id}: {e}", exc_info=True)

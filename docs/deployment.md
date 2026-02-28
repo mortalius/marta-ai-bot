@@ -32,13 +32,12 @@ docker login
 ```bash
 sudo mkdir -p /opt/mortaibot/data
 sudo mkdir -p /opt/mortaibot/logs
-sudo mkdir -p /opt/mortaibot/claude-sessions
 
 # Create .env with secrets
 sudo tee /opt/mortaibot/.env << 'EOF'
 TELEGRAM_BOT_TOKEN=<token>
-ANTHROPIC_API_KEY=<key>
-CLAUDE_MODEL=claude-haiku-4-5-20251001
+OPENROUTER_API_KEY=<key>
+OPENROUTER_MODEL=anthropic/claude-haiku-4.5
 TAVILY_API_KEY=<key>
 NEXARA_API_KEY=<key>
 ADMIN_PASSWORD=<password>
@@ -50,9 +49,7 @@ sudo chmod 600 /opt/mortaibot/.env
 Or copy from local machine using justfile:
 
 ```bash
-just deploy-all        # copies .env, database, and claude sessions
-just deploy-env        # copies only .env and database
-just deploy-sessions   # copies only claude SDK sessions
+just deploy-env   # copies .env and database
 ```
 
 ## 4. Create systemd unit
@@ -80,7 +77,6 @@ ExecStart=/usr/bin/docker run --rm \
     --env-file /opt/mortaibot/.env \
     -v /opt/mortaibot/data:/app/data \
     -v /opt/mortaibot/logs:/app/logs \
-    -v /opt/mortaibot/claude-sessions:/root/.claude \
     -p 8080:8080 \
     mortalius/mortaibot:latest
 
@@ -103,10 +99,20 @@ sudo systemctl status mortaibot
 sudo journalctl -u mortaibot -f
 ```
 
-## 6. Useful commands
+## 6. Deploy workflow
+
+From your local machine with `just`:
 
 ```bash
-# Update image and restart
+just deploy          # build + push + restart remote service
+just deploy-status   # check remote service status + recent logs
+just deploy-logs     # tail remote logs live
+```
+
+## 7. Useful commands
+
+```bash
+# Manual update and restart
 sudo systemctl restart mortaibot
 
 # Logs (systemd)
@@ -126,10 +132,9 @@ cp /opt/mortaibot/data/bot_database.db /opt/mortaibot/data/bot_database.db.bak_$
 | `/opt/mortaibot/.env` | env-file | Bot configuration and secrets |
 | `/opt/mortaibot/data/` | `/app/data` | SQLite database |
 | `/opt/mortaibot/logs/` | `/app/logs` | Application logs |
-| `/opt/mortaibot/claude-sessions/` | `/root/.claude` | Claude Agent SDK session files (conversation history) |
 
 ## Important notes
 
-- **Claude SDK sessions** are stored as local files in `~/.claude/`. Without the volume, sessions are lost on container restart and stale session IDs in DB cause `ProcessError: exit code 1`. The bot handles this gracefully by falling back to a fresh session, but mounting the volume preserves conversation history across restarts.
 - **Only one bot instance** can poll Telegram at a time. Stop local dev before starting remote, or vice versa.
 - **Admin dashboard** is exposed on port 8080. Consider adding a reverse proxy (nginx/caddy) with TLS for production.
+- **Database persistence** — SQLite DB lives in `/opt/mortaibot/data/`. Without the volume mount, data is lost on container restart.

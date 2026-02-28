@@ -1,4 +1,6 @@
 set dotenv-load
+set dotenv-filename := ".env.dev"
+
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Project metadata
@@ -9,7 +11,7 @@ registry := env("DOCKER_REGISTRY", "mortalius")
 image    := registry + "/" + project
 
 # Remote server
-ssh_key  := "../../../id_rsa.mort"
+ssh_key  := "../../id_rsa.mort"
 ssh_host := env("DEPLOY_HOST", "claude@72.56.108.191")
 tag      := `git rev-parse --short HEAD 2>/dev/null || echo "latest"`
 
@@ -19,105 +21,62 @@ tag      := `git rev-parse --short HEAD 2>/dev/null || echo "latest"`
 default:
     @just --list
 
-# --- Local development ---
+### --- Local development ---
 
 # Run bot locally (no Docker)
-run:
+run-dev:
     uv run python -m src.main
 
-# Sync dependencies
-sync:
-    uv sync
-
-# Add a dependency
-add *packages:
-    uv add {{ packages }}
-
-# Lint with ruff
-lint:
-    uv run ruff check src/
-
-# Format with black
-fmt:
-    uv run black src/
-
-# Run tests
-test *args:
-    uv run pytest {{ args }}
-
-# --- Docker ---
+### --- Build & deploy ---
 
 # Build Docker image (tagged with git sha + latest)
 build:
     docker build -t {{ image }}:{{ tag }} -t {{ image }}:latest .
 
-# Run container (foreground, for debugging)
-up:
-    docker compose up --build
-
-# Run container in background
-upd:
-    docker compose up --build -d
-
-# Stop container
-down:
-    docker compose down
-
-# Restart container
-restart:
-    docker compose restart
-
-# Show live logs
-logs *args:
-    docker compose logs -f {{ args }}
-
-# Open shell inside running container
-shell:
-    docker exec -it {{ project }} bash
-
-# Show container status
-status:
-    docker compose ps
-
-# Remove image and all stopped containers
-clean:
-    docker compose down --rmi local --volumes --remove-orphans 2>/dev/null || true
-    docker image rm {{ image }}:latest {{ image }}:{{ tag }} 2>/dev/null || true
-
-# --- Registry ---
-
 # Push image to registry (build + push)
 push: build
     docker push {{ image }}:{{ tag }}
     docker push {{ image }}:latest
+    @echo "Pushed {{ image }}:{{ tag }} and {{ image }}:latest to registry"
 
 # Pull latest image from registry
 pull:
     docker pull {{ image }}:latest
 
-# --- Deploy ---
+# Copy .env.prod and database to remote server
+# deploy-env:
+#     sudo scp -i {{ ssh_key }} .env.prod {{ ssh_host }}:/opt/mortaibot/.env
+#     sudo scp -i {{ ssh_key }} data/bot_database.db {{ ssh_host }}:/opt/mortaibot/data/
+#     @echo "Copied .env.prod and database to remote server"
 
-# Copy .env and database to remote server
-deploy-env:
-    sudo scp -i {{ ssh_key }} .env {{ ssh_host }}:/opt/mortaibot/.env
-    sudo scp -i {{ ssh_key }} data/bot_database.db {{ ssh_host }}:/opt/mortaibot/data/
+# Full deploy: build, push, copy .env and database, restart remote service
+deploy-full: push
+    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
+    @echo "Deployed {{ image }}:{{ tag }} and restarted service"
 
-# Copy Claude SDK sessions from local ~/.claude to remote server
-deploy-sessions:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    slug=$(pwd | sed 's|^/||; s|[/_]|-|g')
-    src="$HOME/.claude/projects/-${slug}"
-    if [ ! -d "$src" ]; then
-        echo "No local sessions found at $src"
-        exit 1
-    fi
-    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "mkdir -p /opt/mortaibot/claude-sessions/projects/-app"
-    sudo rsync -az --delete -e "ssh -i {{ ssh_key }}" "$src/" {{ ssh_host }}:/opt/mortaibot/claude-sessions/projects/-app/
-    echo "Sessions synced → remote /opt/mortaibot/claude-sessions/projects/-app/"
+# Copy only .env.prod to remote server (for config updates without redeploying image)
+deploy-env-prod:
+    sudo scp -i {{ ssh_key }} .env.prod {{ ssh_host }}:/opt/mortaibot/.env
+    @echo "Copied .env.prod to remote server"
 
-# Full deploy: env + database + sessions
-deploy-all: deploy-env deploy-sessions
+# Show remote service status and recent logs
+deploy-status:
+    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl status mortaibot; echo '---'; sudo journalctl -u mortaibot --no-pager -n 20"
+
+# Show remote live logs
+remote-logs:
+    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo journalctl -u mortaibot -f"
+
+remote-restart:
+    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
+    @echo "Restarted remote service"
+    just remote-logs
+
+# Forward remote admin dashboard to localhost:8080
+remote-webadmin:
+    @echo "Forwarding remote :8080 → http://localhost:8080  (Ctrl+C to stop)"
+    sudo ssh -i {{ ssh_key }} -L 8080:localhost:8080 {{ ssh_host }} -N
+
 
 # --- Database ---
 

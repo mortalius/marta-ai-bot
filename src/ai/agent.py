@@ -4,6 +4,7 @@ from pydantic_ai import Agent, RunContext
 
 from .deps import BotDeps
 from .prompts import build_system_prompt, AVAILABLE_PERSONAS, HIDDEN_PERSONAS, PERSONAS_DIR
+from ..utils.config import Config
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -26,15 +27,21 @@ def _log_loaded_personas() -> None:
         logger.warning("Missing persona files: %s", ", ".join(missing))
 
 
-def create_agent(model: str) -> Agent[BotDeps]:
+def create_agent(config: Config) -> Agent[BotDeps]:
     """Create the shared Agent singleton.
 
     Dynamic @agent.instructions reads persona + memory fresh on every run(),
     so persona/memory changes take effect immediately without session restart.
     """
+    model = f"openrouter:{config.openrouter_model}"
+
     agent = Agent(
-        f"anthropic:{model}",
+        model,
         deps_type=BotDeps,
+        model_settings={
+            "temperature": config.openrouter_temperature,
+            "extra_body": {"reasoning": {"enabled": config.openrouter_reasoning}},
+        },
     )
 
     @agent.instructions
@@ -60,5 +67,5 @@ def create_agent(model: str) -> Agent[BotDeps]:
     register_tools(agent)
 
     _log_loaded_personas()
-    logger.info(f"Agent created with model anthropic:{model}")
+    logger.info(f"Agent created with model {model}")
     return agent

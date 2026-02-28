@@ -52,6 +52,14 @@ src/
 
 ## Core Architecture
 
+### OpenRouter Provider
+
+All models are accessed via [OpenRouter](https://openrouter.ai), configured with `OPENROUTER_API_KEY` and `OPENROUTER_MODEL`. This gives access to models from multiple vendors (Claude, Grok, Gemini, etc.) through a single API.
+
+Two model roles:
+1. **Main model** (`OPENROUTER_MODEL`) — chat + tool calling
+2. **Summary model** (`OPENROUTER_SUMMARY_MODEL`, optional) — lightweight summaries for context preservation on persona switch. Falls back to main model if not set.
+
 ### Agent Singleton
 
 A single `Agent[BotDeps]` instance is created at startup via `create_agent()` in `src/ai/agent.py`. The agent is shared across all users — per-user state comes from:
@@ -61,7 +69,7 @@ A single `Agent[BotDeps]` instance is created at startup via `create_agent()` in
 3. **`@agent.instructions`** — dynamic callback that rebuilds the system prompt from the user's current persona and memory on every call
 
 ```python
-agent = Agent("anthropic:{model}", deps_type=BotDeps)
+agent = Agent("openrouter:{model}", deps_type=BotDeps)
 
 @agent.instructions
 def build_instructions(ctx: RunContext[BotDeps]) -> str:
@@ -81,7 +89,7 @@ All services are wired manually in `src/main.py` → `TelegramAIBot.initialize()
 DatabaseManager → session
   → UserRepository, ConversationRepository, UserMemoryRepository,
     TriggerRepository, NoteRepository, MessageHistoryRepository
-    → create_agent(model) → Agent[BotDeps]
+    → create_agent(config) → Agent[BotDeps]
     → HistoryManager(config, user_repo, memory_repo, history_repo)
       → AgentService(config, agent, history_manager, conversation_repo, user_repo)
         → create_message_handler(agent_service, user_repo, config, message_buffer)

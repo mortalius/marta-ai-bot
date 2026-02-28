@@ -25,17 +25,8 @@ Called once in `main.py` at startup.
 | Env Var | Field | Notes |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | `telegram_bot_token` | Telegram Bot API token |
-| `ANTHROPIC_API_KEY` | `anthropic_api_key` | Also accepts `CLAUDE_API_KEY` (legacy) |
-
-### Claude API
-
-| Env Var | Default | Field |
-|---|---|---|
-| `ANTHROPIC_MODEL` | `claude-sonnet-4-5-20250929` | `claude_model` |
-| `ANTHROPIC_MAX_TOKENS` | `4096` | `claude_max_tokens` |
-| `ANTHROPIC_TEMPERATURE` | `0.7` | `claude_temperature` |
-
-Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy prefixes).
+| `OPENROUTER_API_KEY` | `openrouter_api_key` | OpenRouter API key |
+| `OPENROUTER_MODEL` | `openrouter_model` | Model ID (e.g. `anthropic/claude-haiku-4.5`, `x-ai/grok-4.1-fast`, `google/gemini-3-flash-preview`) |
 
 ### Database
 
@@ -54,6 +45,14 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 | `LOG_FILE` | `logs/telegram_bot.log` | `log_file` |
 | `MESSAGE_BUFFER_DELAY_MS` | `500` | `message_buffer_delay_ms` (0 disables) |
 | `ALLOWED_USER_IDS` | None | `allowed_user_ids` (comma-separated ints) |
+
+### OpenRouter (Optional)
+
+| Env Var | Default | Field |
+|---|---|---|
+| `OPENROUTER_TEMPERATURE` | `0.7` | `openrouter_temperature` — sampling temperature (0.0–2.0) |
+| `OPENROUTER_REASONING` | `false` | `openrouter_reasoning` — enable reasoning/thinking for models that support it (passed as `reasoning.enabled` in OpenRouter extra_body) |
+| `OPENROUTER_SUMMARY_MODEL` | None | `openrouter_summary_model` — separate model for summaries/context preservation. Falls back to main `OPENROUTER_MODEL` if not set. |
 
 ### Tools
 
@@ -120,16 +119,16 @@ Also accepts `CLAUDE_MODEL`, `CLAUDE_MAX_TOKENS`, `CLAUDE_TEMPERATURE` (legacy p
 ## Validation
 
 `Config.validate()` checks:
-- Token and API key are not empty
-- `claude_max_tokens > 0`
-- `claude_temperature` in `[0.0, 1.0]`
+- `telegram_bot_token` is not empty
+- `openrouter_api_key` is not empty
+- `openrouter_model` is not empty
+- `openrouter_temperature` in `[0.0, 2.0]`
 - `message_buffer_delay_ms >= 0`
 - `log_level` is valid (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)
 - `history_max_messages >= 10`
 
 ## Gotchas
 
-- **Legacy prefix fallback**: `ANTHROPIC_*` is preferred, `CLAUDE_*` is legacy -- both work but don't mix them
 - **DATABASE_PATH vs DATABASE_URL**: If both set, `DATABASE_URL` wins
 - **ALLOWED_USER_IDS**: Invalid format (non-integers) raises `ValueError` at startup
 - **ADMIN_PASSWORD**: If not set, random one generated and printed to console

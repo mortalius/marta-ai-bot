@@ -33,10 +33,11 @@ HistoryManager(config, user_repo, memory_repo, history_repo)
 2. Load JSON from DB via `history_repo.get_history_json()`
 3. Deserialize with `ModelMessagesTypeAdapter.validate_json()`
 4. On deserialization failure, start fresh (empty list)
-5. Cache and return
+5. Sanitize: if first message has orphaned tool results, scan forward to valid boundary via `_find_valid_start`
+6. Cache and return
 
 #### `save_message_history(user_id, messages)`
-1. Apply windowing: keep last `config.history_max_messages` messages
+1. Apply windowing: if exceeds `config.history_max_messages`, find the nearest valid start boundary via `_find_valid_start` (scans backward to avoid splitting tool exchanges)
 2. Update `_cache`
 3. Serialize via `pydantic_core.to_json()` and persist to DB
 
@@ -60,8 +61,18 @@ user sends message
     -> history_manager.save_message_history(user_id, result.all_messages())
 ```
 
-### Windowing
-pydantic-ai does not have built-in context compaction. Instead, `save_message_history()` applies a simple sliding window: if the message list exceeds `history_max_messages` (default 100), only the last N messages are kept. This prevents unbounded growth.
+### Windowing (Tool-Aware)
+pydantic-ai does not have built-in context compaction. Instead, `save_message_history()` applies a sliding window: if the message list exceeds `history_max_messages` (default 100), old messages are trimmed from the beginning.
+
+**Important:** The trim point is adjusted to land on a clean message boundary — a `ModelRequest` containing a `UserPromptPart`. This prevents orphaned `tool_result` blocks (whose corresponding `tool_use` was trimmed) from being sent to the API, which would cause a 400 error.
+
+The algorithm (`_find_valid_start`):
+1. Calculate ideal start: `len(messages) - max_messages`
+2. If it's already a valid boundary (ModelRequest with UserPromptPart), use it
+3. Otherwise scan **backward** to find the nearest valid boundary — this keeps slightly more messages than `max_messages` but preserves the full tool exchange
+4. Fallback: scan forward (drops orphaned prefix)
+
+On load (`get_message_history`), the same validation is applied to catch already-corrupted history from DB.
 
 ### Serialization Format
 Messages are stored in the `agent_message_history` table as a single JSON blob per user. The format is pydantic-ai's native `ModelMessage` list, serialized via `ModelMessagesTypeAdapter` / `pydantic_core.to_json()`. This preserves tool calls, tool results, and multi-part content (text + images).
@@ -119,6 +130,7 @@ This means memory updates and persona changes take effect on the very next messa
 
 - **No subprocess management**: `HistoryManager` is purely a data manager. The agent runs in-process.
 - **Windowing is lossy**: Old messages beyond the window are permanently discarded from the agent's context (but remain in the `conversations` table for analytics).
+- **Tool-aware trimming**: The window boundary is adjusted to avoid splitting tool call/result pairs. The actual message count may slightly exceed `history_max_messages` to preserve a complete tool exchange. With `agent_max_turns=25`, the overshoot is at most ~50 messages in the worst case (25 tool calls × 2 messages each).
 - **JSON blob size**: With 100 messages including tool calls, the JSON blob can grow to several hundred KB. Monitor DB size with many active users.
 - **Cache is per-process**: If running multiple bot instances (not currently supported), each would have its own cache and could overwrite each other's DB entries.
 - **Deserialization failures**: If `ModelMessage` format changes between pydantic-ai versions, old history blobs may fail to deserialize. The code handles this gracefully by starting fresh.

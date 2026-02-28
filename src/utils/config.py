@@ -12,15 +12,16 @@ class Config:
 
     # Required fields (must come first)
     telegram_bot_token: str
-    anthropic_api_key: str
+    openrouter_api_key: str
+    openrouter_model: str
 
     # Optional Telegram settings
     allowed_user_ids: Optional[List[int]] = None
 
-    # Claude API settings
-    claude_model: str = "claude-sonnet-4-5-20250929"
-    claude_max_tokens: int = 4096
-    claude_temperature: float = 0.7
+    # OpenRouter settings (optional)
+    openrouter_summary_model: Optional[str] = None
+    openrouter_temperature: float = 0.7
+    openrouter_reasoning: bool = False
 
     # Database settings
     database_url: str = "sqlite:///telegram_bot.db"
@@ -108,10 +109,13 @@ class Config:
         if not telegram_token:
             raise ValueError("TELEGRAM_BOT_TOKEN environment variable is required")
 
-        # Support both ANTHROPIC_API_KEY (preferred) and CLAUDE_API_KEY (legacy)
-        claude_key = os.getenv("ANTHROPIC_API_KEY") or os.getenv("CLAUDE_API_KEY")
-        if not claude_key:
-            raise ValueError("ANTHROPIC_API_KEY environment variable is required")
+        openrouter_key = os.getenv("OPENROUTER_API_KEY")
+        if not openrouter_key:
+            raise ValueError("OPENROUTER_API_KEY environment variable is required")
+
+        openrouter_model = os.getenv("OPENROUTER_MODEL")
+        if not openrouter_model:
+            raise ValueError("OPENROUTER_MODEL environment variable is required")
 
         # Parse allowed user IDs
         allowed_ids = None
@@ -124,12 +128,12 @@ class Config:
 
         return cls(
             telegram_bot_token=telegram_token,
-            anthropic_api_key=claude_key,
+            openrouter_api_key=openrouter_key,
+            openrouter_model=openrouter_model,
             allowed_user_ids=allowed_ids,
-            # Support both ANTHROPIC_* (preferred) and CLAUDE_* (legacy) prefixes
-            claude_model=os.getenv("ANTHROPIC_MODEL") or os.getenv("CLAUDE_MODEL", "claude-sonnet-4-5-20250929"),
-            claude_max_tokens=int(os.getenv("ANTHROPIC_MAX_TOKENS") or os.getenv("CLAUDE_MAX_TOKENS", "4096")),
-            claude_temperature=float(os.getenv("ANTHROPIC_TEMPERATURE") or os.getenv("CLAUDE_TEMPERATURE", "0.7")),
+            openrouter_summary_model=os.getenv("OPENROUTER_SUMMARY_MODEL"),
+            openrouter_temperature=float(os.getenv("OPENROUTER_TEMPERATURE", "0.7")),
+            openrouter_reasoning=os.getenv("OPENROUTER_REASONING", "false").lower() in ("true", "1", "yes"),
             database_url=os.getenv("DATABASE_URL") or f"sqlite:///{os.getenv('DATABASE_PATH', 'data/bot_database.db')}",
             log_level=os.getenv("LOG_LEVEL", "INFO"),
             log_file=os.getenv("LOG_FILE", "logs/telegram_bot.log"),
@@ -167,14 +171,14 @@ class Config:
         if not self.telegram_bot_token:
             raise ValueError("Telegram bot token cannot be empty")
 
-        if not self.anthropic_api_key:
-            raise ValueError("Anthropic API key cannot be empty")
+        if not self.openrouter_api_key:
+            raise ValueError("OpenRouter API key cannot be empty")
 
-        if self.claude_max_tokens <= 0:
-            raise ValueError("Claude max tokens must be positive")
+        if not self.openrouter_model:
+            raise ValueError("OpenRouter model cannot be empty")
 
-        if not 0.0 <= self.claude_temperature <= 1.0:
-            raise ValueError("Claude temperature must be between 0.0 and 1.0")
+        if not 0.0 <= self.openrouter_temperature <= 2.0:
+            raise ValueError("OpenRouter temperature must be between 0.0 and 2.0")
 
         if self.message_buffer_delay_ms < 0:
             raise ValueError("Message buffer delay must be >= 0 (0 disables buffering)")

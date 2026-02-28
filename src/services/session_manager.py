@@ -3,7 +3,10 @@
 import json
 from typing import Dict, List, Optional, Set
 
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
+from pydantic_ai.messages import (
+    ModelMessage, ModelMessagesTypeAdapter,
+    ModelRequest, UserPromptPart,
+)
 from pydantic_core import to_json
 
 from ..database.repository import (
@@ -51,14 +54,63 @@ class HistoryManager:
             logger.warning(f"Failed to deserialize history for user {user_id}: {e}, starting fresh")
             messages = []
 
+        # Sanitize: ensure history starts at a valid boundary (no orphaned tool results)
+        if messages and not self._is_valid_start(messages[0]):
+            start = self._find_valid_start(messages, 0)
+            if start > 0:
+                logger.warning(f"Skipped {start} orphaned messages at start of history for user {user_id}")
+                messages = messages[start:]
+
         self._cache[user_id] = messages
         return messages
 
+    @staticmethod
+    def _is_valid_start(msg: ModelMessage) -> bool:
+        """Check if a message is a valid conversation start point.
+
+        A valid start is a ModelRequest containing a UserPromptPart —
+        i.e. a genuine user message, not an orphaned tool result.
+        """
+        return isinstance(msg, ModelRequest) and any(
+            isinstance(p, UserPromptPart) for p in msg.parts
+        )
+
+    @classmethod
+    def _find_valid_start(cls, messages: List[ModelMessage], ideal_start: int) -> int:
+        """Find the nearest valid start index by scanning backward from ideal_start.
+
+        Scans backward to include the full tool exchange, preserving maximum
+        context. Falls back to scanning forward if no clean boundary is found
+        behind (shouldn't happen in practice).
+        """
+        # Already a valid start?
+        if ideal_start < len(messages) and cls._is_valid_start(messages[ideal_start]):
+            return ideal_start
+
+        # Scan backward — keeps MORE messages to land on clean boundary
+        for i in range(ideal_start - 1, -1, -1):
+            if cls._is_valid_start(messages[i]):
+                return i
+
+        # Fallback: scan forward — drops orphaned prefix
+        for i in range(ideal_start + 1, len(messages)):
+            if cls._is_valid_start(messages[i]):
+                return i
+
+        return ideal_start
+
     def save_message_history(self, user_id: int, messages: List[ModelMessage]) -> None:
-        """Save message history with windowing (keep last N messages)."""
+        """Save message history with windowing (keep last N messages).
+
+        Trims from the beginning, but adjusts the cut point to land on a
+        clean boundary (a ModelRequest with UserPromptPart) so that no
+        orphaned tool_result blocks are left without their tool_use.
+        """
         max_messages = self.config.history_max_messages
         if len(messages) > max_messages:
-            messages = messages[-max_messages:]
+            ideal_start = len(messages) - max_messages
+            start = self._find_valid_start(messages, ideal_start)
+            messages = messages[start:]
 
         self._cache[user_id] = messages
 
