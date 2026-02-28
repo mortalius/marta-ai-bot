@@ -39,7 +39,8 @@ src/
 │   └── message_buffer.py       # Per-user debounce (merge rapid-fire messages)
 ├── services/
 │   ├── session_manager.py      # HistoryManager — per-user message history cache + DB persistence
-│   ├── agent_service.py        # Main orchestrator (query → agent.run() → response)
+│   ├── agent_service.py        # Main orchestrator (query → agent.iter() → response with progress tracking)
+│   ├── progress_tracker.py     # Tool progress emoji tracker for Telegram status messages
 │   └── trigger_scheduler.py    # Background scheduler for proactive triggers
 ├── tools/
 │   └── mcp_tools.py            # Native @agent.tool functions (16 tools)
@@ -131,7 +132,10 @@ Telegram update
       → [timer expires] → _process_buffered()
         → agent_service.process_message(text)
           → history_manager.get_message_history(user_id)
-          → agent.run(user_prompt, deps=BotDeps, message_history=history)
+          → ToolProgressTracker.start() → sends 💭 to chat
+          → agent.iter(user_prompt, deps=BotDeps, message_history=history)
+            → on each CallToolsNode: tracker.track_tool() → updates emoji status
+          → ToolProgressTracker.finish() → deletes status message
           → history_manager.save_message_history(user_id, result.all_messages())
           → conversation_repo.add_message() (backup + analytics)
         → _send_response_with_images()
@@ -193,6 +197,22 @@ TriggerScheduler._run_loop() (every 30s)
 4. `updater.stop()` → `application.stop()` → `application.shutdown()`
 5. Close DB sessions (main + scheduler)
 
+## Tool Progress Tracking
+
+When the agent processes a message, a `ToolProgressTracker` shows real-time emoji status in the Telegram chat:
+
+1. **Start**: Sends a `💭` (thinking) message before agent iteration begins
+2. **Tool calls**: As `agent.iter()` yields `CallToolsNode` nodes, each `ToolCallPart` triggers an emoji update (e.g., `🌤 checking weather...`, `🌤🔍 searching the web...`)
+3. **Finish**: The status message is deleted once the agent completes (in a `finally` block)
+
+Key properties:
+- **Non-blocking**: All Telegram API errors are caught and logged — the tracker never breaks the main flow
+- **Rate-limited**: Minimum 1 second between message edits to respect Telegram API limits
+- **Optional**: Tracker is only created when `bot` and `chat_id` are available (skipped for trigger context)
+- **Centralized**: Uses `agent.iter()` graph iteration instead of decorating individual tools
+
+Emoji mapping is defined in `TOOL_EMOJI_MAP` in `src/services/progress_tracker.py`.
+
 ## Error Handling
 - **Telegram**: Global error handler in `TelegramAIBot._error_handler()` — logs + sends generic message to user
 - **Agent errors**: Caught in `AgentService.process_message()`, re-raised to handler which sends user-friendly message
@@ -214,5 +234,6 @@ TriggerScheduler._run_loop() (every 30s)
 | Message buffer (debounce) | [message-buffer.md](message-buffer.md) |
 | Response formatting | [formatting.md](formatting.md) |
 | Scheduled triggers | [triggers.md](triggers.md) |
+| Tool progress tracking | [progress-tracking.md](progress-tracking.md) |
 | Admin dashboard | [admin-dashboard.md](admin-dashboard.md) |
 | Logging | [logging.md](logging.md) |

@@ -94,6 +94,7 @@ src/
 ├── services/
 │   ├── session_manager.py      # HistoryManager — per-user message history with DB persistence
 │   ├── agent_service.py        # Main orchestrator (query → response via pydantic-ai Agent)
+│   ├── progress_tracker.py     # Tool progress emoji tracker for Telegram status messages
 │   ├── approval_manager.py     # Tool approval via Telegram inline buttons
 │   └── trigger_scheduler.py    # Background scheduler for proactive triggers
 ├── tools/
@@ -122,6 +123,7 @@ Detailed docs for each subsystem. **Read the relevant spec before modifying that
 | Message buffer (debounce) | [docs/message-buffer.md](docs/message-buffer.md) | `bot/message_buffer.py` |
 | Response formatting | [docs/formatting.md](docs/formatting.md) | `utils/formatter.py`, `utils/telegram.py` |
 | Scheduled triggers | [docs/triggers.md](docs/triggers.md) | `database/models.py`, `tools/mcp_tools.py`, `services/trigger_scheduler.py` |
+| Tool progress tracking | [docs/progress-tracking.md](docs/progress-tracking.md) | `services/progress_tracker.py`, `services/agent_service.py` |
 | Admin dashboard | [docs/admin-dashboard.md](docs/admin-dashboard.md) | `admin/` |
 | Logging | [docs/logging.md](docs/logging.md) | `utils/logger.py` |
 

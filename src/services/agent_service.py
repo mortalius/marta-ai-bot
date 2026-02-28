@@ -6,9 +6,10 @@ from typing import Any, Dict, List, Optional
 
 from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse
+from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, ToolCallPart
 
 from ..ai.deps import BotDeps
+from .progress_tracker import ToolProgressTracker
 from .session_manager import HistoryManager
 from ..database.repository import ConversationRepository, UserRepository
 from ..utils.config import Config
@@ -125,15 +126,26 @@ class AgentService:
 
         logger.trace("User prompt for %s: %s", user_id, user_prompt if not image_data else f"[image + text] {text}")
 
-        # Run agent
+        # Run agent with progress tracking
+        tracker = ToolProgressTracker(deps.bot, deps.chat_id) if deps.bot and deps.chat_id else None
         t0 = time.monotonic()
         try:
-            result = await self.agent.run(
+            if tracker:
+                await tracker.start()
+
+            async with self.agent.iter(
                 user_prompt,
                 deps=deps,
                 message_history=history,
                 usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
-            )
+            ) as agent_run:
+                async for node in agent_run:
+                    if Agent.is_call_tools_node(node):
+                        for part in node.model_response.parts:
+                            if isinstance(part, ToolCallPart) and tracker:
+                                await tracker.track_tool(part.tool_name)
+
+            result = agent_run.result
         except ModelHTTPError as e:
             if e.status_code == 400 and "tool_result" in str(e.body):
                 logger.warning(f"Corrupted history for user {user_id}, clearing and retrying: {e}")
@@ -150,6 +162,9 @@ class AgentService:
         except Exception as e:
             logger.error(f"Agent run failed for user {user_id} after {time.monotonic() - t0:.1f}s: {e}", exc_info=True)
             raise
+        finally:
+            if tracker:
+                await tracker.finish()
 
         response_text = result.output
         logger.info(f"Agent run completed for user {user_id} in {time.monotonic() - t0:.1f}s")
