@@ -1,6 +1,6 @@
 # Core Dependencies
 python-telegram-bot==21.0
-pydantic-ai-slim[openrouter]>=1.0.0
+pydantic-ai-slim[openrouter]~=1.60
 python-dotenv==1.0.1
 
 # Database

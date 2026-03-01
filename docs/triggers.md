@@ -4,42 +4,54 @@
 
 ## Overview
 
-Scheduled triggers allow the bot to proactively send messages or perform actions at specified times. The agent creates triggers via MCP tools, and a scheduler fires them when due.
+Scheduled triggers allow the bot to proactively send messages or perform actions at specified times. The agent creates triggers via tools, and a background scheduler fires them when due.
+
+## Terminology
+
+- **Trigger** — any scheduled action (generic term)
+- **Reminder** — trigger subtype: delivers a fixed message as-is at fire time. No LLM call, cheap. DB `action_type = "send_message"`
+- **Task** — trigger subtype: wakes up the agent with an instruction. Full LLM call with tool access. DB `action_type = "agent_process"`
 
 ## Architecture
 
 ```
 User asks "Remind me at 9am"
-  → Agent calls create_trigger MCP tool
+  → Agent calls create_trigger_reminder tool
     → TriggerRepository.create_trigger() — stores in DB
       → Scheduler polls get_due_triggers() every N seconds
-        → Fire: send_message (direct text) or agent_process (wake agent)
+        → Fire: reminder (direct text) or task (wake agent)
 ```
 
-## Action Types
+## Trigger Types
 
-### `send_message`
-Sends exact `action_payload` text at fire time. No LLM call, cheap. **Preferred for simple reminders.**
+### Reminder (`send_message`)
+Sends exact message text at fire time. No LLM call, cheap. **Preferred for simple reminders, notifications, greetings.**
 
-### `agent_process`
-Wakes up the agent to think and respond using `action_payload` as prompt. Uses the **main agent** with **full conversation history** — the trigger runs as a continuation of the user's conversation. The agent sees all previous messages (including results of earlier trigger runs), enabling it to avoid repeating information. History is saved back after each run. Uses tools (web search, etc.), costs money. **Use when agent needs to actively do something** (e.g., "search for news on AI", "check weather and tell me").
+### Task (`agent_process`)
+Wakes up the agent to think and respond using the instruction as prompt. Uses the **main agent** with **full conversation history** — the trigger runs as a continuation of the user's conversation. The agent sees all previous messages (including results of earlier trigger runs), enabling it to avoid repeating information. History is saved back after each run. Uses tools (web search, etc.), costs money. **Use when agent needs to actively do something** (e.g., "search for news on AI", "check weather and tell me").
 
-## MCP Tools
+## Agent Tools
 
-### create_trigger
+### create_trigger_reminder
 ```
-Args: name, action_type, action_payload, fire_at_iso, cron_expression
+Args: name, message, fire_at_iso, cron_expression
 ```
+Creates a reminder trigger (`action_type = "send_message"`).
 
-Validations:
-- `action_type` must be `"send_message"` or `"agent_process"`
+### create_trigger_task
+```
+Args: name, instruction, fire_at_iso, cron_expression
+```
+Creates a task trigger (`action_type = "agent_process"`).
+
+### Common validations (both tools):
 - `fire_at_iso` — UTC ISO 8601 datetime. Agent must convert user's local time to UTC.
 - `cron_expression` — 5-field cron. Validated via `croniter`. Minimum interval enforced.
 - Per-user limit: `config.trigger_max_per_user` (default 20)
 - Cron minimum interval: `config.trigger_min_cron_interval_minutes` (default 30)
 
 ### list_triggers
-No args. Returns all active triggers for the user with ID, name, type, next fire time, cron, fire count.
+No args. Returns all active triggers (reminders and tasks) for the user with ID, name, type, next fire time, cron, fire count.
 
 ### cancel_trigger
 ```
@@ -173,8 +185,9 @@ scheduler_trigger_repo = TriggerRepository(self._scheduler_session)
 - **Cron interval enforcement**: Cron expressions with intervals < `TRIGGER_MIN_CRON_INTERVAL_MINUTES` are rejected
 - **Crash recovery**: `recover_stale_firing()` resets triggers stuck in `"firing"` status after process crash
 - **Per-user limit**: Creating triggers beyond `TRIGGER_MAX_PER_USER` returns error to agent
-- **`send_message` vs `agent_process`**: Agent should prefer `send_message` for simple text reminders (cheaper)
+- **Reminder vs Task**: Agent should prefer `create_trigger_reminder` for simple text (cheaper) and `create_trigger_task` only when tools/thinking are needed
 - **Separate DB session**: Scheduler uses its own SQLAlchemy session to avoid contention with message handlers
 - **Sequential processing**: Triggers fire one at a time within a cycle. If a trigger takes >30s, the next cycle starts late.
 - **Shared history**: `agent_process` uses the main `HistoryManager` — trigger messages are saved back and become part of the conversation. This enables context continuity but means trigger output appears in user's history.
 - **User blocked bot**: `Forbidden` exception deactivates the trigger (no retry)
+- **Send failure retries**: If message delivery fails (network error, Telegram API issue), the action method raises `RuntimeError` which propagates to `_check_and_fire`. The error is recorded via `mark_fired(error=...)`. For recurring triggers this computes `next_fire_at` — the trigger gets another chance on the next cron cycle. For one-shot triggers, `mark_fired` deactivates them (no `next_fire_at`). Action methods never mutate `trigger.is_active` directly.

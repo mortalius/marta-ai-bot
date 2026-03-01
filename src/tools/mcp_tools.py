@@ -15,6 +15,59 @@ class UserDeniedError(Exception):
     """Raised when a user denies a tool approval request."""
 
 
+def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_type: str,
+                                  payload: str, fire_at_iso: str, cron_expression: str = "") -> str:
+    """Shared validation + creation for trigger tools. Returns formatted result string."""
+    from datetime import datetime as dt, timezone as tz
+
+    if not name.strip() or not payload.strip():
+        raise ModelRetry("name and payload are required")
+
+    config = ctx.deps.config
+    existing = ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
+    if len(existing) >= config.trigger_max_per_user:
+        raise ModelRetry(
+            f"Trigger limit reached ({config.trigger_max_per_user} active triggers). "
+            "Cancel some existing triggers first via cancel_trigger."
+        )
+
+    try:
+        fire_at = dt.fromisoformat(fire_at_iso.strip().replace("Z", "+00:00"))
+        if fire_at.tzinfo:
+            fire_at = fire_at.astimezone(tz.utc).replace(tzinfo=None)
+    except (ValueError, AttributeError):
+        raise ModelRetry(f"Invalid fire_at_iso: {fire_at_iso}")
+
+    cron_expr = cron_expression.strip() or None
+    if cron_expr:
+        try:
+            from croniter import croniter
+            cron = croniter(cron_expr)
+            t1 = cron.get_next(dt)
+            t2 = cron.get_next(dt)
+            interval_minutes = (t2 - t1).total_seconds() / 60
+            if interval_minutes < config.trigger_min_cron_interval_minutes:
+                raise ModelRetry(
+                    f"Cron interval too short ({interval_minutes:.0f}m). "
+                    f"Minimum is {config.trigger_min_cron_interval_minutes}m."
+                )
+        except (ValueError, KeyError) as e:
+            raise ModelRetry(f"Invalid cron: {e}")
+
+    trigger = ctx.deps.trigger_repo.create_trigger(
+        user_id=ctx.deps.user_id, name=name.strip(), action_type=action_type,
+        action_payload=payload.strip(), next_fire_at=fire_at, cron_expression=cron_expr,
+    )
+    type_label = "reminder" if action_type == "send_message" else "task"
+    logger.info("Trigger %s created: id=%s max_fires=%s", type_label, trigger.id, trigger.max_fires)
+    return (
+        f"Trigger #{trigger.id} created: '{name.strip()}'\n"
+        f"Type: {type_label}\n"
+        f"Next fire: {fire_at.strftime('%Y-%m-%d %H:%M')} UTC\n"
+        f"Recurring: {'yes (' + cron_expr + ')' if cron_expr else 'no (one-shot)'}"
+    )
+
+
 def register_tools(agent: Agent[BotDeps]) -> None:
     """Register all bot tools on the agent instance."""
 
@@ -324,119 +377,81 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     # ── Trigger tools ─────────────────────────────────────────────────
 
     @agent.tool
-    async def create_trigger(
+    async def create_trigger_reminder(
         ctx: RunContext[BotDeps],
         name: str,
-        action_type: str,
-        action_payload: str,
+        message: str,
         fire_at_iso: str,
         cron_expression: str = "",
     ) -> str:
-        """Create a scheduled trigger to send a message or perform an action at a specific time.
-        Use when user asks to be reminded, to receive scheduled updates, or to do something later.
+        """Create a reminder — delivers a fixed message at a scheduled time. No LLM call, cheap.
 
-        action_type — choose based on whether the task needs tools or just a static message:
+        Use for: reminders, notifications, greetings, any message where the exact text is known now.
+        Examples: "напомни купить молоко в 18:00", "говори доброе утро каждый день".
 
-        'send_message' (preferred, cheap — no LLM call):
-          Delivers action_payload as-is at fire time. Use for:
-          - Simple reminders: "напомни купить молоко в 18:00" → action_payload="Напоминание: купить молоко!"
-          - Fixed greetings: "говори доброе утро каждый день" → action_payload="Доброе утро! ☀️"
-          - Any trigger where the exact text is known in advance.
-
-        'agent_process' (costly — full LLM call with tools):
-          Wakes up the agent with action_payload as instruction. The agent can think, use tools (web search, weather, memory, etc.) and compose a dynamic response. Use for:
-          - Weather/news briefings: "каждое утро рассказывай погоду" → action_payload="Проверь погоду для пользователя и расскажи прогноз на сегодня"
-          - Research tasks: "каждый понедельник найди новости по AI" → action_payload="Найди главные новости по AI за последнюю неделю и сделай краткий обзор"
-          - Anything requiring fresh data, tool calls, or creative generation at fire time.
-
-        Rule of thumb: if the message text is fully known now → 'send_message'. If the agent needs to look something up or generate content at fire time → 'agent_process'.
-
-        fire_at_iso: UTC datetime in ISO 8601 format. CONVERT user's local time to UTC!
-        cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am UTC)
+        fire_at_iso: UTC datetime (ISO 8601). CONVERT user's local time to UTC!
+        cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am UTC).
         If user's timezone is not set, ask them first and use set_timezone.
 
         Args:
-            name: Short descriptive name for the trigger.
-            action_type: Either 'send_message' or 'agent_process'.
-            action_payload: For 'send_message' — the exact text to deliver. For 'agent_process' — instruction for the agent describing what to do.
-            fire_at_iso: UTC datetime in ISO 8601 format.
-            cron_expression: Optional 5-field cron expression for recurring triggers.
+            name: Short descriptive name.
+            message: The exact text to deliver at fire time.
+            fire_at_iso: When to fire, UTC datetime in ISO 8601 format.
+            cron_expression: Optional cron for recurring reminders.
         """
-        from datetime import datetime as dt, timezone as tz
+        return _validate_and_create_trigger(ctx, name, "send_message", message, fire_at_iso, cron_expression)
 
-        if action_type not in ("send_message", "agent_process"):
-            raise ModelRetry("action_type must be 'send_message' or 'agent_process'")
-        if not name.strip() or not action_payload.strip():
-            raise ModelRetry("name and action_payload are required")
+    @agent.tool
+    async def create_trigger_task(
+        ctx: RunContext[BotDeps],
+        name: str,
+        instruction: str,
+        fire_at_iso: str,
+        cron_expression: str = "",
+    ) -> str:
+        """Create a scheduled task — wakes up the agent at fire time to execute an instruction.
+        Full LLM call with access to all tools (web search, weather, memory, etc.).
 
-        config = ctx.deps.config
-        trigger_repo = ctx.deps.trigger_repo
-        user_id = ctx.deps.user_id
+        Use for: weather/news briefings, research, monitoring, anything that needs fresh data or thinking.
+        Examples: "каждое утро рассказывай погоду", "каждый понедельник обзор новостей по AI".
 
-        existing = trigger_repo.get_user_triggers(user_id, active_only=True)
-        if len(existing) >= config.trigger_max_per_user:
-            raise ModelRetry(
-                f"Trigger limit reached ({config.trigger_max_per_user} active triggers). "
-                "Cancel some existing triggers first."
-            )
+        fire_at_iso: UTC datetime (ISO 8601). CONVERT user's local time to UTC!
+        cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am UTC).
+        If user's timezone is not set, ask them first and use set_timezone.
 
-        try:
-            fire_at = dt.fromisoformat(fire_at_iso.strip().replace("Z", "+00:00"))
-            if fire_at.tzinfo:
-                fire_at = fire_at.astimezone(tz.utc).replace(tzinfo=None)
-        except (ValueError, AttributeError):
-            raise ModelRetry(f"Invalid fire_at_iso: {fire_at_iso}")
-
-        cron_expr = cron_expression.strip() or None
-        if cron_expr:
-            try:
-                from croniter import croniter
-                cron = croniter(cron_expr)
-                t1 = cron.get_next(dt)
-                t2 = cron.get_next(dt)
-                interval_minutes = (t2 - t1).total_seconds() / 60
-                if interval_minutes < config.trigger_min_cron_interval_minutes:
-                    raise ModelRetry(
-                        f"Cron interval too short ({interval_minutes:.0f}m). "
-                        f"Minimum is {config.trigger_min_cron_interval_minutes}m."
-                    )
-            except (ValueError, KeyError) as e:
-                raise ModelRetry(f"Invalid cron: {e}")
-
-        trigger = trigger_repo.create_trigger(
-            user_id=user_id, name=name.strip(), action_type=action_type,
-            action_payload=action_payload.strip(), next_fire_at=fire_at, cron_expression=cron_expr,
-        )
-        logger.info("Trigger created: id=%s max_fires=%s", trigger.id, trigger.max_fires)
-        return (
-            f"Trigger #{trigger.id} created: '{name.strip()}'\n"
-            f"Type: {action_type}\n"
-            f"Next fire: {fire_at.strftime('%Y-%m-%d %H:%M')} UTC\n"
-            f"Recurring: {'yes (' + cron_expr + ')' if cron_expr else 'no (one-shot)'}"
-        )
+        Args:
+            name: Short descriptive name.
+            instruction: What the agent should do at fire time (e.g. "Check weather and report forecast").
+            fire_at_iso: When to fire, UTC datetime in ISO 8601 format.
+            cron_expression: Optional cron for recurring tasks.
+        """
+        return _validate_and_create_trigger(ctx, name, "agent_process", instruction, fire_at_iso, cron_expression)
 
     @agent.tool
     async def list_triggers(ctx: RunContext[BotDeps]) -> str:
-        """List user's active scheduled triggers."""
+        """List user's active scheduled triggers (reminders and tasks).
+        Use when user asks about their reminders, scheduled tasks, or triggers."""
         triggers = ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
         if not triggers:
-            return "No active triggers."
+            return "No active triggers (reminders or tasks)."
+        type_label = {"send_message": "reminder", "agent_process": "task"}
         lines = []
         for t in triggers:
             rec = f"cron: {t.cron_expression}" if t.cron_expression else "one-shot"
             fired = f", fired {t.fire_count}x" if t.fire_count > 0 else ""
+            label = type_label.get(t.action_type, t.action_type)
             lines.append(
-                f"#{t.id} '{t.name}' [{t.action_type}] — next: "
+                f"#{t.id} '{t.name}' [{label}] — next: "
                 f"{t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC ({rec}{fired})"
             )
         return "\n".join(lines)
 
     @agent.tool
     async def cancel_trigger(ctx: RunContext[BotDeps], trigger_id: int) -> str:
-        """Cancel a scheduled trigger by its ID.
+        """Cancel a scheduled trigger (reminder or task) by its ID.
 
         Args:
-            trigger_id: The ID of the trigger to cancel.
+            trigger_id: The ID of the trigger to cancel (from list_triggers).
         """
         if ctx.deps.trigger_repo.cancel_trigger(trigger_id, ctx.deps.user_id):
             return f"Trigger #{trigger_id} cancelled."

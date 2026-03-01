@@ -41,11 +41,14 @@ Called once at agent creation time in `session_manager.py`.
 
 ### Trigger Tools
 
+Triggers are scheduled actions. Two subtypes: **reminders** (static message, no LLM) and **tasks** (agent wakes up with tools). See [triggers.md](triggers.md).
+
 | Tool | Args | Description |
 |---|---|---|
-| `create_trigger` | `name, action_type, action_payload, fire_at_iso, cron_expression` | Create scheduled trigger. `action_type`: `send_message` (delivers static text, no LLM call — for reminders) or `agent_process` (full LLM call with tools — for dynamic content like weather, news). See [triggers.md](triggers.md). |
-| `list_triggers` | -- | List user's active triggers. |
-| `cancel_trigger` | `trigger_id: int` | Cancel a trigger by ID. |
+| `create_trigger_reminder` | `name, message, fire_at_iso, cron_expression` | Create a reminder — delivers a fixed message at scheduled time. No LLM call, cheap. |
+| `create_trigger_task` | `name, instruction, fire_at_iso, cron_expression` | Create a scheduled task — wakes up the agent to execute an instruction with full tool access. |
+| `list_triggers` | -- | List user's active triggers (reminders and tasks). |
+| `cancel_trigger` | `trigger_id: int` | Cancel a trigger (reminder or task) by ID. |
 
 ### Note Tools
 
@@ -168,6 +171,6 @@ Some tools can require user confirmation before executing. When configured, the 
 - **`youtube_transcript` uses executor**: `YouTubeTranscriptApi` is sync, wrapped in `run_in_executor`
 - **`remember_fact` enforces limit**: raises `ModelRetry` if `memory_max_facts` reached, instructing agent to consolidate via `replace_memory`
 - **`replace_memory` enforces limit**: raises `ModelRetry` if new text exceeds `memory_max_facts` lines
-- **`create_trigger` validates**: per-user limit, cron interval minimum, ISO datetime parsing
+- **`create_trigger_reminder`/`create_trigger_task` validate**: per-user limit, cron interval minimum, ISO datetime parsing
 - **`show_note` direct send**: Uses `send_formatted_message()` to bypass model context -- the model never sees the note content, only a confirmation
 - **`set_persona` context reinit**: Calls `history_manager.mark_context_init()` so the next message picks up the new persona system prompt

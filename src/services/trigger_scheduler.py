@@ -121,9 +121,7 @@ class TriggerScheduler:
     async def _fire_send_message(self, trigger: ScheduledTrigger) -> None:
         ok = await self._send_to_user(trigger.user_id, trigger.action_payload)
         if not ok:
-            trigger.is_active = False
-            self.trigger_repo.commit()
-            return
+            raise RuntimeError("Failed to send message to user")
         user = self.user_repo.get_user(trigger.user_id)
         self.conversation_repo.add_message(
             user_id=trigger.user_id, username=user.username if user else None,
@@ -226,9 +224,7 @@ class TriggerScheduler:
 
         ok = await self._send_to_user(trigger.user_id, response_text)
         if not ok:
-            trigger.is_active = False
-            self.trigger_repo.commit()
-            return
+            raise RuntimeError("Failed to send agent response to user")
 
         self.conversation_repo.add_message(
             user_id=trigger.user_id, username=user.username,
