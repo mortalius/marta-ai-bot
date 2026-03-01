@@ -244,14 +244,31 @@ class CommandHandler:
                 "Попроси меня напомнить о чём-нибудь или настроить регулярную отправку."
             )
             return
+        # Get user timezone for local time display
+        user = await self.user_repository.get_user(user_id)
+        user_tz = None
+        if user and user.timezone:
+            try:
+                import pytz
+                user_tz = pytz.timezone(user.timezone)
+            except Exception:
+                pass
+
         lines = ["<b>Активные триггеры:</b>\n"]
         for t in triggers:
-            rec = f"повтор: <code>{t.cron_expression}</code>" if t.cron_expression else "одноразовый"
-            type_label = "отправка" if t.action_type == "send_message" else "агент"
+            # Format next fire time
+            if user_tz and t.next_fire_at:
+                local_time = t.next_fire_at.astimezone(user_tz)
+                time_str = local_time.strftime("%d.%m %H:%M")
+            else:
+                time_str = t.next_fire_at.strftime("%d.%m %H:%M") + " UTC"
+
+            schedule = f"🔁 {t.cron_expression}" if t.cron_expression else "один раз"
+            icon = "📋" if t.action_type == "agent_process" else "💬"
+
             lines.append(
-                f"#{t.id} <b>{t.name}</b>\n"
-                f"  Тип: {type_label} | {rec}\n"
-                f"  Следующий: {t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC"
+                f"{icon} <b>{t.name}</b> — {schedule}\n"
+                f"    ⏰ {time_str}"
             )
         await update.message.reply_text("\n\n".join(lines), parse_mode="HTML")
 

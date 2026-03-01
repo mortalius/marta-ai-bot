@@ -11,37 +11,37 @@ logger = get_logger(__name__)
 # Mapping: tool_name -> (emoji, label)
 TOOL_EMOJI_MAP: dict[str, tuple[str, str]] = {
     # Memory
-    "remember_fact": ("\U0001f9e0", "memory"),
-    "get_memory": ("\U0001f9e0", "memory"),
-    "replace_memory": ("\U0001f9e0", "memory"),
+    "remember_fact": ("\U0001f9e0", "ворошу память"),
+    "get_memory": ("\U0001f9e0", "ворошу память"),
+    "replace_memory": ("\U0001f9e0", "ворошу память"),
     # Web search
-    "web_search": ("\U0001f50d", "searching the web"),
+    "web_search": ("\U0001f50d", "шуршу по интернету"),
     # Web fetch
-    "web_fetch": ("\U0001f310", "fetching page"),
+    "web_fetch": ("\U0001f310", "читаю страничку"),
     # Image search
-    "search_images": ("\U0001f5bc", "searching images"),
+    "search_images": ("\U0001f5bc", "ищу картинку"),
     # YouTube
-    "youtube_transcript": ("\U0001f3ac", "reading transcript"),
+    "youtube_transcript": ("\U0001f3ac", "смотрю видео"),
     # Weather
-    "get_weather": ("\U0001f324", "checking weather"),
+    "get_weather": ("\U0001f324", "гляжу в окно"),
     # Triggers
-    "create_trigger": ("\u23f0", "reminder"),
-    "list_triggers": ("\u23f0", "reminder"),
-    "cancel_trigger": ("\u23f0", "reminder"),
+    "create_trigger": ("\u23f0", "кручу будильник"),
+    "list_triggers": ("\u23f0", "кручу будильник"),
+    "cancel_trigger": ("\u23f0", "кручу будильник"),
     # Timezone
-    "set_timezone": ("\U0001f550", "setting timezone"),
+    "set_timezone": ("\U0001f550", "сверяю часы"),
     # Notes
-    "save_note": ("\U0001f4dd", "note"),
-    "get_notes": ("\U0001f4dd", "note"),
-    "get_note": ("\U0001f4dd", "note"),
-    "delete_note": ("\U0001f4dd", "note"),
-    "show_note": ("\U0001f4dd", "note"),
+    "save_note": ("\U0001f4dd", "черкаю в блокнот"),
+    "get_notes": ("\U0001f4dd", "черкаю в блокнот"),
+    "get_note": ("\U0001f4dd", "черкаю в блокнот"),
+    "delete_note": ("\U0001f4dd", "черкаю в блокнот"),
+    "show_note": ("\U0001f4dd", "черкаю в блокнот"),
     # Personas
-    "list_personas": ("\U0001f3ad", "persona"),
-    "set_persona": ("\U0001f3ad", "persona"),
+    "list_personas": ("\U0001f3ad", "переодеваюсь"),
+    "set_persona": ("\U0001f3ad", "переодеваюсь"),
 }
 
-DEFAULT_EMOJI = ("\U0001f527", "tool")
+DEFAULT_EMOJI = ("\U0001f527", "кручу шестерёнки")
 THINKING_EMOJI = "\U0001f4ad"
 MIN_EDIT_INTERVAL = 1.0  # seconds between Telegram edits
 

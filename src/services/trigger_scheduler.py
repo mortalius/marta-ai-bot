@@ -26,7 +26,8 @@ class TriggerScheduler:
                  conversation_repo: ConversationRepository,
                  note_repo=None, history_repo: MessageHistoryRepository = None,
                  history_manager: HistoryManager = None,
-                 narrative_repo=None, episode_repo=None):
+                 narrative_repo=None, episode_repo=None,
+                 session_factory=None):
         self.config = config
         self.bot = bot
         self.agent = agent
@@ -39,6 +40,7 @@ class TriggerScheduler:
         self.history_manager = history_manager
         self.narrative_repo = narrative_repo
         self.episode_repo = episode_repo
+        self.session_factory = session_factory
         self._task: Optional[asyncio.Task] = None
         self._running = False
         self._cycle_count = 0
@@ -168,6 +170,7 @@ class TriggerScheduler:
             user_id=trigger.user_id,
             username=user.username,
             first_name=user.first_name,
+            session_factory=self.session_factory,
             memory_repo=self.memory_repo,
             trigger_repo=self.trigger_repo,
             user_repo=self.user_repo,
@@ -223,6 +226,7 @@ class TriggerScheduler:
         ok = await self._send_to_user(trigger.user_id, response_text)
         if not ok:
             raise RuntimeError("Failed to send agent response to user")
+        logger.info(f"Trigger #{trigger.id} '{trigger.name}' sent response to user {trigger.user_id} ({len(response_text)} chars)")
 
         await self.conversation_repo.add_message(
             user_id=trigger.user_id,

@@ -4,7 +4,7 @@ services:
     build: .
     container_name: mortaibot
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.dev
     ports:
       - "${ADMIN_PORT:-8080}:8080"
     volumes:

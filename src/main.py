@@ -399,6 +399,7 @@ class TelegramAIBot:
                 history_manager=self._history_manager,
                 narrative_repo=self._narrative_repo,
                 episode_repo=self._episode_repo,
+                session_factory=self._session_factory,
             )
             await self._trigger_scheduler.start()
 

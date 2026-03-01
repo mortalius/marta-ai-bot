@@ -23,7 +23,23 @@ default:
 
 ### --- Local development ---
 
-# Run bot locally (no Docker)
+# Start PostgreSQL for local development
+dev-db-run:
+    docker compose up -d postgres
+    @echo "Waiting for PostgreSQL healthcheck..."
+    @until docker compose ps postgres | grep -q healthy; do sleep 1; done
+    @echo "PostgreSQL is ready"
+
+# Show local PostgreSQL status and live logs
+dev-db-status-logs:
+    docker compose ps postgres
+    docker compose logs -f postgres
+
+# Stop local PostgreSQL
+dev-db-stop:
+    docker compose stop postgres
+
+# Run bot locally (no Docker, requires dev-db)
 run-dev:
     uv run python -m src.main
 
@@ -80,13 +96,18 @@ remote-webadmin:
 
 # --- Database ---
 
-# Backup SQLite database
+# Initialize schema (first time only)
+db-init:
+    docker compose exec -T postgres psql -U marta -d marta < scripts/schema.sql
+    @echo "Schema initialized"
+
+# Backup PostgreSQL database
 db-backup:
     #!/usr/bin/env bash
     ts=$(date +%Y%m%d_%H%M%S)
-    cp data/bot_database.db "data/bot_database.db.bak_${ts}"
-    echo "Backup: data/bot_database.db.bak_${ts}"
+    docker compose exec postgres pg_dump -U marta marta > "data/backup_${ts}.sql"
+    echo "Backup: data/backup_${ts}.sql"
 
-# Open SQLite shell
+# Open PostgreSQL shell
 db-shell:
-    sqlite3 data/bot_database.db
+    docker compose exec postgres psql -U marta -d marta

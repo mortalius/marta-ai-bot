@@ -1,6 +1,24 @@
-# Deployment Guide — Ubuntu 22 + Docker + systemd
+# Deployment Guide
 
-## 1. Install Docker
+## Architecture
+
+```
+┌─────────────┐        ┌──────────────────────┐
+│  VPS (OVH)  │        │  Railway (managed)    │
+│             │        │                      │
+│  Docker:    │◄──────►│  PostgreSQL 16        │
+│    bot      │  TCP   │  hopper.proxy.rlwy.net│
+│    (admin)  │        │                      │
+└─────────────┘        └──────────────────────┘
+```
+
+- **Bot** runs as a Docker container on VPS, managed by systemd
+- **PostgreSQL** is hosted on Railway (managed, no local postgres in prod)
+- Bot connects to Railway PG via `DATABASE_URL` / `ADMIN_DATABASE_URL`
+
+---
+
+## 1. Install Docker (VPS first-time setup)
 
 ```bash
 sudo apt-get remove -y docker docker-engine docker.io containerd runc 2>/dev/null
@@ -33,44 +51,49 @@ docker login
 sudo mkdir -p /opt/mortaibot/data
 sudo mkdir -p /opt/mortaibot/logs
 
-# Create .env with secrets
+# Create .env with secrets (use values from .env.prod)
 sudo tee /opt/mortaibot/.env << 'EOF'
 TELEGRAM_BOT_TOKEN=<token>
 OPENROUTER_API_KEY=<key>
 OPENROUTER_MODEL=anthropic/claude-haiku-4.5
 TAVILY_API_KEY=<key>
 NEXARA_API_KEY=<key>
+
+# PostgreSQL (Railway managed)
+DATABASE_URL=postgresql+asyncpg://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway
+ADMIN_DATABASE_URL=postgresql+psycopg2://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway
+
+ADMIN_ENABLED=true
 ADMIN_PASSWORD=<password>
-POSTGRES_PASSWORD=<strong_password>
-DATABASE_URL=postgresql+asyncpg://marta:<strong_password>@postgres:5432/marta
-ADMIN_DATABASE_URL=postgresql+psycopg2://marta:<strong_password>@postgres:5432/marta
 EOF
 
 sudo chmod 600 /opt/mortaibot/.env
 ```
 
-Or copy from local machine using justfile:
+Or copy from local machine:
 
 ```bash
-just deploy-env   # copies .env and database
+just deploy-env-prod   # copies .env.prod → server:/opt/mortaibot/.env
 ```
 
-## 4. Initialize PostgreSQL schema
+## 4. Initialize PostgreSQL schema (first time only)
 
-After starting the stack for the first time, apply the schema:
+Schema is applied from your **local machine** directly to Railway PG:
 
 ```bash
-# Start only postgres first
-cd /opt/mortaibot && docker compose up -d postgres
+# Install psql client if needed
+sudo apt install postgresql-client
 
-# Apply schema DDL
-docker compose exec postgres psql -U marta -d marta -f /dev/stdin < scripts/schema.sql
+# Apply schema
+psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -f scripts/schema.sql
 
-# Then start the bot
-docker compose up -d
+# Verify (should show 8 tables)
+psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -c "\dt"
 ```
 
-## 5. Create systemd unit (docker compose)
+> **Note:** Schema changes are applied manually. There is no auto-migration — run `schema.sql` or individual DDL statements when the schema changes.
+
+## 5. Create systemd unit
 
 ```bash
 sudo tee /etc/systemd/system/mortaibot.service << 'EOF'
@@ -110,18 +133,34 @@ sudo journalctl -u mortaibot -f
 
 ## 7. Deploy workflow
 
-From your local machine with `just`:
+### Regular deploy (code changes)
 
 ```bash
-just deploy          # build + push + restart remote service
-just deploy-status   # check remote service status + recent logs
-just deploy-logs     # tail remote logs live
+just deploy-full    # build → push → systemctl restart
+```
+
+This runs: `docker build` → `docker push` → SSH `systemctl restart mortaibot`.
+The systemd unit does `docker compose pull` on start, so it picks up the new image.
+
+### Config-only deploy
+
+```bash
+just deploy-env-prod    # copy .env.prod → server
+just remote-restart     # restart to pick up new config
+```
+
+### Monitoring
+
+```bash
+just deploy-status      # systemctl status + recent logs
+just remote-logs        # tail live logs
+just remote-webadmin    # SSH tunnel admin dashboard to localhost:8080
 ```
 
 ## 8. Useful commands
 
 ```bash
-# Manual update and restart
+# Manual restart
 sudo systemctl restart mortaibot
 
 # Logs (systemd)
@@ -130,24 +169,26 @@ sudo journalctl -u mortaibot --since "1 hour ago"
 # Logs (application)
 tail -f /opt/mortaibot/logs/bot.log
 
-# PostgreSQL backup
-docker compose exec postgres pg_dump -U marta marta > backup_$(date +%Y%m%d).sql
+# PostgreSQL backup (from local machine)
+pg_dump "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" > backup_$(date +%Y%m%d).sql
 
-# PostgreSQL shell
-docker compose exec postgres psql -U marta -d marta
+# PostgreSQL shell (from local machine)
+psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway"
 ```
 
 ## Volumes
 
-| Host path / Docker volume | Container path | Purpose |
+| Host path | Container path | Purpose |
 |---|---|---|
 | `/opt/mortaibot/.env` | env-file | Bot configuration and secrets |
-| `pgdata` (Docker volume) | `/var/lib/postgresql/data` | PostgreSQL data |
 | `/opt/mortaibot/logs/` | `/app/logs` | Application logs |
+
+> **Note:** No local PostgreSQL volume — database is managed by Railway.
 
 ## Important notes
 
 - **Only one bot instance** can poll Telegram at a time. Stop local dev before starting remote, or vice versa.
-- **Admin dashboard** is exposed on port 8080. Consider adding a reverse proxy (nginx/caddy) with TLS for production.
-- **Database persistence** — PostgreSQL data lives in the `pgdata` Docker volume. Use `docker compose down` (without `-v`) to preserve data.
-- **Schema initialization** — Run `scripts/schema.sql` on first deploy. The bot's `create_tables()` can also create tables via SQLAlchemy metadata, but the schema.sql includes indexes, triggers, and extensions that SQLAlchemy doesn't generate.
+- **Admin dashboard** is exposed on port 8080. Use `just remote-webadmin` to access via SSH tunnel.
+- **Database** is external (Railway). No local postgres container runs in production.
+- **Schema initialization** — Run `scripts/schema.sql` on first deploy or when DDL changes. Applied directly to Railway PG via `psql`.
+- **docker-compose.yml** includes a `postgres` service for **local development only**. In production, only the `bot` service runs.

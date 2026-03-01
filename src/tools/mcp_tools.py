@@ -35,7 +35,9 @@ async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, acti
     try:
         fire_at = dt.fromisoformat(fire_at_iso.strip().replace("Z", "+00:00"))
         if fire_at.tzinfo:
-            fire_at = fire_at.astimezone(tz.utc).replace(tzinfo=None)
+            fire_at = fire_at.astimezone(tz.utc)
+        else:
+            fire_at = fire_at.replace(tzinfo=tz.utc)
     except (ValueError, AttributeError):
         raise ModelRetry(f"Invalid fire_at_iso: {fire_at_iso}")
 
@@ -440,12 +442,13 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         type_label = {"send_message": "reminder", "agent_process": "task"}
         lines = []
         for t in triggers:
-            rec = f"cron: {t.cron_expression}" if t.cron_expression else "one-shot"
-            fired = f", fired {t.fire_count}x" if t.fire_count > 0 else ""
             label = type_label.get(t.action_type, t.action_type)
+            schedule = f"cron: {t.cron_expression}" if t.cron_expression else "one-shot"
+            fired = f", fired {t.fire_count}x" if t.fire_count > 0 else ""
             lines.append(
-                f"#{t.id} '{t.name}' [{label}] — next: "
-                f"{t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC ({rec}{fired})"
+                f"- Header: '{t.name}', Text: \"{t.action_payload}\", "
+                f"Type: {label}, Next fire: {t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC, "
+                f"{schedule}{fired} (id={t.id})"
             )
         return "\n".join(lines)
 

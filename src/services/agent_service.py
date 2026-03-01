@@ -312,13 +312,12 @@ class AgentService:
         if not self.history_manager.pop_context_init(user_id):
             return
 
-        logger.info(f"Starting context preservation for user {user_id}")
+        logger.debug(f"Starting context preservation for user {user_id}")
 
         try:
             t0 = time.monotonic()
             summary = await self._generate_summary(user_id)
             t1 = time.monotonic()
-            logger.info(f"Context preservation summary took {t1 - t0:.1f}s for user {user_id}")
 
             if not summary:
                 logger.info(f"No conversation history to preserve for user {user_id}")
@@ -349,7 +348,6 @@ class AgentService:
                 usage_limits=UsageLimits(request_limit=5),
             )
             t2 = time.monotonic()
-            logger.info(f"Context preservation agent.run took {t2 - t1:.1f}s for user {user_id}")
 
             response_text = result.output
 
@@ -361,7 +359,7 @@ class AgentService:
                 chat_id = user_id
                 await send_formatted_message(bot, chat_id, response_text)
 
-            logger.info(f"Context preservation complete for user {user_id} (total {t2 - t0:.1f}s)")
+            logger.info(f"Context preservation for user {user_id} done in {t2 - t0:.1f}s")
 
         except Exception as e:
             logger.error(f"Context preservation failed for user {user_id}: {e}", exc_info=True)
