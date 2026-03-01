@@ -25,6 +25,9 @@ def create_app(config: Config, history_manager=None) -> Flask:
     app.config["ADMIN_USERNAME"] = config.admin_username
     app.config["ADMIN_PASSWORD"] = config.admin_password or secrets.token_urlsafe(16)
 
+    app.config["REFLECTION_INTERVAL"] = config.memory_reflection_interval_messages
+    app.config["MEMORY_MAX_FACTS"] = config.memory_max_facts
+
     if history_manager is not None:
         app.config["HISTORY_MANAGER"] = history_manager
 

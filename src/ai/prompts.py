@@ -128,7 +128,8 @@ SHARED_INSTRUCTIONS = """
 
 
 def build_system_prompt(user, memory_text: str, extra_context: str = None,
-                        persona_name: str = "marta") -> str:
+                        persona_name: str = "marta", narrative_text: str = None,
+                        episodes: list = None) -> str:
     """Build full system prompt with user context and memory.
     Used by both session_manager (interactive) and trigger_scheduler (proactive).
 
@@ -158,6 +159,31 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
             ctx_lines.append("User Timezone: not set (ask user if they want to create scheduled triggers)")
 
     parts.append(f"<user_context>\n" + "\n".join(ctx_lines) + "\n</user_context>")
+
+    # 4. Narrative memory  (injection templates duplicated in src/admin/routes.py)
+    if narrative_text:
+        parts.append(
+            f"<narrative>\n"
+            f"Summary of your recent conversation with this user:\n"
+            f"{narrative_text}\n"
+            f"Use this context naturally — don't reference it explicitly.\n"
+            f"</narrative>"
+        )
+
+    # 4b. Episodic memory
+    if episodes:
+        episode_lines = []
+        for ep in episodes:
+            date_str = ep.event_date.strftime("%d %b %Y") if hasattr(ep, 'event_date') else str(ep.get('date', ''))
+            content = ep.content if hasattr(ep, 'content') else ep.get('content', '')
+            episode_lines.append(f"- {date_str}: {content}")
+        parts.append(
+            f"<episodes>\n"
+            f"Significant moments from this user's life (recent history):\n"
+            + "\n".join(episode_lines) + "\n"
+            f"Refer to these naturally when relevant — show that you remember.\n"
+            f"</episodes>"
+        )
 
     # 5. Memory
     if memory_text:

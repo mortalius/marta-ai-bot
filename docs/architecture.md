@@ -7,7 +7,9 @@
 Key capabilities:
 - Per-user conversation history with sliding window (DB-persisted)
 - Dynamic system prompt rebuilt on every agent call (persona + memory)
-- Long-term memory (per-user facts persisted in DB)
+- Long-term memory (per-user facts, narrative summary, and episodic memories persisted in DB)
+- Periodic reflection: extracts narrative and episodic memories from conversation history
+- Background consolidation: old episodes are merged into semantic facts
 - Image understanding (photos sent to bot)
 - Voice message transcription (via Nexara API)
 - YouTube video summarization (transcript extraction)
@@ -26,8 +28,8 @@ src/
 │   ├── formatter.py            # Markdown → Telegram HTML conversion
 │   └── telegram.py             # Shared message sending utility
 ├── database/
-│   ├── models.py               # SQLAlchemy ORM (5 tables)
-│   └── repository.py           # Repository pattern (5 repos + DatabaseManager)
+│   ├── models.py               # SQLAlchemy ORM (8 tables)
+│   └── repository.py           # Repository pattern (8 repos + DatabaseManager)
 ├── ai/
 │   ├── agent.py                # create_agent() factory, @agent.instructions, tool registration
 │   ├── deps.py                 # BotDeps dataclass (dependency injection container)
@@ -41,7 +43,9 @@ src/
 │   ├── session_manager.py      # HistoryManager — per-user message history cache + DB persistence
 │   ├── agent_service.py        # Main orchestrator (query → agent.iter() → response with progress tracking)
 │   ├── progress_tracker.py     # Tool progress emoji tracker for Telegram status messages
-│   └── trigger_scheduler.py    # Background scheduler for proactive triggers
+│   ├── trigger_scheduler.py    # Background scheduler for proactive triggers
+│   ├── reflection_service.py   # Reflection: narrative + episodic memory extraction
+│   └── consolidation_service.py  # Consolidation: old episodes → semantic facts
 ├── tools/
 │   └── mcp_tools.py            # Native @agent.tool functions (16 tools)
 └── admin/
@@ -89,16 +93,22 @@ All services are wired manually in `src/main.py` → `TelegramAIBot.initialize()
 ```
 DatabaseManager → session
   → UserRepository, ConversationRepository, UserMemoryRepository,
-    TriggerRepository, NoteRepository, MessageHistoryRepository
+    TriggerRepository, NoteRepository, MessageHistoryRepository,
+    NarrativeRepository, EpisodeRepository
     → create_agent(config) → Agent[BotDeps]
     → HistoryManager(config, user_repo, memory_repo, history_repo)
       → AgentService(config, agent, history_manager, conversation_repo, user_repo)
+          ._reflection_service = ReflectionService(...)
+          ._narrative_repo, ._episode_repo = wired for BotDeps
         → create_message_handler(agent_service, user_repo, config, message_buffer)
         → create_command_handler(user_repo, memory_repo, conversation_repo, config, history_manager, trigger_repo, note_repo)
+    → ReflectionService(config, conversation_repo, narrative_repo, episode_repo, user_repo)
 
 DatabaseManager → scheduler_session (SEPARATE session to avoid SQLAlchemy race conditions)
-  → scheduler repos (TriggerRepository, UserRepository, UserMemoryRepository, ConversationRepository, NoteRepository)
-    → TriggerScheduler(config, bot, agent, scheduler_repos...)
+  → scheduler repos (TriggerRepository, UserRepository, UserMemoryRepository,
+    ConversationRepository, NoteRepository, NarrativeRepository, EpisodeRepository)
+    → TriggerScheduler(config, bot, agent, scheduler_repos..., narrative_repo, episode_repo)
+    → ConsolidationService(config, episode_repo, memory_repo, user_repo)
 ```
 
 ### BotDeps (Dependency Container)
@@ -113,6 +123,8 @@ DatabaseManager → scheduler_session (SEPARATE session to avoid SQLAlchemy race
 | `trigger_repo` | `TriggerRepository` | Scheduled trigger CRUD |
 | `user_repo` | `UserRepository` | User settings (persona, timezone) |
 | `note_repo` | `NoteRepository` | Personal notes CRUD |
+| `narrative_repo` | `NarrativeRepository` | Narrative memory (optional) |
+| `episode_repo` | `EpisodeRepository` | Episodic memory (optional) |
 | `config` | `Config` | Application configuration |
 | `history_manager` | `HistoryManager` | For persona switch context preservation |
 | `bot` / `chat_id` | Telegram Bot / int | For direct-send tools (show_note) |
@@ -189,10 +201,12 @@ TriggerScheduler._run_loop() (every 30s)
 6. Start admin dashboard in daemon thread (if enabled)
 7. `application.start()` + `start_polling()`
 8. Start `TriggerScheduler` (if enabled) — crash recovery + background loop
+9. Start `ConsolidationService` (if enabled) — periodic episode → fact consolidation
 
 ### Shutdown (signal handler → `shutdown()`)
 1. Stop `TriggerScheduler` (cancel background task)
-2. `history_manager.close_all()` — flush all cached message histories to DB
+2. Stop `ConsolidationService` (cancel background task)
+3. `history_manager.close_all()` — flush all cached message histories to DB
 3. `message_buffer.cancel_all()` — cancel pending debounce timers
 4. `updater.stop()` → `application.stop()` → `application.shutdown()`
 5. Close DB sessions (main + scheduler)

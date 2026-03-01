@@ -4,7 +4,7 @@
 
 ## Overview
 
-SQLAlchemy ORM with 6 tables and 6 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
+SQLAlchemy ORM with 8 tables and 8 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
 
 ## Tables
 
@@ -29,7 +29,7 @@ SQLAlchemy ORM with 6 tables and 6 repository classes. Default engine: SQLite (`
 
 Indexes: `idx_user_active(is_active)`, `idx_user_last_message(last_message_timestamp)`
 
-### `conversations` — Message history
+### `conversations` — Message history (ephemeral buffer)
 
 | Column | Type | Notes |
 |---|---|---|
@@ -42,6 +42,8 @@ Indexes: `idx_user_active(is_active)`, `idx_user_last_message(last_message_times
 | `tokens_used` | Integer (0) | Currently always 0; field exists for future use |
 
 Indexes: `(user_id, timestamp)`, `message_role`, `timestamp`
+
+**Lifecycle:** Ephemeral buffer — messages are deleted after Reflection processes them. The extracted narrative and episodes preserve the essential information. Only messages since the last Reflection exist at any given time.
 
 ### `user_memory` — Per-user long-term facts
 
@@ -100,6 +102,27 @@ Relationship: `User.agent_history`
 
 Used by `HistoryManager` to persist/restore pydantic-ai conversation state across bot restarts. The JSON is serialized via `pydantic_ai.messages.ModelMessagesTypeAdapter`.
 
+### `user_narrative` — Per-user long-term narrative memory
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | Integer PK, FK → users | One row per user |
+| `narrative_text` | Text | Free-form narrative summarizing the user's history |
+| `message_count_at_update` | Integer | Total user message count at time of last update |
+| `updated_at` | DateTime | auto on update |
+
+### `user_episodes` — Per-user episodic memories
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | Integer PK auto | |
+| `user_id` | FK → users | |
+| `event_date` | DateTime | When the event occurred (user-reported or inferred) |
+| `content` | Text | Description of the episode |
+| `created_at` | DateTime | auto |
+
+Indexes: `(user_id, event_date)`
+
 ## DatabaseManager
 
 ```python
@@ -117,6 +140,8 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 3. `CREATE TABLE IF NOT EXISTS user_notes` + unique index with COLLATE NOCASE
 4. `ALTER TABLE users ADD COLUMN persona` (default `'marta'`) — silently catches if exists
 5. `CREATE TABLE IF NOT EXISTS agent_message_history` — pydantic-ai message history
+6. `CREATE TABLE IF NOT EXISTS user_narrative` — per-user narrative memory
+7. `CREATE TABLE IF NOT EXISTS user_episodes` + index on `(user_id, event_date)`
 
 ## Repositories
 
@@ -139,6 +164,8 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 ### ConversationRepository
 - `add_message(user_id, username, role, content, tokens_used)` → Conversation
 - `get_recent_messages(user_id, limit=10)` → List[Conversation] (newest first)
+- `delete_user_conversations(user_id)` → int — delete all conversations for a user (used by full reset)
+- `delete_messages_before(user_id, before_timestamp)` → int — delete conversations older than cutoff (used by Reflection cleanup)
 
 ### UserMemoryRepository
 - `get_memory_text(user_id)` → str
@@ -162,6 +189,18 @@ No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
 - `get_note_by_id(note_id, user_id)` → UserNote | None — scoped to user
 - `delete_note(note_id, user_id)` → bool
 - `count_user_notes(user_id)` → int
+
+### NarrativeRepository
+- `get_narrative(user_id)` → UserNarrative | None
+- `get_narrative_text(user_id)` → str — returns empty string if no narrative exists
+- `get_message_count_at_update(user_id)` → int — returns 0 if no narrative exists
+- `save_narrative(user_id, text, message_count)` — upsert
+
+### EpisodeRepository
+- `add_episodes(user_id, episodes)` → int — batch add, each dict has `{event_date, content}`; returns count
+- `get_recent_episodes(user_id, limit=20)` → list[UserEpisode] — most recent, returned in chronological order
+- `get_old_episodes(user_id, older_than)` → list[UserEpisode] — for consolidation
+- `delete_episodes(episode_ids)` → int — batch delete after consolidation
 
 ### MessageHistoryRepository
 - `get_history_json(user_id)` → str — returns serialized JSON (defaults to `"[]"`)

@@ -30,7 +30,10 @@ from .database.repository import (
     TriggerRepository,
     NoteRepository,
     MessageHistoryRepository,
+    NarrativeRepository,
+    EpisodeRepository,
 )
+from .services.reflection_service import ReflectionService
 from .ai.agent import create_agent
 from .services.session_manager import HistoryManager
 from .services.agent_service import AgentService
@@ -114,6 +117,9 @@ class TelegramAIBot:
         note_repository = NoteRepository(self.session)
         history_repository = MessageHistoryRepository(self.session)
 
+        narrative_repository = NarrativeRepository(self.session)
+        episode_repository = EpisodeRepository(self.session)
+
         # Create SEPARATE DB session + repos for scheduler (avoids shared session race)
         self._scheduler_session = self.db_manager.get_session()
         scheduler_trigger_repo = TriggerRepository(self._scheduler_session)
@@ -122,6 +128,8 @@ class TelegramAIBot:
         scheduler_conversation_repo = ConversationRepository(self._scheduler_session)
         scheduler_note_repo = NoteRepository(self._scheduler_session)
         scheduler_history_repo = MessageHistoryRepository(self._scheduler_session)
+        scheduler_narrative_repo = NarrativeRepository(self._scheduler_session)
+        scheduler_episode_repo = EpisodeRepository(self._scheduler_session)
 
         logger.info("All repositories initialized")
 
@@ -152,6 +160,18 @@ class TelegramAIBot:
             # Wire additional repos needed by deps builder
             agent_service._trigger_repo = trigger_repository
             agent_service._note_repo = note_repository
+            agent_service._narrative_repo = narrative_repository
+            agent_service._episode_repo = episode_repository
+
+            # Wire reflection service
+            reflection_service = ReflectionService(
+                config=self.config,
+                conversation_repo=conversation_repository,
+                narrative_repo=narrative_repository,
+                episode_repo=episode_repository,
+                user_repo=user_repository,
+            )
+            agent_service._reflection_service = reflection_service
 
             # Wire tool approval manager
             if self.config.tools_require_approval:
@@ -176,6 +196,8 @@ class TelegramAIBot:
             self._scheduler_conversation_repo = scheduler_conversation_repo
             self._scheduler_note_repo = scheduler_note_repo
             self._scheduler_history_repo = scheduler_history_repo
+            self._scheduler_narrative_repo = scheduler_narrative_repo
+            self._scheduler_episode_repo = scheduler_episode_repo
         except Exception as e:
             logger.error(f"Failed to initialize services: {e}")
             raise
@@ -378,8 +400,20 @@ class TelegramAIBot:
                 note_repo=self._scheduler_note_repo,
                 history_repo=self._scheduler_history_repo,
                 history_manager=self._history_manager,
+                narrative_repo=self._scheduler_narrative_repo,
+                episode_repo=self._scheduler_episode_repo,
             )
             await self._trigger_scheduler.start()
+
+        # Start consolidation service
+        from .services.consolidation_service import ConsolidationService
+        self._consolidation_service = ConsolidationService(
+            config=self.config,
+            episode_repo=self._scheduler_episode_repo,
+            memory_repo=self._scheduler_memory_repo,
+            user_repo=self._scheduler_user_repo,
+        )
+        await self._consolidation_service.start()
 
         logger.info("Bot is now running and polling for updates!")
         logger.info("Press Ctrl+C to stop the bot")
@@ -395,6 +429,10 @@ class TelegramAIBot:
             # Stop trigger scheduler
             if hasattr(self, '_trigger_scheduler'):
                 await self._trigger_scheduler.stop()
+
+            # Stop consolidation service
+            if hasattr(self, '_consolidation_service'):
+                await self._consolidation_service.stop()
 
             # Flush message histories to DB
             if hasattr(self, '_history_manager'):

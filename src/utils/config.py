@@ -64,6 +64,16 @@ class Config:
     # Memory settings
     memory_max_facts: int = 200
 
+    # Memory: Reflection settings (Narrative + Episodic memory generation)
+    memory_reflection_interval_messages: int = 80
+    memory_reflection_max_conversation_messages: int = 100
+    memory_episodic_max_in_prompt: int = 20
+
+    # Memory: Consolidation settings (Episodic → Semantic)
+    memory_consolidation_enabled: bool = True
+    memory_consolidation_interval_hours: int = 24
+    memory_consolidation_episode_age_days: int = 90
+
     # Notes settings
     note_max_per_user: int = 50
 
@@ -155,6 +165,12 @@ class Config:
             trigger_daily_budget_usd=float(os.getenv("TRIGGER_DAILY_BUDGET_USD", "2.0")),
             trigger_history_messages=int(os.getenv("TRIGGER_HISTORY_MESSAGES", "30")),
             memory_max_facts=int(os.getenv("MEMORY_MAX_FACTS", "200")),
+            memory_reflection_interval_messages=int(os.getenv("MEMORY_REFLECTION_INTERVAL_MESSAGES", "80")),
+            memory_reflection_max_conversation_messages=int(os.getenv("MEMORY_REFLECTION_MAX_CONVERSATION_MESSAGES", "100")),
+            memory_episodic_max_in_prompt=int(os.getenv("MEMORY_EPISODIC_MAX_IN_PROMPT", "20")),
+            memory_consolidation_enabled=os.getenv("MEMORY_CONSOLIDATION_ENABLED", "true").lower() in ("true", "1", "yes"),
+            memory_consolidation_interval_hours=int(os.getenv("MEMORY_CONSOLIDATION_INTERVAL_HOURS", "24")),
+            memory_consolidation_episode_age_days=int(os.getenv("MEMORY_CONSOLIDATION_EPISODE_AGE_DAYS", "90")),
             note_max_per_user=int(os.getenv("NOTE_MAX_PER_USER", "50")),
             tools_require_approval=cls._parse_str_list(os.getenv("TOOLS_REQUIRE_APPROVAL", "")),
             tool_approval_timeout=int(os.getenv("TOOL_APPROVAL_TIMEOUT", "60")),
@@ -187,6 +203,12 @@ class Config:
 
         if self.history_max_messages < 10:
             raise ValueError("HISTORY_MAX_MESSAGES must be >= 10")
+
+        if self.memory_reflection_max_conversation_messages < self.memory_reflection_interval_messages:
+            raise ValueError(
+                "MEMORY_REFLECTION_MAX_CONVERSATION_MESSAGES must be >= MEMORY_REFLECTION_INTERVAL_MESSAGES "
+                f"(got {self.memory_reflection_max_conversation_messages} < {self.memory_reflection_interval_messages})"
+            )
 
 
 # Global configuration instance

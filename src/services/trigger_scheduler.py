@@ -25,7 +25,8 @@ class TriggerScheduler:
                  user_repo: UserRepository, memory_repo: UserMemoryRepository,
                  conversation_repo: ConversationRepository,
                  note_repo=None, history_repo: MessageHistoryRepository = None,
-                 history_manager: HistoryManager = None):
+                 history_manager: HistoryManager = None,
+                 narrative_repo=None, episode_repo=None):
         self.config = config
         self.bot = bot
         self.agent = agent
@@ -36,6 +37,8 @@ class TriggerScheduler:
         self.note_repo = note_repo
         self.history_repo = history_repo
         self.history_manager = history_manager
+        self.narrative_repo = narrative_repo
+        self.episode_repo = episode_repo
         self._task: Optional[asyncio.Task] = None
         self._running = False
         self._cycle_count = 0
@@ -85,7 +88,8 @@ class TriggerScheduler:
                 await self._fire_trigger(trigger)
             except Exception as e:
                 logger.error(f"Trigger #{trigger.id} failed: {e}", exc_info=True)
-                self.trigger_repo.mark_fired(trigger, error=str(e))
+                next_fire = self._compute_next_fire(trigger)
+                self.trigger_repo.mark_fired(trigger, next_fire_at=next_fire, error=str(e))
 
     async def _fire_trigger(self, trigger: ScheduledTrigger) -> None:
         logger.info(f"Firing trigger #{trigger.id} '{trigger.name}' [{trigger.action_type}] for user {trigger.user_id}")
@@ -143,7 +147,24 @@ class TriggerScheduler:
         )
         persona_name = user.persona if hasattr(user, 'persona') and user.persona else "marta"
         memory_text = self.memory_repo.get_memory_text(trigger.user_id)
-        system_prompt = build_system_prompt(user, memory_text, extra_context=trigger_context, persona_name=persona_name)
+
+        # Fetch narrative and episodic memory for trigger context
+        narrative_text = None
+        if self.narrative_repo:
+            narrative_text = self.narrative_repo.get_narrative_text(trigger.user_id)
+        episodes = None
+        if self.episode_repo:
+            episodes = self.episode_repo.get_recent_episodes(
+                trigger.user_id, limit=self.config.memory_episodic_max_in_prompt,
+            )
+
+        system_prompt = build_system_prompt(
+            user, memory_text,
+            extra_context=trigger_context,
+            persona_name=persona_name,
+            narrative_text=narrative_text,
+            episodes=episodes if episodes else None,
+        )
 
         # Build deps for this trigger run (with history_manager for full context)
         deps = BotDeps(

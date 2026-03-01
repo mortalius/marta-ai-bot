@@ -50,10 +50,25 @@ def create_agent(config: Config) -> Agent[BotDeps]:
         user = deps.user_repo.get_user(deps.user_id)
         persona_name = user.persona if user and user.persona else "marta"
         memory_text = deps.memory_repo.get_memory_text(deps.user_id)
+
+        # Fetch Narrative Memory
+        narrative_text = None
+        if hasattr(deps, 'narrative_repo') and deps.narrative_repo:
+            narrative_text = deps.narrative_repo.get_narrative_text(deps.user_id)
+
+        # Fetch Episodic Memory (recent episodes)
+        episodes = None
+        if hasattr(deps, 'episode_repo') and deps.episode_repo:
+            episodes = deps.episode_repo.get_recent_episodes(
+                deps.user_id, limit=deps.config.memory_episodic_max_in_prompt,
+            )
+
         prompt = build_system_prompt(
             user=user,
             memory_text=memory_text,
             persona_name=persona_name,
+            narrative_text=narrative_text,
+            episodes=episodes if episodes else None,
         )
         logger.trace("System prompt for user %s (persona=%s):\n%s",
                       deps.user_id, persona_name, prompt)

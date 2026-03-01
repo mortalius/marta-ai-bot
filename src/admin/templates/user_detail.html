@@ -122,8 +122,12 @@
                         <div class="text-muted small">Messages</div>
                     </div>
                     <div class="col">
-                        <div class="fs-3 fw-bold text-success">{{ memory_facts_count }}</div>
-                        <div class="text-muted small">Memory</div>
+                        <div class="fs-3 fw-bold text-success">{{ memory_facts_count }}<small class="fs-6 text-muted">/{{ memory_max_facts }}</small></div>
+                        <div class="text-muted small">Facts</div>
+                    </div>
+                    <div class="col">
+                        <div class="fs-3 fw-bold" style="color: #6f42c1;">{{ episodes_count }}</div>
+                        <div class="text-muted small">Episodes</div>
                     </div>
                     <div class="col">
                         <div class="fs-3 fw-bold text-warning">{{ notes_count }}</div>
@@ -135,29 +139,187 @@
                     </div>
                     <div class="col">
                         <div class="fs-3 fw-bold text-info">{{ message_count }}</div>
-                        <div class="text-muted small">Stored Msgs</div>
+                        <div class="text-muted small">Pending Msgs</div>
                     </div>
                 </div>
-                {% if memory_updated_at %}
                 <hr>
                 <div class="row">
-                    <div class="col-md-6">
-                        <small class="text-muted">Memory Last Updated:</small>
+                    {% if memory_updated_at %}
+                    <div class="col-md-4">
+                        <small class="text-muted">Memory Updated:</small>
                         <span>{{ memory_updated_at.strftime('%Y-%m-%d %H:%M') }}</span>
                     </div>
-                    <div class="col-md-6">
-                        <small class="text-muted">Agent Session:</small>
-                        <span>{{ 'Active' if user.agent_session_id else 'None' }}</span>
+                    {% endif %}
+                    <div class="col-md-4">
+                        <small class="text-muted">Last Reflection:</small>
+                        <span>{{ narrative.updated_at.strftime('%Y-%m-%d %H:%M') if narrative else 'Never' }}</span>
+                    </div>
+                    <div class="col-md-4">
+                        <small class="text-muted">Next Reflection:</small>
+                        {% if msgs_until_reflection == 0 %}
+                            <span class="text-success fw-semibold">Ready</span>
+                        {% else %}
+                            <span>in {{ msgs_until_reflection }} msgs</span>
+                        {% endif %}
+                        <div class="progress mt-1" style="height: 4px;">
+                            {% set pct = ((msgs_since_reflection / reflection_interval) * 100) | int %}
+                            {% set pct = [pct, 100] | min %}
+                            <div class="progress-bar {% if pct >= 100 %}bg-success{% else %}bg-primary{% endif %}"
+                                 style="width: {{ pct }}%"></div>
+                        </div>
                     </div>
                 </div>
-                {% endif %}
+            </div>
+        </div>
+
+        <!-- Memory Architecture -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0"><i class="bi bi-diagram-3"></i> Memory Architecture</h5>
+            </div>
+            <div class="card-body p-0">
+                <div class="list-group list-group-flush">
+                    <!-- Working Memory -->
+                    <div class="list-group-item">
+                        <div class="d-flex align-items-center mb-1">
+                            <i class="bi bi-chat-dots fs-5 me-2 text-primary"></i>
+                            <strong>Working Memory</strong>
+                            <span class="badge bg-primary ms-auto">{{ message_count }} pending</span>
+                        </div>
+                        <small class="text-muted">
+                            Текущий разговор. Как оперативная память — помнит, о чём говорили минуту назад,
+                            но старые сообщения вытесняются новыми.
+                        </small>
+                        <div class="mt-1">
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-summary" role="button">
+                                <i class="bi bi-code-square"></i> Summary prompt
+                            </a>
+                        </div>
+                        <div class="collapse" id="prompt-summary">
+                            <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.summary }}</pre>
+                        </div>
+                    </div>
+                    <!-- Narrative Memory -->
+                    <div class="list-group-item">
+                        <div class="d-flex align-items-center mb-1">
+                            <i class="bi bi-journal-text fs-5 me-2" style="color: #e67700;"></i>
+                            <strong>Narrative Memory</strong>
+                            {% if narrative and narrative.narrative_text %}
+                                <span class="badge ms-auto" style="background-color: #e67700;">Active</span>
+                            {% else %}
+                                <span class="badge bg-secondary ms-auto">Empty</span>
+                            {% endif %}
+                        </div>
+                        <small class="text-muted">
+                            Сжатое понимание того, о чём идёт разговор — темы, настроение, контекст.
+                            Как пересказ другу: «обсуждали переезд, он переживает, но в хорошем настроении».
+                        </small>
+                        {% if narrative and narrative.narrative_text %}
+                            <div class="mt-2 p-2 rounded" style="background-color: #f8f4ee; border-left: 3px solid #e67700;">
+                                <small>{{ narrative.narrative_text }}</small>
+                            </div>
+                        {% endif %}
+                        <div class="mt-1">
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-reflection" role="button">
+                                <i class="bi bi-code-square"></i> Reflection prompt
+                            </a>
+                            &nbsp;
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-narrative-inj" role="button">
+                                <i class="bi bi-code-square"></i> System Prompt Injection
+                            </a>
+                        </div>
+                        <div class="collapse" id="prompt-reflection">
+                            <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.reflection }}</pre>
+                        </div>
+                        <div class="collapse" id="prompt-narrative-inj">
+                            <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.narrative_injection }}</pre>
+                        </div>
+                    </div>
+                    <!-- Episodic Memory -->
+                    <div class="list-group-item">
+                        <div class="d-flex align-items-center mb-1">
+                            <i class="bi bi-calendar-event fs-5 me-2" style="color: #6f42c1;"></i>
+                            <strong>Episodic Memory</strong>
+                            <span class="badge ms-auto" style="background-color: #6f42c1;">{{ episodes_count }} episodes</span>
+                        </div>
+                        <small class="text-muted">
+                            Дневник значимых моментов из жизни пользователя с привязкой ко времени.
+                            Не каждый день — только то, что важно или эмоционально заряжено.
+                            Старые эпизоды (&gt;3 мес.) консолидируются в факты.
+                        </small>
+                        <div class="mt-1">
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-consolidation" role="button">
+                                <i class="bi bi-code-square"></i> Consolidation prompt
+                            </a>
+                            &nbsp;
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-episodes-inj" role="button">
+                                <i class="bi bi-code-square"></i> System Prompt Injection
+                            </a>
+                        </div>
+                        <div class="collapse" id="prompt-consolidation">
+                            <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.consolidation }}</pre>
+                        </div>
+                        <div class="collapse" id="prompt-episodes-inj">
+                            <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.episodes_injection }}</pre>
+                        </div>
+                    </div>
+                    <!-- Semantic Memory -->
+                    <div class="list-group-item">
+                        <div class="d-flex align-items-center mb-1">
+                            <i class="bi bi-lightbulb fs-5 me-2 text-success"></i>
+                            <strong>Semantic Memory</strong>
+                            <span class="badge bg-success ms-auto">{{ memory_facts_count }}/{{ memory_max_facts }} facts</span>
+                        </div>
+                        <small class="text-muted">
+                            Устойчивые знания о пользователе: предпочтения, привычки, отношения.
+                            Как то, что «просто знаешь» о близком человеке — без привязки к конкретному разговору.
+                        </small>
+                        <div class="mt-1">
+                            <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-memory-inj" role="button">
+                                <i class="bi bi-code-square"></i> System Prompt Injection
+                            </a>
+                        </div>
+                        <div class="collapse" id="prompt-memory-inj">
+                            <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.memory_injection }}</pre>
+                        </div>
+                    </div>
+                </div>
+                <!-- Processes -->
+                <div class="border-top px-3 py-2">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="d-flex align-items-center mb-1">
+                                <i class="bi bi-arrow-repeat me-1 text-primary"></i>
+                                <strong class="small">Reflection</strong>
+                                <span class="badge bg-primary ms-auto">{{ msgs_since_reflection }}/{{ reflection_interval }}</span>
+                            </div>
+                            <small class="text-muted">
+                                Вечерняя рефлексия: «что сегодня было важного?»
+                                Каждые {{ reflection_interval }} сообщений анализирует разговор и обновляет
+                                Narrative Memory + извлекает новые Episodes.
+                            </small>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="d-flex align-items-center mb-1">
+                                <i class="bi bi-funnel me-1 text-success"></i>
+                                <strong class="small">Consolidation</strong>
+                                <span class="badge bg-success ms-auto">episodes &gt;90d &rarr; facts</span>
+                            </div>
+                            <small class="text-muted">
+                                Долговременная память: детали эпизода стираются, знание остаётся.
+                                Периодически перерабатывает старые эпизоды (&gt;3 мес.) в устойчивые факты
+                                Semantic Memory, а сами эпизоды удаляет.
+                            </small>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
         <!-- Memory -->
         <div class="card mb-4">
             <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-brain"></i> User Memory ({{ memory_facts_count }} facts)</h5>
+                <h5 class="mb-0"><i class="bi bi-lightbulb"></i> Semantic Memory ({{ memory_facts_count }}/{{ memory_max_facts }} facts)</h5>
             </div>
             <div class="card-body">
                 {% if memory_text %}

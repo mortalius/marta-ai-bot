@@ -14,8 +14,47 @@ from flask import (
 from sqlalchemy import create_engine, func, desc
 from sqlalchemy.orm import sessionmaker
 
-from ..database.models import User, Conversation, UserMemory, UserNote, ScheduledTrigger
+from ..database.models import (
+    User, Conversation, UserMemory, UserNote, ScheduledTrigger,
+    UserNarrative, UserEpisode,
+)
+from ..services.reflection_service import REFLECTION_PROMPT
+from ..services.consolidation_service import CONSOLIDATION_PROMPT
 from .auth import login_required, check_credentials
+
+# Cross-references: canonical prompt sources
+#   REFLECTION_PROMPT  ← src/services/reflection_service.py:18
+#   CONSOLIDATION_PROMPT ← src/services/consolidation_service.py:18
+#   _SUMMARY_PROMPT    ← src/services/agent_service.py:253  (duplicated to avoid heavy import)
+#   _*_INJECTION        ← src/ai/prompts.py:164-193  build_system_prompt()
+
+_SUMMARY_PROMPT = (
+    "Summarize this conversation in 2-3 sentences in the same language "
+    "the conversation is in. Focus on key topics, decisions, and important context."
+)
+
+_NARRATIVE_INJECTION = (
+    '<narrative>\n'
+    'Summary of your recent conversation with this user:\n'
+    '{narrative_text}\n'
+    "Use this context naturally — don't reference it explicitly.\n"
+    '</narrative>'
+)
+
+_EPISODES_INJECTION = (
+    '<episodes>\n'
+    "Significant moments from this user's life (recent history):\n"
+    '{episode_lines}\n'
+    'Refer to these naturally when relevant — show that you remember.\n'
+    '</episodes>'
+)
+
+_MEMORY_INJECTION = (
+    '<memory>\n'
+    '{memory_text}\n'
+    'Use these facts naturally to personalize your response.\n'
+    '</memory>'
+)
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -176,15 +215,54 @@ def user_detail(user_id):
             .all()
         )
 
+        # Get narrative memory
+        narrative = (
+            db.query(UserNarrative)
+            .filter(UserNarrative.user_id == user_id)
+            .first()
+        )
+
+        # Get episodic memory stats
+        episodes_count = (
+            db.query(func.count(UserEpisode.id))
+            .filter(UserEpisode.user_id == user_id)
+            .scalar()
+        )
+
+        # Reflection status
+        reflection_interval = current_app.config.get("REFLECTION_INTERVAL", 80)
+        last_reflection_msg_count = narrative.message_count_at_update if narrative else 0
+        msgs_since_reflection = user.total_messages - last_reflection_msg_count
+        msgs_until_reflection = max(0, reflection_interval - msgs_since_reflection)
+
+        # Prompts for display in Memory Architecture section
+        prompts = {
+            "reflection": REFLECTION_PROMPT.rstrip(),
+            "consolidation": CONSOLIDATION_PROMPT.rstrip(),
+            "summary": _SUMMARY_PROMPT,
+            "narrative_injection": _NARRATIVE_INJECTION,
+            "episodes_injection": _EPISODES_INJECTION,
+            "memory_injection": _MEMORY_INJECTION,
+        }
+
+        memory_max_facts = current_app.config.get("MEMORY_MAX_FACTS", 200)
+
         return render_template(
             "user_detail.html",
             user=user,
             message_count=message_count,
             memory_text=memory_text,
             memory_facts_count=len(memory_facts),
+            memory_max_facts=memory_max_facts,
             memory_updated_at=user_memory.updated_at if user_memory else None,
             notes_count=notes_count,
             triggers=triggers,
+            narrative=narrative,
+            episodes_count=episodes_count,
+            reflection_interval=reflection_interval,
+            msgs_since_reflection=msgs_since_reflection,
+            msgs_until_reflection=msgs_until_reflection,
+            prompts=prompts,
         )
     finally:
         db.close()

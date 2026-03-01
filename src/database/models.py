@@ -135,6 +135,37 @@ class ScheduledTrigger(Base):
     )
 
 
+class UserNarrative(Base):
+    """Rolling narrative summary of conversation — Narrative Memory."""
+    __tablename__ = "user_narrative"
+
+    user_id = Column(Integer, ForeignKey("users.user_id"), primary_key=True)
+    narrative_text = Column(Text, nullable=False, default="")
+    message_count_at_update = Column(Integer, default=0, nullable=False)
+    updated_at = Column(
+        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False,
+    )
+
+    user = relationship("User", backref="narrative")
+
+
+class UserEpisode(Base):
+    """Time-stamped episodic memory entries."""
+    __tablename__ = "user_episodes"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.user_id"), nullable=False, index=True)
+    event_date = Column(DateTime, nullable=False)
+    content = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    user = relationship("User", backref=backref("episodes", cascade="all, delete-orphan"))
+
+    __table_args__ = (
+        Index("idx_episode_user_date", "user_id", "event_date"),
+    )
+
+
 class AgentMessageHistory(Base):
     """Stores serialized pydantic-ai message history per user."""
     __tablename__ = "agent_message_history"

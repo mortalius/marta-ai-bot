@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, desc
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from .models import Base, User, Conversation, UserMemory, ScheduledTrigger, UserNote, AgentMessageHistory
+from .models import Base, User, Conversation, UserMemory, ScheduledTrigger, UserNote, AgentMessageHistory, UserNarrative, UserEpisode
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -109,6 +109,30 @@ class DatabaseManager:
                         updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
                     )
                 """))
+                conn.commit()
+            with self.engine.connect() as conn:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS user_narrative (
+                        user_id INTEGER PRIMARY KEY REFERENCES users(user_id),
+                        narrative_text TEXT NOT NULL DEFAULT '',
+                        message_count_at_update INTEGER NOT NULL DEFAULT 0,
+                        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+                conn.commit()
+            with self.engine.connect() as conn:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS user_episodes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        user_id INTEGER NOT NULL REFERENCES users(user_id),
+                        event_date DATETIME NOT NULL,
+                        content TEXT NOT NULL,
+                        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+                conn.execute(text(
+                    "CREATE INDEX IF NOT EXISTS idx_episode_user_date ON user_episodes(user_id, event_date)"
+                ))
                 conn.commit()
             logger.info("Migrations applied successfully")
         except Exception as e:
@@ -458,6 +482,16 @@ class ConversationRepository(BaseRepository):
         logger.info(f"Deleted {count} conversations for user {user_id}")
         return count
 
+    def delete_messages_before(self, user_id: int, before_timestamp: datetime) -> int:
+        """Delete conversations older than cutoff. Used by Reflection cleanup."""
+        count = (
+            self.session.query(Conversation)
+            .filter(Conversation.user_id == user_id, Conversation.timestamp < before_timestamp)
+            .delete()
+        )
+        self.commit()
+        return count
+
 
 class UserMemoryRepository(BaseRepository):
     """CRUD for user_memory."""
@@ -562,18 +596,22 @@ class TriggerRepository(BaseRepository):
         trigger.fire_status = "done"
         if error:
             logger.debug("Trigger #%s fired with error: %s (count=%s)", trigger.id, error, trigger.fire_count)
-            self.commit()
-            return
         if trigger.max_fires and trigger.fire_count >= trigger.max_fires:
             trigger.is_active = False
             logger.info("Trigger #%s deactivated: reached max_fires=%s", trigger.id, trigger.max_fires)
         elif next_fire_at:
             trigger.next_fire_at = next_fire_at
             trigger.fire_status = "pending"  # Reset for next cycle
-            logger.info("Trigger #%s rescheduled: next_fire=%s (count=%s)", trigger.id, next_fire_at, trigger.fire_count)
+            if error:
+                logger.info("Trigger #%s rescheduled despite error: next_fire=%s (count=%s)", trigger.id, next_fire_at, trigger.fire_count)
+            else:
+                logger.info("Trigger #%s rescheduled: next_fire=%s (count=%s)", trigger.id, next_fire_at, trigger.fire_count)
         else:
             trigger.is_active = False
-            logger.info("Trigger #%s deactivated: one-shot completed (count=%s)", trigger.id, trigger.fire_count)
+            if error:
+                logger.info("Trigger #%s deactivated after error (count=%s)", trigger.id, trigger.fire_count)
+            else:
+                logger.info("Trigger #%s deactivated: one-shot completed (count=%s)", trigger.id, trigger.fire_count)
         self.commit()
 
     def recover_stale_firing(self) -> int:
@@ -700,3 +738,89 @@ class MessageHistoryRepository(BaseRepository):
             row.messages_json = "[]"
             row.updated_at = datetime.utcnow()
             self.commit()
+
+
+class NarrativeRepository(BaseRepository):
+    """Repository for UserNarrative — rolling conversation summary."""
+
+    def get_narrative(self, user_id: int) -> Optional[UserNarrative]:
+        return self.session.query(UserNarrative).filter_by(user_id=user_id).first()
+
+    def get_narrative_text(self, user_id: int) -> str:
+        row = self.get_narrative(user_id)
+        return row.narrative_text if row else ""
+
+    def get_message_count_at_update(self, user_id: int) -> int:
+        row = self.get_narrative(user_id)
+        return row.message_count_at_update if row else 0
+
+    def save_narrative(self, user_id: int, text: str, message_count: int) -> None:
+        row = self.get_narrative(user_id)
+        if row:
+            row.narrative_text = text
+            row.message_count_at_update = message_count
+            row.updated_at = datetime.utcnow()
+        else:
+            row = UserNarrative(
+                user_id=user_id, narrative_text=text,
+                message_count_at_update=message_count,
+            )
+            self.session.add(row)
+        self.commit()
+
+
+class EpisodeRepository(BaseRepository):
+    """Repository for UserEpisode — time-stamped episodic memory."""
+
+    def add_episodes(self, user_id: int, episodes: list) -> int:
+        """Add multiple episodes. Each dict: {event_date: datetime, content: str}.
+        Returns count of episodes added."""
+        count = 0
+        for ep in episodes:
+            row = UserEpisode(
+                user_id=user_id,
+                event_date=ep["event_date"],
+                content=ep["content"],
+            )
+            self.session.add(row)
+            count += 1
+        if count:
+            self.commit()
+        return count
+
+    def get_recent_episodes(self, user_id: int, limit: int = 20) -> list:
+        """Get most recent episodes for prompt injection."""
+        return (
+            self.session.query(UserEpisode)
+            .filter_by(user_id=user_id)
+            .order_by(UserEpisode.event_date.desc())
+            .limit(limit)
+            .all()
+        )[::-1]  # Reverse to chronological order
+
+    def get_old_episodes(self, user_id: int, older_than: datetime) -> list:
+        """Get episodes older than a date (for consolidation)."""
+        return (
+            self.session.query(UserEpisode)
+            .filter(
+                UserEpisode.user_id == user_id,
+                UserEpisode.event_date < older_than,
+            )
+            .order_by(UserEpisode.event_date)
+            .all()
+        )
+
+    def delete_episodes(self, episode_ids: list) -> int:
+        """Delete episodes by ID (after consolidation)."""
+        if not episode_ids:
+            return 0
+        count = (
+            self.session.query(UserEpisode)
+            .filter(UserEpisode.id.in_(episode_ids))
+            .delete(synchronize_session="fetch")
+        )
+        self.commit()
+        return count
+
+    def count_user_episodes(self, user_id: int) -> int:
+        return self.session.query(UserEpisode).filter_by(user_id=user_id).count()

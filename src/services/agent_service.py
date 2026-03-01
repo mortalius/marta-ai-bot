@@ -1,5 +1,6 @@
 """Agent service — main orchestrator using pydantic-ai."""
 
+import asyncio
 import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -37,6 +38,7 @@ class AgentService:
         self.history_manager = history_manager
         self.conversation_repo = conversation_repo
         self.user_repo = user_repo
+        self._reflection_service = None
 
     def _build_time_prefix(self, user_id: int) -> str:
         """Build a current-time prefix to prepend to each user message."""
@@ -69,6 +71,8 @@ class AgentService:
             trigger_repo=getattr(self, '_trigger_repo', None),
             user_repo=self.user_repo,
             note_repo=getattr(self, '_note_repo', None),
+            narrative_repo=getattr(self, '_narrative_repo', None),
+            episode_repo=getattr(self, '_episode_repo', None),
             config=self.config,
             history_manager=self.history_manager,
             approval_manager=getattr(self, '_approval_manager', None),
@@ -207,6 +211,10 @@ class AgentService:
             f"response_length={len(response_text)}, usage={result.usage()}"
         )
 
+        # Trigger reflection if due
+        if self._reflection_service and self._reflection_service.should_reflect(user_id):
+            asyncio.create_task(self._run_reflection_safe(user_id))
+
         return {
             "response": response_text,
             "session_id": None,
@@ -214,6 +222,13 @@ class AgentService:
             "usage": result.usage(),
             "num_turns": None,
         }
+
+    async def _run_reflection_safe(self, user_id: int) -> None:
+        """Run reflection as background task, catching all errors."""
+        try:
+            await self._reflection_service.run_reflection(user_id)
+        except Exception as e:
+            logger.error(f"Background reflection failed for user {user_id}: {e}", exc_info=True)
 
     def _resolve_summary_model(self) -> str:
         """Resolve the model string for summary generation.
@@ -235,6 +250,7 @@ class AgentService:
             conv_lines.append(f"{role}: {msg.message_content[:500]}")
         conversation_text = "\n".join(conv_lines)
 
+        # Duplicated in admin dashboard — see src/admin/routes.py
         prompt = (
             "Summarize this conversation in 2-3 sentences in the same language "
             "the conversation is in. Focus on key topics, decisions, and important context.\n\n"

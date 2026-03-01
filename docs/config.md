@@ -98,6 +98,17 @@ Called once in `main.py` at startup.
 |---|---|---|
 | `MEMORY_MAX_FACTS` | `200` | `memory_max_facts` |
 
+### Memory: Reflection & Consolidation
+
+| Env Var | Default | Field |
+|---|---|---|
+| `MEMORY_REFLECTION_INTERVAL_MESSAGES` | `80` | `memory_reflection_interval_messages` — Run reflection every N user messages |
+| `MEMORY_REFLECTION_MAX_CONVERSATION_MESSAGES` | `100` | `memory_reflection_max_conversation_messages` — How many conversation messages to feed into reflection prompt |
+| `MEMORY_EPISODIC_MAX_IN_PROMPT` | `20` | `memory_episodic_max_in_prompt` — Max episodes injected into system prompt |
+| `MEMORY_CONSOLIDATION_ENABLED` | `true` | `memory_consolidation_enabled` — Enable/disable consolidation background task |
+| `MEMORY_CONSOLIDATION_INTERVAL_HOURS` | `24` | `memory_consolidation_interval_hours` — How often to check for episodes to consolidate |
+| `MEMORY_CONSOLIDATION_EPISODE_AGE_DAYS` | `90` | `memory_consolidation_episode_age_days` — Episodes older than this are consolidated |
+
 ### Notes
 
 | Env Var | Default | Field |

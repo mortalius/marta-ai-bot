@@ -5,7 +5,8 @@ from typing import Dict, List, Optional, Set
 
 from pydantic_ai.messages import (
     ModelMessage, ModelMessagesTypeAdapter,
-    ModelRequest, UserPromptPart,
+    ModelRequest, ModelResponse, UserPromptPart,
+    ToolCallPart, ToolReturnPart, TextPart,
 )
 from pydantic_core import to_json
 
@@ -17,6 +18,9 @@ from ..utils.config import Config
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+# Number of recent messages to keep tool data in (the rest get cleaned)
+TOOL_CLEAN_KEEP_RECENT = 20
 
 
 class HistoryManager:
@@ -99,13 +103,62 @@ class HistoryManager:
 
         return ideal_start
 
+    @staticmethod
+    def _clean_tool_parts(messages: List[ModelMessage]) -> List[ModelMessage]:
+        """Remove ToolCallPart/ToolReturnPart from old messages to save tokens.
+
+        Keeps tool parts in the most recent TOOL_CLEAN_KEEP_RECENT messages.
+        For older messages:
+        - ModelResponse: remove ToolCallPart, keep TextPart/ThinkingPart
+        - ModelRequest: remove ToolReturnPart/RetryPromptPart, keep UserPromptPart
+        Drops messages that become empty after cleaning.
+        """
+        if len(messages) <= TOOL_CLEAN_KEEP_RECENT:
+            return messages
+
+        boundary = len(messages) - TOOL_CLEAN_KEEP_RECENT
+        cleaned = []
+
+        for i, msg in enumerate(messages):
+            if i >= boundary:
+                cleaned.append(msg)
+                continue
+
+            if isinstance(msg, ModelResponse):
+                text_parts = [p for p in msg.parts if isinstance(p, TextPart) and p.content.strip()]
+                if text_parts:
+                    cleaned_msg = ModelResponse(
+                        parts=text_parts,
+                        usage=msg.usage,
+                        model_name=msg.model_name,
+                        timestamp=msg.timestamp,
+                    )
+                    cleaned.append(cleaned_msg)
+
+            elif isinstance(msg, ModelRequest):
+                kept_parts = [
+                    p for p in msg.parts
+                    if isinstance(p, UserPromptPart)
+                ]
+                if kept_parts:
+                    cleaned_msg = ModelRequest(parts=kept_parts, instructions=msg.instructions)
+                    cleaned.append(cleaned_msg)
+
+            else:
+                cleaned.append(msg)
+
+        return cleaned
+
     def save_message_history(self, user_id: int, messages: List[ModelMessage]) -> None:
         """Save message history with windowing (keep last N messages).
 
-        Trims from the beginning, but adjusts the cut point to land on a
-        clean boundary (a ModelRequest with UserPromptPart) so that no
-        orphaned tool_result blocks are left without their tool_use.
+        Cleans tool parts from old messages first, then trims from the beginning,
+        adjusting the cut point to land on a clean boundary (a ModelRequest with
+        UserPromptPart) so that no orphaned tool_result blocks are left.
         """
+        # Clean tool parts from old messages first
+        messages = self._clean_tool_parts(messages)
+
         max_messages = self.config.history_max_messages
         if len(messages) > max_messages:
             ideal_start = len(messages) - max_messages

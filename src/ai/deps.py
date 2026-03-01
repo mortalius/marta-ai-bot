@@ -26,6 +26,10 @@ class BotDeps:
     # History manager (for persona switch flow)
     history_manager: Any
 
+    # Memory architecture repos (optional)
+    narrative_repo: Any = None
+    episode_repo: Any = None
+
     # Telegram bot + chat_id (for show_note direct send)
     bot: Any = None
     chat_id: Any = None

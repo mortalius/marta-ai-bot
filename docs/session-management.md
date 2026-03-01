@@ -95,7 +95,7 @@ When the user switches personas via `set_persona`, the conversation history is c
 ### Key Design Points
 - **Haiku for summarization** — cheapest/fastest model, sufficient for summary quality
 - **Background task** — doesn't block the handler; user gets persona switch response immediately
-- **Summary from DB** (not message history) — the `conversations` table has the full log regardless of windowing
+- **Summary from DB** (not message history) — the `conversations` table holds recent messages since the last Reflection
 - **Flag-based** — simple `Set[int]` in memory, no DB changes needed
 - **Only persona switches** — `/reset` command does NOT set the flag (intentional fresh start)
 
@@ -109,10 +109,13 @@ def build_instructions(ctx: RunContext[BotDeps]) -> str:
     user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
     persona_name = user.persona if user and user.persona else "marta"
     memory_text = ctx.deps.memory_repo.get_memory_text(ctx.deps.user_id)
-    return build_system_prompt(user, memory_text, persona_name)
+    narrative_text = deps.narrative_repo.get_narrative_text(user_id) if deps.narrative_repo else None
+    episodes = deps.episode_repo.get_recent_episodes(user_id, limit=...) if deps.episode_repo else None
+    return build_system_prompt(user, memory_text, persona_name,
+                               narrative_text=narrative_text, episodes=episodes)
 ```
 
-This means memory updates and persona changes take effect on the very next message without any session restart.
+This means memory updates, persona changes, and narrative/episodic memory take effect on the very next message without any session restart.
 
 ## Comparison with Old Architecture
 
@@ -126,10 +129,21 @@ This means memory updates and persona changes take effect on the very next messa
 | Tool access | MCP server protocol, `allowed_tools` list | Native `@agent.tool`, conditional via `prepare` callbacks |
 | Context compaction | Handled by Agent SDK internally | Sliding window (`history_max_messages`) |
 
+## Tool Part Cleaning
+
+### `_clean_tool_parts(messages, keep_recent)`
+
+To reduce token usage in long conversations, `HistoryManager` strips `ToolCallPart` and `ToolReturnPart` from messages that are older than the most recent `keep_recent` messages (default: 20).
+
+- **What is cleaned**: Tool call and tool return parts are removed from `ModelRequest`/`ModelResponse` messages that fall outside the recency window
+- **What is preserved**: The text content of messages is always kept; only tool-specific parts are stripped
+- **When it runs**: Applied during `save_message_history()` before persisting to DB
+- **Purpose**: Tool parts can be verbose (e.g. web search results, memory dumps); removing them from older messages significantly reduces the JSON blob size and prompt token count on subsequent runs
+
 ## Gotchas
 
 - **No subprocess management**: `HistoryManager` is purely a data manager. The agent runs in-process.
-- **Windowing is lossy**: Old messages beyond the window are permanently discarded from the agent's context (but remain in the `conversations` table for analytics).
+- **Windowing is lossy**: Old messages beyond the window are permanently discarded from the agent's context. The `conversations` table is ephemeral — messages are cleaned up after Reflection processes them.
 - **Tool-aware trimming**: The window boundary is adjusted to avoid splitting tool call/result pairs. The actual message count may slightly exceed `history_max_messages` to preserve a complete tool exchange. With `agent_max_turns=25`, the overshoot is at most ~50 messages in the worst case (25 tool calls × 2 messages each).
 - **JSON blob size**: With 100 messages including tool calls, the JSON blob can grow to several hundred KB. Monitor DB size with many active users.
 - **Cache is per-process**: If running multiple bot instances (not currently supported), each would have its own cache and could overwrite each other's DB entries.
