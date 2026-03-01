@@ -4,8 +4,10 @@ pydantic-ai-slim[openrouter]~=1.60
 python-dotenv==1.0.1
 
 # Database
-aiosqlite==0.20.0
-sqlalchemy==2.0.36
+sqlalchemy[asyncio]==2.0.36
+asyncpg>=0.30.0
+psycopg2-binary>=2.9
+tenacity>=9.0.0
 
 # Scheduling
 croniter>=2.0.0

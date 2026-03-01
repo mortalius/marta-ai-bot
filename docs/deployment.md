@@ -41,6 +41,9 @@ OPENROUTER_MODEL=anthropic/claude-haiku-4.5
 TAVILY_API_KEY=<key>
 NEXARA_API_KEY=<key>
 ADMIN_PASSWORD=<password>
+POSTGRES_PASSWORD=<strong_password>
+DATABASE_URL=postgresql+asyncpg://marta:<strong_password>@postgres:5432/marta
+ADMIN_DATABASE_URL=postgresql+psycopg2://marta:<strong_password>@postgres:5432/marta
 EOF
 
 sudo chmod 600 /opt/mortaibot/.env
@@ -52,7 +55,22 @@ Or copy from local machine using justfile:
 just deploy-env   # copies .env and database
 ```
 
-## 4. Create systemd unit
+## 4. Initialize PostgreSQL schema
+
+After starting the stack for the first time, apply the schema:
+
+```bash
+# Start only postgres first
+cd /opt/mortaibot && docker compose up -d postgres
+
+# Apply schema DDL
+docker compose exec postgres psql -U marta -d marta -f /dev/stdin < scripts/schema.sql
+
+# Then start the bot
+docker compose up -d
+```
+
+## 5. Create systemd unit (docker compose)
 
 ```bash
 sudo tee /etc/systemd/system/mortaibot.service << 'EOF'
@@ -67,27 +85,18 @@ StartLimitBurst=5
 Type=simple
 Restart=always
 RestartSec=10
+WorkingDirectory=/opt/mortaibot
 
-ExecStartPre=-/usr/bin/docker stop mortaibot
-ExecStartPre=-/usr/bin/docker rm mortaibot
-ExecStartPre=/usr/bin/docker pull mortalius/mortaibot:latest
-
-ExecStart=/usr/bin/docker run --rm \
-    --name mortaibot \
-    --env-file /opt/mortaibot/.env \
-    -v /opt/mortaibot/data:/app/data \
-    -v /opt/mortaibot/logs:/app/logs \
-    -p 8080:8080 \
-    mortalius/mortaibot:latest
-
-ExecStop=/usr/bin/docker stop mortaibot
+ExecStartPre=/usr/bin/docker compose pull
+ExecStart=/usr/bin/docker compose up
+ExecStop=/usr/bin/docker compose down
 
 [Install]
 WantedBy=multi-user.target
 EOF
 ```
 
-## 5. Start the service
+## 6. Start the service
 
 ```bash
 sudo systemctl daemon-reload
@@ -99,7 +108,7 @@ sudo systemctl status mortaibot
 sudo journalctl -u mortaibot -f
 ```
 
-## 6. Deploy workflow
+## 7. Deploy workflow
 
 From your local machine with `just`:
 
@@ -109,7 +118,7 @@ just deploy-status   # check remote service status + recent logs
 just deploy-logs     # tail remote logs live
 ```
 
-## 7. Useful commands
+## 8. Useful commands
 
 ```bash
 # Manual update and restart
@@ -121,20 +130,24 @@ sudo journalctl -u mortaibot --since "1 hour ago"
 # Logs (application)
 tail -f /opt/mortaibot/logs/bot.log
 
-# Backup database
-cp /opt/mortaibot/data/bot_database.db /opt/mortaibot/data/bot_database.db.bak_$(date +%Y%m%d)
+# PostgreSQL backup
+docker compose exec postgres pg_dump -U marta marta > backup_$(date +%Y%m%d).sql
+
+# PostgreSQL shell
+docker compose exec postgres psql -U marta -d marta
 ```
 
 ## Volumes
 
-| Host path | Container path | Purpose |
+| Host path / Docker volume | Container path | Purpose |
 |---|---|---|
 | `/opt/mortaibot/.env` | env-file | Bot configuration and secrets |
-| `/opt/mortaibot/data/` | `/app/data` | SQLite database |
+| `pgdata` (Docker volume) | `/var/lib/postgresql/data` | PostgreSQL data |
 | `/opt/mortaibot/logs/` | `/app/logs` | Application logs |
 
 ## Important notes
 
 - **Only one bot instance** can poll Telegram at a time. Stop local dev before starting remote, or vice versa.
 - **Admin dashboard** is exposed on port 8080. Consider adding a reverse proxy (nginx/caddy) with TLS for production.
-- **Database persistence** — SQLite DB lives in `/opt/mortaibot/data/`. Without the volume mount, data is lost on container restart.
+- **Database persistence** — PostgreSQL data lives in the `pgdata` Docker volume. Use `docker compose down` (without `-v`) to preserve data.
+- **Schema initialization** — Run `scripts/schema.sql` on first deploy. The bot's `create_tables()` can also create tables via SQLAlchemy metadata, but the schema.sql includes indexes, triggers, and extensions that SQLAlchemy doesn't generate.

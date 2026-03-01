@@ -5,11 +5,13 @@ from flask import Flask
 from ..utils.config import Config
 
 
-def create_app(config: Config, history_manager=None) -> Flask:
+def create_app(config: Config, sync_session_factory=None, history_manager=None) -> Flask:
     """Create and configure the Flask admin application.
 
     Args:
         config: Application configuration instance.
+        sync_session_factory: SQLAlchemy sync sessionmaker for PG access.
+            Created once via create_sync_db() and stored as singleton.
         history_manager: Optional HistoryManager for cache invalidation on history reset.
 
     Returns:
@@ -20,8 +22,10 @@ def create_app(config: Config, history_manager=None) -> Flask:
     # Configure secret key for sessions
     app.secret_key = secrets.token_hex(32)
 
-    # Store config and DB URL for use in routes
-    app.config["DATABASE_URL"] = config.database_url
+    # Store sync session factory (singleton — NOT per-request engine creation)
+    if sync_session_factory is not None:
+        app.config["DB_SESSION_FACTORY"] = sync_session_factory
+
     app.config["ADMIN_USERNAME"] = config.admin_username
     app.config["ADMIN_PASSWORD"] = config.admin_password or secrets.token_urlsafe(16)
 

@@ -2,11 +2,13 @@
 
 import asyncio
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from pydantic_ai import Agent
+from sqlalchemy import select, delete, update
 
+from ..database.models import UserMemory, UserEpisode
 from ..database.repository import (
     EpisodeRepository, UserMemoryRepository, UserRepository,
 )
@@ -48,11 +50,13 @@ class ConsolidationService:
         episode_repo: EpisodeRepository,
         memory_repo: UserMemoryRepository,
         user_repo: UserRepository,
+        session_factory=None,
     ):
         self.config = config
         self.episode_repo = episode_repo
         self.memory_repo = memory_repo
         self.user_repo = user_repo
+        self.session_factory = session_factory
         self._task: Optional[asyncio.Task] = None
         self._running = False
 
@@ -90,11 +94,15 @@ class ConsolidationService:
 
     async def _consolidate_all_users(self) -> None:
         """Run consolidation for all users with old episodes."""
-        users = self.user_repo.get_all_users(status_filter="approved")
-        cutoff = datetime.utcnow() - timedelta(days=self.config.memory_consolidation_episode_age_days)
+        users = await self.user_repo.get_all_users(status_filter="approved")
+        cutoff = datetime.now(timezone.utc) - timedelta(
+            days=self.config.memory_consolidation_episode_age_days
+        )
 
         for user in users:
-            old_episodes = self.episode_repo.get_old_episodes(user.user_id, older_than=cutoff)
+            old_episodes = await self.episode_repo.get_old_episodes(
+                user.user_id, older_than=cutoff,
+            )
             if not old_episodes:
                 continue
             try:
@@ -107,7 +115,7 @@ class ConsolidationService:
 
     async def _consolidate_user(self, user_id: int, old_episodes: list) -> None:
         """Consolidate old episodes for one user."""
-        existing_memory = self.memory_repo.get_memory_text(user_id)
+        existing_memory = await self.memory_repo.get_memory_text(user_id)
 
         episodes_text = "\n".join(
             f"- {ep.event_date.strftime('%Y-%m-%d')}: {ep.content}"
@@ -135,26 +143,71 @@ class ConsolidationService:
                 raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
             new_facts = json.loads(raw)
 
-            # Append new facts to semantic memory
-            if new_facts:
-                for fact in new_facts:
-                    fact_text = fact.lstrip("- ").strip()
-                    if fact_text:
-                        self.memory_repo.append_to_memory(user_id, fact_text)
-                logger.info(
-                    f"Consolidation: added {len(new_facts)} facts for user {user_id} "
-                    f"from {len(old_episodes)} episodes"
-                )
-
-            # Delete processed episodes
+            # Atomic: update memory + delete episodes in single transaction
             episode_ids = [ep.id for ep in old_episodes]
-            deleted = self.episode_repo.delete_episodes(episode_ids)
-            logger.info(f"Consolidation: deleted {deleted} old episodes for user {user_id}")
+            await self._save_consolidation_atomic(
+                user_id, existing_memory, new_facts, episode_ids,
+            )
 
         except json.JSONDecodeError as e:
             logger.error(f"Consolidation JSON parse failed for user {user_id}: {e}")
             # Still delete old episodes to avoid infinite retries
             episode_ids = [ep.id for ep in old_episodes]
-            self.episode_repo.delete_episodes(episode_ids)
+            await self.episode_repo.delete_episodes(episode_ids)
         except Exception as e:
             logger.error(f"Consolidation LLM failed for user {user_id}: {e}", exc_info=True)
+
+    async def _save_consolidation_atomic(
+        self,
+        user_id: int,
+        existing_memory: str,
+        new_facts: list,
+        episode_ids: list[int],
+    ) -> None:
+        """Save new facts and delete episodes in a single transaction.
+
+        FIX: Replaces N individual append_to_memory() calls with ONE set_memory_text().
+        Ensures atomicity: facts and episode deletion succeed or fail together.
+        """
+        async with self.session_factory() as session:
+            # 1. Batch-append new facts as ONE write (not N separate read+write cycles)
+            if new_facts:
+                fact_lines = []
+                for fact in new_facts:
+                    fact_text = fact.lstrip("- ").strip()
+                    if fact_text:
+                        fact_lines.append(f"- {fact_text}")
+
+                if fact_lines:
+                    separator = "\n" if existing_memory else ""
+                    combined = existing_memory + separator + "\n".join(fact_lines)
+
+                    # Upsert memory text
+                    result = await session.execute(
+                        select(UserMemory).where(UserMemory.user_id == user_id)
+                    )
+                    mem = result.scalar_one_or_none()
+                    if mem:
+                        mem.memory_text = combined
+                    else:
+                        session.add(UserMemory(
+                            user_id=user_id, memory_text=combined,
+                        ))
+
+                    logger.info(
+                        f"Consolidation: added {len(fact_lines)} facts for user {user_id} "
+                        f"from {len(episode_ids)} episodes"
+                    )
+
+            # 2. Delete processed episodes
+            if episode_ids:
+                await session.execute(
+                    delete(UserEpisode).where(UserEpisode.id.in_(episode_ids))
+                )
+                logger.info(
+                    f"Consolidation: deleted {len(episode_ids)} old episodes "
+                    f"for user {user_id}"
+                )
+
+            # Commit all together — atomic
+            await session.commit()

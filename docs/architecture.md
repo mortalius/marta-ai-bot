@@ -20,6 +20,9 @@ Key capabilities:
 ## Project Structure
 
 ```
+scripts/
+├── schema.sql                  # PostgreSQL DDL (all tables, indexes, triggers)
+
 src/
 ├── main.py                     # Entry point, DI wiring, TelegramAIBot class
 ├── utils/
@@ -28,8 +31,9 @@ src/
 │   ├── formatter.py            # Markdown → Telegram HTML conversion
 │   └── telegram.py             # Shared message sending utility
 ├── database/
-│   ├── models.py               # SQLAlchemy ORM (8 tables)
-│   └── repository.py           # Repository pattern (8 repos + DatabaseManager)
+│   ├── engine.py               # Async + sync engine factories (asyncpg, psycopg2)
+│   ├── models.py               # SQLAlchemy ORM (8 tables, TIMESTAMPTZ, JSONB, CHECK constraints)
+│   └── repository.py           # Async repository pattern (8 repos + DatabaseManager, session-per-op)
 ├── ai/
 │   ├── agent.py                # create_agent() factory, @agent.instructions, tool registration
 │   ├── deps.py                 # BotDeps dataclass (dependency injection container)
@@ -40,16 +44,18 @@ src/
 │   ├── commands.py             # /start, /help, /memory, /stats, /reset, /triggers, /notes
 │   └── message_buffer.py       # Per-user debounce (merge rapid-fire messages)
 ├── services/
-│   ├── session_manager.py      # HistoryManager — per-user message history cache + DB persistence
+│   ├── session_manager.py      # HistoryManager — per-user message history cache + async DB persistence
 │   ├── agent_service.py        # Main orchestrator (query → agent.iter() → response with progress tracking)
 │   ├── progress_tracker.py     # Tool progress emoji tracker for Telegram status messages
+│   ├── approval_manager.py     # Tool approval via Telegram inline buttons
 │   ├── trigger_scheduler.py    # Background scheduler for proactive triggers
 │   ├── reflection_service.py   # Reflection: narrative + episodic memory extraction
 │   └── consolidation_service.py  # Consolidation: old episodes → semantic facts
 ├── tools/
+│   ├── locks.py                # Per-user asyncio.Lock for concurrent tool serialization
 │   └── mcp_tools.py            # Native @agent.tool functions (16 tools)
 └── admin/
-    ├── app.py                  # Flask app factory
+    ├── app.py                  # Flask app factory (accepts sync session factory)
     ├── auth.py                 # Session-based auth decorator
     ├── routes.py               # Admin routes (users CRUD, approve/block)
     └── templates/              # Bootstrap 5 templates
@@ -91,24 +97,24 @@ Tools are registered as native `@agent.tool` functions in `src/tools/mcp_tools.p
 All services are wired manually in `src/main.py` → `TelegramAIBot.initialize()`:
 
 ```
-DatabaseManager → session
-  → UserRepository, ConversationRepository, UserMemoryRepository,
-    TriggerRepository, NoteRepository, MessageHistoryRepository,
-    NarrativeRepository, EpisodeRepository
-    → create_agent(config) → Agent[BotDeps]
-    → HistoryManager(config, user_repo, memory_repo, history_repo)
-      → AgentService(config, agent, history_manager, conversation_repo, user_repo)
-          ._reflection_service = ReflectionService(...)
-          ._narrative_repo, ._episode_repo = wired for BotDeps
-        → create_message_handler(agent_service, user_repo, config, message_buffer)
-        → create_command_handler(user_repo, memory_repo, conversation_repo, config, history_manager, trigger_repo, note_repo)
-    → ReflectionService(config, conversation_repo, narrative_repo, episode_repo, user_repo)
+create_async_db(database_url) → (async_engine, session_factory)
+  → DatabaseManager(engine, session_factory)
+  → All repositories share same session_factory (session-per-operation, no shared state)
+    → UserRepository, ConversationRepository, UserMemoryRepository,
+      TriggerRepository, NoteRepository, MessageHistoryRepository,
+      NarrativeRepository, EpisodeRepository
+      → create_agent(config) → Agent[BotDeps]
+      → HistoryManager(config, user_repo, memory_repo, history_repo)
+        → AgentService(config, agent, history_manager, conversation_repo, user_repo, session_factory)
+            ._reflection_service = ReflectionService(..., session_factory)
+            ._narrative_repo, ._episode_repo = wired for BotDeps
+          → create_message_handler(agent_service, user_repo, config, message_buffer)
+          → create_command_handler(user_repo, memory_repo, conversation_repo, config, ...)
+      → TriggerScheduler(config, bot, agent, repos...) — same session_factory
+      → ConsolidationService(config, episode_repo, memory_repo, user_repo, session_factory)
 
-DatabaseManager → scheduler_session (SEPARATE session to avoid SQLAlchemy race conditions)
-  → scheduler repos (TriggerRepository, UserRepository, UserMemoryRepository,
-    ConversationRepository, NoteRepository, NarrativeRepository, EpisodeRepository)
-    → TriggerScheduler(config, bot, agent, scheduler_repos..., narrative_repo, episode_repo)
-    → ConsolidationService(config, episode_repo, memory_repo, user_repo)
+create_sync_db(admin_database_url) → (sync_engine, sync_session_factory)
+  → admin Flask app (singleton factory, not per-request engine creation)
 ```
 
 ### BotDeps (Dependency Container)
@@ -195,10 +201,10 @@ TriggerScheduler._run_loop() (every 30s)
 ### Startup
 1. `Config.from_env()` + `validate()`
 2. `setup_logger()`
-3. `DatabaseManager` → `create_tables()` + `run_migrations()`
-4. Repositories → `create_agent()` → `HistoryManager` → `AgentService`
+3. `create_async_db()` → `DatabaseManager` → `create_tables()`
+4. Repositories (all share `session_factory`) → `create_agent()` → `HistoryManager` → `AgentService`
 5. Register Telegram handlers (commands + messages + voice)
-6. Start admin dashboard in daemon thread (if enabled)
+6. `create_sync_db()` → Start admin dashboard in daemon thread (if enabled)
 7. `application.start()` + `start_polling()`
 8. Start `TriggerScheduler` (if enabled) — crash recovery + background loop
 9. Start `ConsolidationService` (if enabled) — periodic episode → fact consolidation
@@ -206,10 +212,11 @@ TriggerScheduler._run_loop() (every 30s)
 ### Shutdown (signal handler → `shutdown()`)
 1. Stop `TriggerScheduler` (cancel background task)
 2. Stop `ConsolidationService` (cancel background task)
-3. `history_manager.close_all()` — flush all cached message histories to DB
-3. `message_buffer.cancel_all()` — cancel pending debounce timers
-4. `updater.stop()` → `application.stop()` → `application.shutdown()`
-5. Close DB sessions (main + scheduler)
+3. `await history_manager.close_all()` — flush all cached message histories to DB
+4. `message_buffer.cancel_all()` — cancel pending debounce timers
+5. `updater.stop()` → `application.stop()` → `application.shutdown()`
+6. `await async_engine.dispose()` — close async connection pool
+7. `sync_engine.dispose()` — close sync connection pool (admin)
 
 ## Tool Progress Tracking
 

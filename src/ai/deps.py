@@ -14,7 +14,10 @@ class BotDeps:
     username: Optional[str]
     first_name: Optional[str]
 
-    # Repositories
+    # Async session factory (async_sessionmaker) for batch transactions in tools
+    session_factory: Any
+
+    # Repositories (async, session-per-operation)
     memory_repo: Any
     trigger_repo: Any
     user_repo: Any

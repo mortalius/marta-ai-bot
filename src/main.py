@@ -22,6 +22,7 @@ from telegram.ext import (
 
 from .utils.config import init_config
 from .utils.logger import setup_logger, get_logger
+from .database.engine import create_async_db, create_sync_db
 from .database.repository import (
     DatabaseManager,
     UserRepository,
@@ -51,11 +52,11 @@ class TelegramAIBot:
     def __init__(self):
         """Initialize the bot application."""
         self.config = None
-        self.db_manager = None
         self.application: Optional[Application] = None
-        self.session = None
         self.message_buffer: Optional[MessageBuffer] = None
         self.shutdown_event = asyncio.Event()
+        self._async_engine = None
+        self._sync_engine = None
 
     async def initialize(self):
         """Initialize all bot components."""
@@ -98,38 +99,25 @@ class TelegramAIBot:
         logger.info(f"  tool_approval_timeout:  {c.tool_approval_timeout}s")
         logger.info("=" * 50)
 
-        # Initialize database
+        # Initialize async database engine + session factory
         try:
-            self.db_manager = DatabaseManager(self.config.database_url)
-            self.db_manager.create_tables()
-            self.db_manager.run_migrations()
-            self.session = self.db_manager.get_session()
-            logger.info("Database initialized successfully")
+            self._async_engine, session_factory = create_async_db(self.config.database_url)
+            db_manager = DatabaseManager(self._async_engine, session_factory)
+            await db_manager.create_tables()
+            logger.info("Database initialized successfully (async PostgreSQL)")
         except Exception as e:
             logger.error(f"Failed to initialize database: {e}")
             raise
 
-        # Initialize repositories
-        user_repository = UserRepository(self.session)
-        conversation_repository = ConversationRepository(self.session)
-        memory_repository = UserMemoryRepository(self.session)
-        trigger_repository = TriggerRepository(self.session)
-        note_repository = NoteRepository(self.session)
-        history_repository = MessageHistoryRepository(self.session)
-
-        narrative_repository = NarrativeRepository(self.session)
-        episode_repository = EpisodeRepository(self.session)
-
-        # Create SEPARATE DB session + repos for scheduler (avoids shared session race)
-        self._scheduler_session = self.db_manager.get_session()
-        scheduler_trigger_repo = TriggerRepository(self._scheduler_session)
-        scheduler_user_repo = UserRepository(self._scheduler_session)
-        scheduler_memory_repo = UserMemoryRepository(self._scheduler_session)
-        scheduler_conversation_repo = ConversationRepository(self._scheduler_session)
-        scheduler_note_repo = NoteRepository(self._scheduler_session)
-        scheduler_history_repo = MessageHistoryRepository(self._scheduler_session)
-        scheduler_narrative_repo = NarrativeRepository(self._scheduler_session)
-        scheduler_episode_repo = EpisodeRepository(self._scheduler_session)
+        # Initialize repositories (all share the same async session factory)
+        user_repository = UserRepository(session_factory)
+        conversation_repository = ConversationRepository(session_factory)
+        memory_repository = UserMemoryRepository(session_factory)
+        trigger_repository = TriggerRepository(session_factory)
+        note_repository = NoteRepository(session_factory)
+        history_repository = MessageHistoryRepository(session_factory)
+        narrative_repository = NarrativeRepository(session_factory)
+        episode_repository = EpisodeRepository(session_factory)
 
         logger.info("All repositories initialized")
 
@@ -139,7 +127,7 @@ class TelegramAIBot:
             agent = create_agent(self.config)
             logger.info("Pydantic-AI agent created")
 
-            # History manager (replaces SessionManager)
+            # History manager
             history_manager = HistoryManager(
                 config=self.config,
                 user_repo=user_repository,
@@ -156,6 +144,7 @@ class TelegramAIBot:
                 history_manager=history_manager,
                 conversation_repo=conversation_repository,
                 user_repo=user_repository,
+                session_factory=session_factory,
             )
             # Wire additional repos needed by deps builder
             agent_service._trigger_repo = trigger_repository
@@ -170,6 +159,7 @@ class TelegramAIBot:
                 narrative_repo=narrative_repository,
                 episode_repo=episode_repository,
                 user_repo=user_repository,
+                session_factory=session_factory,
             )
             agent_service._reflection_service = reflection_service
 
@@ -188,16 +178,17 @@ class TelegramAIBot:
 
             self._history_manager = history_manager
             self._agent = agent
+            self._session_factory = session_factory
 
-            # Store scheduler repos for TriggerScheduler (separate DB session)
-            self._scheduler_trigger_repo = scheduler_trigger_repo
-            self._scheduler_user_repo = scheduler_user_repo
-            self._scheduler_memory_repo = scheduler_memory_repo
-            self._scheduler_conversation_repo = scheduler_conversation_repo
-            self._scheduler_note_repo = scheduler_note_repo
-            self._scheduler_history_repo = scheduler_history_repo
-            self._scheduler_narrative_repo = scheduler_narrative_repo
-            self._scheduler_episode_repo = scheduler_episode_repo
+            # Store repos for scheduler/consolidation (same session_factory, no separate session needed)
+            self._trigger_repo = trigger_repository
+            self._user_repo = user_repository
+            self._memory_repo = memory_repository
+            self._conversation_repo = conversation_repository
+            self._note_repo = note_repository
+            self._history_repo = history_repository
+            self._narrative_repo = narrative_repository
+            self._episode_repo = episode_repository
         except Exception as e:
             logger.error(f"Failed to initialize services: {e}")
             raise
@@ -325,7 +316,13 @@ class TelegramAIBot:
         if self.config.admin_enabled:
             try:
                 from .admin.app import create_app
-                admin_app = create_app(self.config, history_manager=self._history_manager)
+                # Create sync engine for Flask admin (singleton, not per-request)
+                self._sync_engine, sync_session_factory = create_sync_db(self.config.admin_database_url)
+                admin_app = create_app(
+                    self.config,
+                    sync_session_factory=sync_session_factory,
+                    history_manager=self._history_manager,
+                )
                 admin_thread = threading.Thread(
                     target=admin_app.run,
                     kwargs={
@@ -393,15 +390,15 @@ class TelegramAIBot:
                 config=self.config,
                 bot=self.application.bot,
                 agent=self._agent,
-                trigger_repo=self._scheduler_trigger_repo,
-                user_repo=self._scheduler_user_repo,
-                memory_repo=self._scheduler_memory_repo,
-                conversation_repo=self._scheduler_conversation_repo,
-                note_repo=self._scheduler_note_repo,
-                history_repo=self._scheduler_history_repo,
+                trigger_repo=self._trigger_repo,
+                user_repo=self._user_repo,
+                memory_repo=self._memory_repo,
+                conversation_repo=self._conversation_repo,
+                note_repo=self._note_repo,
+                history_repo=self._history_repo,
                 history_manager=self._history_manager,
-                narrative_repo=self._scheduler_narrative_repo,
-                episode_repo=self._scheduler_episode_repo,
+                narrative_repo=self._narrative_repo,
+                episode_repo=self._episode_repo,
             )
             await self._trigger_scheduler.start()
 
@@ -409,9 +406,10 @@ class TelegramAIBot:
         from .services.consolidation_service import ConsolidationService
         self._consolidation_service = ConsolidationService(
             config=self.config,
-            episode_repo=self._scheduler_episode_repo,
-            memory_repo=self._scheduler_memory_repo,
-            user_repo=self._scheduler_user_repo,
+            episode_repo=self._episode_repo,
+            memory_repo=self._memory_repo,
+            user_repo=self._user_repo,
+            session_factory=self._session_factory,
         )
         await self._consolidation_service.start()
 
@@ -436,7 +434,7 @@ class TelegramAIBot:
 
             # Flush message histories to DB
             if hasattr(self, '_history_manager'):
-                self._history_manager.close_all()
+                await self._history_manager.close_all()
 
             # Cancel pending message buffer timers
             if self.message_buffer:
@@ -451,11 +449,15 @@ class TelegramAIBot:
                 await self.application.stop()
                 await self.application.shutdown()
 
-            if self.session:
-                logger.info("Closing database sessions...")
-                self.session.close()
-                if hasattr(self, '_scheduler_session'):
-                    self._scheduler_session.close()
+            # Dispose async engine connection pool
+            if self._async_engine:
+                logger.info("Disposing async database engine...")
+                await self._async_engine.dispose()
+
+            # Dispose sync engine connection pool (admin)
+            if self._sync_engine:
+                logger.info("Disposing sync database engine...")
+                self._sync_engine.dispose()
 
             logger.info("Bot shutdown complete")
         except Exception as e:

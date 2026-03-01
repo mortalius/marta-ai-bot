@@ -25,6 +25,10 @@ Example: see `ReflectionOutput` in `src/services/reflection_service.py`.
 
 **Before modifying any source file, ALWAYS read the corresponding spec doc from the System Specifications table below.** Look up the file you're about to change in the "Key Files" column and read the linked doc first. This ensures you understand the existing design, constraints, and conventions. If a file appears in multiple rows, read all relevant docs.
 
+## IMPORTANT: Update Lessons Learned
+
+**After fixing bugs, discovering non-obvious gotchas, or correcting a wrong approach — add a brief entry to [.claude/lessons-learned.md](.claude/lessons-learned.md).** Describe what was done wrong, what the correct approach is, and (optionally) which file/system it relates to. This prevents repeating the same mistakes across sessions.
+
 ## IMPORTANT: Documentation Maintenance
 
 **When making any code changes, ALWAYS update the relevant documentation in `docs/`.** This includes:
@@ -92,6 +96,9 @@ docs/
 │   ├── bugs/                   # Known bugs, issues to fix
 │   └── research/               # Technical investigations, tool evaluations
 
+scripts/
+├── schema.sql                  # PostgreSQL DDL (all tables, indexes, triggers)
+
 src/
 ├── main.py                     # Entry point, DI wiring, TelegramAIBot class
 ├── utils/
@@ -100,8 +107,9 @@ src/
 │   ├── formatter.py            # Markdown → Telegram HTML conversion
 │   └── telegram.py             # Shared message sending utility
 ├── database/
-│   ├── models.py               # SQLAlchemy ORM (8 tables: User, Conversation, UserMemory, ScheduledTrigger, UserNote, UserNarrative, UserEpisode, AgentMessageHistory)
-│   └── repository.py           # Repository pattern (8 repos + DatabaseManager)
+│   ├── engine.py               # Async + sync engine factories (asyncpg, psycopg2)
+│   ├── models.py               # SQLAlchemy ORM (8 tables: TIMESTAMPTZ, JSONB, CHECK constraints)
+│   └── repository.py           # Async repository pattern (8 repos + DatabaseManager, session-per-op)
 ├── ai/
 │   ├── agent.py                # Agent singleton factory (create_agent, dynamic instructions)
 │   ├── deps.py                 # BotDeps dataclass - DI container for agent tools
@@ -112,7 +120,7 @@ src/
 │   ├── commands.py             # /start, /help, /memory, /stats, /reset, /triggers, /notes
 │   └── message_buffer.py       # Per-user debounce (merge rapid-fire messages)
 ├── services/
-│   ├── session_manager.py      # HistoryManager - per-user message history with DB persistence
+│   ├── session_manager.py      # HistoryManager - per-user message history with async DB persistence
 │   ├── agent_service.py        # Main orchestrator (query → response via pydantic-ai Agent)
 │   ├── progress_tracker.py     # Tool progress emoji tracker for Telegram status messages
 │   ├── approval_manager.py     # Tool approval via Telegram inline buttons
@@ -120,11 +128,12 @@ src/
 │   ├── reflection_service.py   # Reflection: narrative + episodic memory extraction from conversations
 │   └── consolidation_service.py  # Consolidation: old episodes (>90d) → semantic memory facts
 ├── tools/
+│   ├── locks.py                # Per-user asyncio.Lock for concurrent tool serialization
 │   └── mcp_tools.py            # Native @agent.tool tools (16 tools)
 └── admin/
-    ├── app.py                  # Flask app factory
+    ├── app.py                  # Flask app factory (accepts sync session factory)
     ├── auth.py                 # Session-based auth decorator
-    ├── routes.py               # Admin routes (users CRUD, approve/block)
+    ├── routes.py               # Admin routes (uses singleton session factory)
     └── templates/              # Bootstrap 5 templates
 ```
 
@@ -136,13 +145,13 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 | ----------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Architecture & message flow   | [docs/architecture.md](docs/architecture.md)               | `src/main.py`, `src/services/agent_service.py`                                                          |
 | Configuration & env vars      | [docs/config.md](docs/config.md)                           | `src/utils/config.py`                                                                                   |
-| Database schema & repos       | [docs/database.md](docs/database.md)                       | `src/database/models.py`, `src/database/repository.py`                                                  |
+| Database schema & repos       | [docs/database.md](docs/database.md)                       | `src/database/engine.py`, `src/database/models.py`, `src/database/repository.py`                        |
 | User authorization            | [docs/authorization.md](docs/authorization.md)             | `src/database/repository.py`, `src/bot/handlers.py`                                                     |
 | Persona & system prompt       | [docs/persona-and-prompts.md](docs/persona-and-prompts.md) | `src/ai/prompts.py`, `src/ai/personas/`, `src/ai/agent.py`                                              |
 | Memory architecture (concept) | [docs/memory-architecture.md](docs/memory-architecture.md) | —                                                                                                       |
 | Memory services (impl)        | [docs/memory-services.md](docs/memory-services.md)         | `src/services/reflection_service.py`, `src/services/consolidation_service.py`                           |
 | Agent & history management    | [docs/session-management.md](docs/session-management.md)   | `src/ai/agent.py`, `src/ai/deps.py`, `src/services/session_manager.py`                                  |
-| Tools                         | [docs/mcp-tools.md](docs/mcp-tools.md)                     | `src/tools/mcp_tools.py`                                                                                |
+| Tools                         | [docs/mcp-tools.md](docs/mcp-tools.md)                     | `src/tools/mcp_tools.py`, `src/tools/locks.py`                                                          |
 | Telegram handlers & commands  | [docs/telegram-handlers.md](docs/telegram-handlers.md)     | `src/bot/handlers.py`, `src/bot/commands.py`                                                            |
 | Message buffer (debounce)     | [docs/message-buffer.md](docs/message-buffer.md)           | `src/bot/message_buffer.py`                                                                             |
 | Response formatting           | [docs/formatting.md](docs/formatting.md)                   | `src/utils/formatter.py`, `src/utils/telegram.py`                                                       |
@@ -184,13 +193,17 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 
 ### Modifying DB Schema
 1. Update model in `src/database/models.py`
-2. Add migration SQL in `DatabaseManager.run_migrations()` in `src/database/repository.py`
-3. Update repository if needed
+2. Update DDL in `scripts/schema.sql`
+3. Update repository if needed in `src/database/repository.py`
 4. Update [docs/database.md](docs/database.md)
 
 ## Key Gotchas
 
-- **Database path**: Defaults to `data/bot_database.db` - ensure `data/` directory exists
+- **PostgreSQL required**: Database is PostgreSQL with async SQLAlchemy (asyncpg). Schema DDL in `scripts/schema.sql`.
+- **Two database URLs**: `DATABASE_URL` (asyncpg, for bot) and `ADMIN_DATABASE_URL` (psycopg2, for Flask admin) must point to the same PG database
+- **Session-per-operation**: Each async repository method creates its own session — no shared session state between calls
+- **`updated_at` via PG triggers**: Models do NOT use SQLAlchemy `onupdate` — the PostgreSQL trigger `update_updated_at()` is the sole mechanism
+- **Per-user locks**: Memory-mutating tools use `get_user_lock()` from `src/tools/locks.py` to prevent concurrent read-write races
 - **Admin password**: If not set, random one generated and printed to console at startup
 - **User approval**: New users registered but NOT approved by default
 - **Agent singleton**: One `pydantic_ai.Agent` instance is shared across all users - per-user state is injected via `BotDeps` at each `agent.run()` call
@@ -198,6 +211,5 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 - **Message history windowing**: `HistoryManager` keeps the last N messages (configurable via `HISTORY_MAX_MESSAGES`); older messages are trimmed on save. Tool parts (ToolCallPart/ToolReturnPart) are stripped from messages older than 20 to save tokens.
 - **Reflection runs in background**: Triggered automatically after every N messages (configurable via `MEMORY_REFLECTION_INTERVAL_MESSAGES`). Runs as `asyncio.create_task` — does not block the user response.
 - **Consolidation runs on a loop**: Background service that converts episodes older than 90 days into semantic memory facts, runs every 24h (configurable).
-- **No Alembic**: DB migrations are ad-hoc SQL in `run_migrations()`
 
 See individual spec docs for system-specific gotchas.

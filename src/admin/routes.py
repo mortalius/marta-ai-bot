@@ -11,8 +11,7 @@ from flask import (
     session,
     current_app,
 )
-from sqlalchemy import create_engine, func, desc
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy import func, desc
 
 from ..database.models import (
     User, Conversation, UserMemory, UserNote, ScheduledTrigger,
@@ -65,10 +64,8 @@ _LOCKOUT_SECONDS = 300
 
 
 def _get_db_session():
-    """Create a new database session for the admin panel."""
-    engine = create_engine(current_app.config["DATABASE_URL"], echo=False)
-    Session = sessionmaker(bind=engine)
-    return Session()
+    """Get a database session from the singleton factory."""
+    return current_app.config["DB_SESSION_FACTORY"]()
 
 
 @admin_bp.route("/")
@@ -295,7 +292,6 @@ def block_user(user_id):
         user = db.query(User).filter(User.user_id == user_id).first()
         if user:
             user.is_blocked = True
-            user.is_active = False
             db.commit()
             flash(f"User {user_id} blocked.", "warning")
         else:
@@ -314,7 +310,6 @@ def unblock_user(user_id):
         user = db.query(User).filter(User.user_id == user_id).first()
         if user:
             user.is_blocked = False
-            user.is_active = True
             db.commit()
             flash(f"User {user_id} unblocked.", "success")
         else:

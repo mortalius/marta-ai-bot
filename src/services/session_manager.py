@@ -1,6 +1,5 @@
 """History manager for pydantic-ai — per-user message history with DB persistence."""
 
-import json
 from typing import Dict, List, Optional, Set
 
 from pydantic_ai.messages import (
@@ -45,13 +44,13 @@ class HistoryManager:
         self._cache: Dict[int, List[ModelMessage]] = {}
         self._pending_context_init: Set[int] = set()
 
-    def get_message_history(self, user_id: int) -> List[ModelMessage]:
+    async def get_message_history(self, user_id: int) -> List[ModelMessage]:
         """Load message history from cache or DB."""
         if user_id in self._cache:
             return self._cache[user_id]
 
         # Load from DB
-        json_str = self.history_repo.get_history_json(user_id)
+        json_str = await self.history_repo.get_history_json(user_id)
         try:
             messages = ModelMessagesTypeAdapter.validate_json(json_str)
         except Exception as e:
@@ -149,7 +148,7 @@ class HistoryManager:
 
         return cleaned
 
-    def save_message_history(self, user_id: int, messages: List[ModelMessage]) -> None:
+    async def save_message_history(self, user_id: int, messages: List[ModelMessage]) -> None:
         """Save message history with windowing (keep last N messages).
 
         Cleans tool parts from old messages first, then trims from the beginning,
@@ -170,25 +169,25 @@ class HistoryManager:
         # Serialize and persist to DB
         try:
             json_bytes = to_json(messages)
-            self.history_repo.save_history_json(user_id, json_bytes.decode("utf-8"))
+            await self.history_repo.save_history_json(user_id, json_bytes.decode("utf-8"))
         except Exception as e:
             logger.error(f"Failed to persist history for user {user_id}: {e}", exc_info=True)
 
-    def clear_history(self, user_id: int) -> None:
+    async def clear_history(self, user_id: int) -> None:
         """Clear agent message history only (cache + agent_message_history table)."""
         self._cache.pop(user_id, None)
-        self.history_repo.clear_history(user_id)
+        await self.history_repo.clear_history(user_id)
         logger.info(f"Cleared agent message history for user {user_id}")
 
-    def full_reset(self, user_id: int) -> None:
+    async def full_reset(self, user_id: int) -> None:
         """Full history reset: agent message history + conversation log.
 
         Used by /reset command and admin panel. Clears everything so
         context preservation on persona switch won't resurrect old context.
         """
-        self.clear_history(user_id)
+        await self.clear_history(user_id)
         if self.conversation_repo:
-            self.conversation_repo.delete_user_conversations(user_id)
+            await self.conversation_repo.delete_user_conversations(user_id)
         logger.info(f"Full history reset for user {user_id}")
 
     def mark_context_init(self, user_id: int) -> None:
@@ -203,12 +202,12 @@ class HistoryManager:
             return True
         return False
 
-    def close_all(self) -> None:
+    async def close_all(self) -> None:
         """Flush all cached histories to DB on shutdown."""
         for user_id, messages in self._cache.items():
             try:
                 json_bytes = to_json(messages)
-                self.history_repo.save_history_json(user_id, json_bytes.decode("utf-8"))
+                await self.history_repo.save_history_json(user_id, json_bytes.decode("utf-8"))
             except Exception as e:
                 logger.error(f"Failed to flush history for user {user_id}: {e}")
         count = len(self._cache)

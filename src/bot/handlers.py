@@ -92,14 +92,14 @@ class MessageHandler:
         username = user.username
 
         # Register user in DB so admin can see them (even if not yet approved)
-        self.user_repository.get_or_create_user(
+        await self.user_repository.get_or_create_user(
             user_id, username,
             first_name=user.first_name,
             last_name=user.last_name,
         )
 
         # Security: Check if user is allowed (DB-based approval + env whitelist)
-        if not self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
             logger.warning(
                 f"Unauthorized access attempt from user {user_id} (@{username})"
             )
@@ -201,14 +201,14 @@ class MessageHandler:
         username = user.username
 
         # Register user
-        self.user_repository.get_or_create_user(
+        await self.user_repository.get_or_create_user(
             user_id, username,
             first_name=user.first_name,
             last_name=user.last_name,
         )
 
         # Auth check
-        if not self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
             logger.warning(f"Unauthorized voice message from user {user_id} (@{username})")
             await update.message.reply_text(
                 "Доступ закрыт.\n\n"

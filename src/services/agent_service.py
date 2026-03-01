@@ -8,10 +8,12 @@ from typing import Any, Dict, List, Optional
 from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, ToolCallPart
+from sqlalchemy import update, func
 
 from ..ai.deps import BotDeps
 from .progress_tracker import ToolProgressTracker
 from .session_manager import HistoryManager
+from ..database.models import Conversation, User
 from ..database.repository import ConversationRepository, UserRepository
 from ..utils.config import Config
 from ..utils.logger import get_logger
@@ -32,19 +34,23 @@ class AgentService:
         history_manager: HistoryManager,
         conversation_repo: ConversationRepository,
         user_repo: UserRepository,
+        session_factory=None,
     ):
         self.config = config
         self.agent = agent
         self.history_manager = history_manager
         self.conversation_repo = conversation_repo
         self.user_repo = user_repo
+        self.session_factory = session_factory
         self._reflection_service = None
 
-    def _build_time_prefix(self, user_id: int) -> str:
-        """Build a current-time prefix to prepend to each user message."""
+    def _build_time_prefix(self, user: Optional[User]) -> str:
+        """Build a current-time prefix to prepend to each user message.
+
+        Accepts a pre-loaded User object to avoid duplicate DB reads.
+        """
         now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         parts = [f"[Current time: {now_utc}"]
-        user = self.user_repo.get_user(user_id)
         if user and hasattr(user, "timezone") and user.timezone:
             import pytz
             user_tz = pytz.timezone(user.timezone)
@@ -55,18 +61,22 @@ class AgentService:
 
     def _build_deps(
         self,
+        user: Optional[User],
         user_id: int,
         username: Optional[str] = None,
         first_name: Optional[str] = None,
         bot: Any = None,
         chat_id: Any = None,
     ) -> BotDeps:
-        """Build BotDeps for a run."""
-        user = self.user_repo.get_user(user_id)
+        """Build BotDeps for a run.
+
+        Accepts a pre-loaded User object to avoid duplicate DB reads.
+        """
         return BotDeps(
             user_id=user_id,
             username=username,
             first_name=first_name,
+            session_factory=self.session_factory,
             memory_repo=self.history_manager.memory_repo,
             trigger_repo=getattr(self, '_trigger_repo', None),
             user_repo=self.user_repo,
@@ -83,6 +93,37 @@ class AgentService:
             web_fetch_max_length=self.config.web_fetch_max_length,
             web_search_snippet_length=self.config.web_search_snippet_length,
         )
+
+    async def _save_post_run(
+        self,
+        user_id: int,
+        user_text: str,
+        response_text: str,
+    ) -> None:
+        """Atomic post-run writes: 2 conversation inserts + 1 user activity update.
+
+        All in a single transaction to prevent partial writes on failure.
+        """
+        async with self.session_factory() as session:
+            session.add(Conversation(
+                user_id=user_id,
+                message_role="user",
+                message_content=user_text,
+            ))
+            session.add(Conversation(
+                user_id=user_id,
+                message_role="assistant",
+                message_content=response_text,
+            ))
+            await session.execute(
+                update(User)
+                .where(User.user_id == user_id)
+                .values(
+                    total_messages=User.total_messages + 1,
+                    last_message_timestamp=func.now(),
+                )
+            )
+            await session.commit()
 
     async def process_message(
         self,
@@ -106,16 +147,19 @@ class AgentService:
         Returns:
             Dict with 'response' (str) and metadata.
         """
+        # Load user ONCE — used by _build_time_prefix and _build_deps
+        user = await self.user_repo.get_user(user_id)
+
         # Load message history
-        history = self.history_manager.get_message_history(user_id)
+        history = await self.history_manager.get_message_history(user_id)
 
         logger.info(f"Processing message from user {user_id} (text={bool(text)}, image={bool(image_data)}, history={len(history)}/{self.config.history_max_messages})")
 
-        # Build deps
-        deps = self._build_deps(user_id, username, first_name)
+        # Build deps (pass pre-loaded user)
+        deps = self._build_deps(user, user_id, username, first_name)
 
-        # Inject current time
-        time_prefix = self._build_time_prefix(user_id)
+        # Inject current time (pass pre-loaded user)
+        time_prefix = self._build_time_prefix(user)
 
         # Build the user prompt
         if image_data:
@@ -154,7 +198,7 @@ class AgentService:
         except ModelHTTPError as e:
             if e.status_code == 400 and "tool_result" in str(e.body):
                 logger.warning(f"Corrupted history for user {user_id}, clearing and retrying: {e}")
-                self.history_manager.clear_history(user_id)
+                await self.history_manager.clear_history(user_id)
                 result = await self.agent.run(
                     user_prompt,
                     deps=deps,
@@ -185,26 +229,10 @@ class AgentService:
             logger.info(f"Tool calls for user {user_id}: {', '.join(tool_calls)}")
 
         # Save updated history
-        self.history_manager.save_message_history(user_id, result.all_messages())
+        await self.history_manager.save_message_history(user_id, result.all_messages())
 
-        # Store messages in DB (backup + analytics)
-        self.conversation_repo.add_message(
-            user_id=user_id,
-            username=username,
-            message_role="user",
-            message_content=user_content_for_db,
-            tokens_used=0,
-        )
-        self.conversation_repo.add_message(
-            user_id=user_id,
-            username=username,
-            message_role="assistant",
-            message_content=response_text,
-            tokens_used=0,
-        )
-
-        # Update user activity
-        self.user_repo.update_user_activity(user_id)
+        # Atomic post-run: conversation inserts + user activity update in single transaction
+        await self._save_post_run(user_id, user_content_for_db, response_text)
 
         logger.info(
             f"Processed message for user {user_id}: "
@@ -212,7 +240,7 @@ class AgentService:
         )
 
         # Trigger reflection if due
-        if self._reflection_service and self._reflection_service.should_reflect(user_id):
+        if self._reflection_service and await self._reflection_service.should_reflect(user_id):
             asyncio.create_task(self._run_reflection_safe(user_id))
 
         return {
@@ -240,7 +268,7 @@ class AgentService:
 
     async def _generate_summary(self, user_id: int) -> Optional[str]:
         """Generate a brief summary of recent conversation."""
-        messages = self.conversation_repo.get_recent_messages(user_id, limit=SUMMARY_MESSAGES_LIMIT)
+        messages = await self.conversation_repo.get_recent_messages(user_id, limit=SUMMARY_MESSAGES_LIMIT)
         if not messages:
             return None
 
@@ -297,10 +325,13 @@ class AgentService:
                 return
 
             # Clear history for fresh start with new persona
-            self.history_manager.clear_history(user_id)
+            await self.history_manager.clear_history(user_id)
+
+            # Load user for deps
+            user = await self.user_repo.get_user(user_id)
 
             # Build deps
-            deps = self._build_deps(user_id, bot=bot)
+            deps = self._build_deps(user, user_id, bot=bot)
 
             # Send context restoration message
             init_message = (
@@ -323,7 +354,7 @@ class AgentService:
             response_text = result.output
 
             # Save the new history
-            self.history_manager.save_message_history(user_id, result.all_messages())
+            await self.history_manager.save_message_history(user_id, result.all_messages())
 
             # Send acknowledgment to user
             if response_text.strip():

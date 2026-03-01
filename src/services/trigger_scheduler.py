@@ -45,10 +45,10 @@ class TriggerScheduler:
         self._last_check_at: Optional[datetime] = None
 
     async def start(self) -> None:
-        recovered = self.trigger_repo.recover_stale_firing()
+        recovered = await self.trigger_repo.recover_stale_firing()
         if recovered:
             logger.warning(f"Recovered {recovered} trigger(s) stuck in 'firing' state")
-        cleaned = self.trigger_repo.cleanup_inactive(days=30)
+        cleaned = await self.trigger_repo.cleanup_inactive(days=30)
         if cleaned:
             logger.info(f"Cleaned up {cleaned} inactive trigger(s) older than 30 days")
         self._running = True
@@ -70,7 +70,7 @@ class TriggerScheduler:
             try:
                 await self._check_and_fire()
                 self._cycle_count += 1
-                self._last_check_at = datetime.utcnow()
+                self._last_check_at = datetime.now(timezone.utc)
                 if self._cycle_count % 100 == 0:
                     logger.debug(f"TriggerScheduler heartbeat: cycle={self._cycle_count}, last_check={self._last_check_at}")
             except Exception as e:
@@ -78,8 +78,8 @@ class TriggerScheduler:
             await asyncio.sleep(self.config.trigger_scheduler_interval_seconds)
 
     async def _check_and_fire(self) -> None:
-        now_utc = datetime.utcnow()
-        due = self.trigger_repo.get_due_triggers(now_utc)
+        now_utc = datetime.now(timezone.utc)
+        due = await self.trigger_repo.get_due_triggers(now_utc)
         if not due:
             return
         logger.debug(f"Found {len(due)} due trigger(s)")
@@ -88,19 +88,19 @@ class TriggerScheduler:
                 await self._fire_trigger(trigger)
             except Exception as e:
                 logger.error(f"Trigger #{trigger.id} failed: {e}", exc_info=True)
-                next_fire = self._compute_next_fire(trigger)
-                self.trigger_repo.mark_fired(trigger, next_fire_at=next_fire, error=str(e))
+                next_fire = await self._compute_next_fire(trigger)
+                await self.trigger_repo.mark_fired(trigger.id, next_fire_at=next_fire, error=str(e))
 
     async def _fire_trigger(self, trigger: ScheduledTrigger) -> None:
         logger.info(f"Firing trigger #{trigger.id} '{trigger.name}' [{trigger.action_type}] for user {trigger.user_id}")
 
-        self.trigger_repo.set_fire_status(trigger, "firing")
+        # IDEMPOTENCY: Set attempt timestamp BEFORE external call
+        await self.trigger_repo.set_fire_attempt_at(trigger.id, datetime.now(timezone.utc))
+        await self.trigger_repo.set_fire_status(trigger.id, "firing")
 
-        if not self.user_repo.is_user_allowed(trigger.user_id, self.config.allowed_user_ids):
+        if not await self.user_repo.is_user_allowed(trigger.user_id, self.config.allowed_user_ids):
             logger.warning(f"User {trigger.user_id} no longer allowed, deactivating trigger #{trigger.id}")
-            trigger.is_active = False
-            trigger.fire_status = "done"
-            self.trigger_repo.commit()
+            await self.trigger_repo.cancel_trigger(trigger.id, trigger.user_id)
             return
 
         if trigger.action_type == "send_message":
@@ -108,11 +108,11 @@ class TriggerScheduler:
         elif trigger.action_type == "agent_process":
             await self._fire_agent_process(trigger)
         else:
-            self.trigger_repo.mark_fired(trigger, error=f"Unknown action_type: {trigger.action_type}")
+            await self.trigger_repo.mark_fired(trigger.id, error=f"Unknown action_type: {trigger.action_type}")
             return
 
-        next_fire = self._compute_next_fire(trigger)
-        self.trigger_repo.mark_fired(trigger, next_fire_at=next_fire)
+        next_fire = await self._compute_next_fire(trigger)
+        await self.trigger_repo.mark_fired(trigger.id, next_fire_at=next_fire)
 
     async def _send_to_user(self, user_id: int, text: str) -> bool:
         from ..utils.telegram import send_formatted_message
@@ -122,9 +122,8 @@ class TriggerScheduler:
         ok = await self._send_to_user(trigger.user_id, trigger.action_payload)
         if not ok:
             raise RuntimeError("Failed to send message to user")
-        user = self.user_repo.get_user(trigger.user_id)
-        self.conversation_repo.add_message(
-            user_id=trigger.user_id, username=user.username if user else None,
+        await self.conversation_repo.add_message(
+            user_id=trigger.user_id,
             message_role="assistant",
             message_content=f"[Trigger: {trigger.name}] {trigger.action_payload}",
         )
@@ -132,7 +131,7 @@ class TriggerScheduler:
     async def _fire_agent_process(self, trigger: ScheduledTrigger) -> None:
         from ..ai.prompts import build_system_prompt
 
-        user = self.user_repo.get_user(trigger.user_id)
+        user = await self.user_repo.get_user(trigger.user_id)
         if not user:
             return
 
@@ -144,15 +143,15 @@ class TriggerScheduler:
             "You have full conversation history — avoid repeating information you already sent."
         )
         persona_name = user.persona if hasattr(user, 'persona') and user.persona else "marta"
-        memory_text = self.memory_repo.get_memory_text(trigger.user_id)
+        memory_text = await self.memory_repo.get_memory_text(trigger.user_id)
 
         # Fetch narrative and episodic memory for trigger context
         narrative_text = None
         if self.narrative_repo:
-            narrative_text = self.narrative_repo.get_narrative_text(trigger.user_id)
+            narrative_text = await self.narrative_repo.get_narrative_text(trigger.user_id)
         episodes = None
         if self.episode_repo:
-            episodes = self.episode_repo.get_recent_episodes(
+            episodes = await self.episode_repo.get_recent_episodes(
                 trigger.user_id, limit=self.config.memory_episodic_max_in_prompt,
             )
 
@@ -185,13 +184,12 @@ class TriggerScheduler:
 
         # Load full conversation history (shared with regular messages)
         if self.history_manager:
-            history = self.history_manager.get_message_history(trigger.user_id)
+            history = await self.history_manager.get_message_history(trigger.user_id)
         else:
-            history = self._load_trigger_history(trigger.user_id)
+            history = await self._load_trigger_history(trigger.user_id)
 
         # Inject current time into trigger prompt (same as agent_service does for user messages)
-        from datetime import datetime, timezone as tz
-        now_utc = datetime.now(tz.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         time_parts = [f"[Current time: {now_utc}"]
         if user.timezone:
             import pytz
@@ -216,7 +214,7 @@ class TriggerScheduler:
 
         # Save updated history (trigger messages become part of conversation)
         if self.history_manager:
-            self.history_manager.save_message_history(trigger.user_id, result.all_messages())
+            await self.history_manager.save_message_history(trigger.user_id, result.all_messages())
 
         if not response_text.strip():
             logger.info(f"Trigger #{trigger.id} agent returned empty response")
@@ -226,19 +224,19 @@ class TriggerScheduler:
         if not ok:
             raise RuntimeError("Failed to send agent response to user")
 
-        self.conversation_repo.add_message(
-            user_id=trigger.user_id, username=user.username,
+        await self.conversation_repo.add_message(
+            user_id=trigger.user_id,
             message_role="assistant",
             message_content=f"[Trigger: {trigger.name}] {response_text}",
         )
 
-    def _load_trigger_history(self, user_id: int) -> list:
+    async def _load_trigger_history(self, user_id: int) -> list:
         """Load recent message history for trigger context (read-only, never saved back)."""
         if not self.history_repo:
             return []
         try:
             from pydantic_ai.messages import ModelMessagesTypeAdapter
-            json_str = self.history_repo.get_history_json(user_id)
+            json_str = await self.history_repo.get_history_json(user_id)
             messages = ModelMessagesTypeAdapter.validate_json(json_str)
             limit = self.config.trigger_history_messages
             if len(messages) > limit:
@@ -248,23 +246,33 @@ class TriggerScheduler:
             logger.warning(f"Failed to load trigger history for user {user_id}: {e}")
             return []
 
-    def _compute_next_fire(self, trigger: ScheduledTrigger) -> Optional[datetime]:
+    async def _compute_next_fire(self, trigger: ScheduledTrigger) -> Optional[datetime]:
+        """Compute the next fire time for a cron-based trigger.
+
+        TIMEZONE FIX: Keep timezone-aware datetimes throughout.
+        No more replace(tzinfo=None) — TIMESTAMPTZ columns require tz-aware values.
+        """
         if not trigger.cron_expression:
             return None
         try:
             from croniter import croniter
             import pytz
-            user = self.user_repo.get_user(trigger.user_id)
+            user = await self.user_repo.get_user(trigger.user_id)
             if user and user.timezone:
                 user_tz = pytz.timezone(user.timezone)
                 now_local = datetime.now(user_tz)
                 cron = croniter(trigger.cron_expression, now_local)
                 next_local = cron.get_next(datetime)
-                return next_local.astimezone(pytz.utc).replace(tzinfo=None)
+                # Convert to UTC, keep timezone-aware (no replace(tzinfo=None))
+                return next_local.astimezone(pytz.utc)
             else:
-                cron = croniter(trigger.cron_expression, datetime.utcnow())
+                now_utc = datetime.now(timezone.utc)
+                cron = croniter(trigger.cron_expression, now_utc)
                 next_utc = cron.get_next(datetime)
-                return next_utc.replace(tzinfo=None) if hasattr(next_utc, 'tzinfo') and next_utc.tzinfo else next_utc
+                # Ensure timezone-aware
+                if next_utc.tzinfo is None:
+                    next_utc = next_utc.replace(tzinfo=timezone.utc)
+                return next_utc
         except Exception as e:
             logger.error(f"Failed to compute next fire for trigger #{trigger.id}: {e}")
             return None

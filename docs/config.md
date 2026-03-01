@@ -32,10 +32,9 @@ Called once in `main.py` at startup.
 
 | Env Var | Default | Notes |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///data/bot_database.db` | Full SQLAlchemy URL |
-| `DATABASE_PATH` | `data/bot_database.db` | Alternative: builds `sqlite:///` URL |
-
-`DATABASE_URL` takes priority. If absent, constructs from `DATABASE_PATH`.
+| `DATABASE_URL` | `postgresql+asyncpg://marta:password@localhost:5432/marta` | Async SQLAlchemy URL (asyncpg driver) |
+| `ADMIN_DATABASE_URL` | `postgresql+psycopg2://marta:password@localhost:5432/marta` | Sync SQLAlchemy URL for Flask admin (psycopg2 driver) |
+| `POSTGRES_PASSWORD` | — | PostgreSQL password (used in docker-compose.yml) |
 
 ### Application
 
@@ -135,6 +134,7 @@ Called once in `main.py` at startup.
 
 ## Gotchas
 
-- **DATABASE_PATH vs DATABASE_URL**: If both set, `DATABASE_URL` wins
+- **PostgreSQL required**: Both `DATABASE_URL` (async) and `ADMIN_DATABASE_URL` (sync) must point to the same PostgreSQL database, using different drivers
 - **ALLOWED_USER_IDS**: Invalid format (non-integers) raises `ValueError` at startup
 - **ADMIN_PASSWORD**: If not set, random one generated and printed to console
+- **POSTGRES_PASSWORD**: Used by docker-compose.yml for the PostgreSQL container; must match the password in `DATABASE_URL`

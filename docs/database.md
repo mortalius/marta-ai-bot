@@ -1,10 +1,14 @@
 # Database
 
-**Files:** `src/database/models.py`, `src/database/repository.py`
+**Files:** `src/database/engine.py`, `src/database/models.py`, `src/database/repository.py`
 
 ## Overview
 
-SQLAlchemy ORM with 8 tables and 8 repository classes. Default engine: SQLite (`data/bot_database.db`). Repository pattern abstracts all DB operations.
+PostgreSQL database with async SQLAlchemy (asyncpg driver). 8 tables, 8 async repository classes using session-per-operation pattern. Schema DDL in `scripts/schema.sql`.
+
+Two engine factories in `src/database/engine.py`:
+- `create_async_db(url)` — async engine (asyncpg) for main bot
+- `create_sync_db(url)` — sync engine (psycopg2) for Flask admin dashboard
 
 ## Tables
 
@@ -12,206 +16,201 @@ SQLAlchemy ORM with 8 tables and 8 repository classes. Default engine: SQLite (`
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | Integer PK | Telegram user ID |
-| `username` | String(255), indexed | @username |
-| `first_name` | String(255) | |
-| `last_name` | String(255) | |
-| `total_messages` | Integer (0) | Incremented per message |
-| `last_message_timestamp` | DateTime | |
-| `is_approved` | Boolean (False) | See [authorization.md](authorization.md) |
-| `is_blocked` | Boolean (False) | |
-| `is_active` | Boolean (True) | Set False when blocked |
-| `agent_session_id` | String(255) | Legacy (unused since pydantic-ai migration) |
-| `timezone` | String(50) | IANA tz, e.g. "Europe/Moscow" |
-| `persona` | String(50), NOT NULL ("marta") | Active persona name |
-| `created_at` | DateTime | auto |
-| `updated_at` | DateTime | auto on update |
+| `user_id` | INTEGER PK | Telegram user ID |
+| `username` | VARCHAR(32) | @username (Telegram limit) |
+| `first_name` | VARCHAR(255) | |
+| `last_name` | VARCHAR(255) | |
+| `total_messages` | INTEGER NOT NULL DEFAULT 0 | Atomic increment per message |
+| `last_message_timestamp` | TIMESTAMPTZ | |
+| `is_approved` | BOOLEAN NOT NULL DEFAULT false | See [authorization.md](authorization.md) |
+| `is_blocked` | BOOLEAN NOT NULL DEFAULT false | |
+| `timezone` | VARCHAR(50) | IANA tz, e.g. "Europe/Moscow" |
+| `persona` | VARCHAR(50) NOT NULL DEFAULT 'marta' | Active persona name |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
-Indexes: `idx_user_active(is_active)`, `idx_user_last_message(last_message_timestamp)`
+Indexes: `idx_user_username(username) WHERE username IS NOT NULL`, `idx_user_last_message(last_message_timestamp DESC NULLS LAST)`
 
 ### `conversations` — Message history (ephemeral buffer)
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | Integer PK auto | |
-| `user_id` | FK → users | |
-| `username` | String(255) | Denormalized |
-| `message_role` | String(50) | `'user'` or `'assistant'` |
-| `message_content` | Text | |
-| `timestamp` | DateTime, indexed | |
-| `tokens_used` | Integer (0) | Currently always 0; field exists for future use |
+| `id` | SERIAL PK | |
+| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `message_role` | VARCHAR(20) NOT NULL CHECK IN ('user','assistant') | |
+| `message_content` | TEXT NOT NULL | |
+| `timestamp` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
 
-Indexes: `(user_id, timestamp)`, `message_role`, `timestamp`
+Indexes: `idx_conversation_user_ts_desc(user_id, timestamp DESC)`
 
-**Lifecycle:** Ephemeral buffer — messages are deleted after Reflection processes them. The extracted narrative and episodes preserve the essential information. Only messages since the last Reflection exist at any given time.
+**Lifecycle:** Ephemeral buffer — messages are deleted after Reflection processes them. The extracted narrative and episodes preserve the essential information.
 
 ### `user_memory` — Per-user long-term facts
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | Integer PK, FK → users | |
-| `memory_text` | Text ("") | All facts as text, one per line with `- ` prefix |
-| `updated_at` | DateTime | auto on update |
+| `user_id` | INTEGER PK FK → users ON DELETE CASCADE | |
+| `memory_text` | TEXT NOT NULL DEFAULT '' | All facts as text, one per line with `- ` prefix |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
 ### `scheduled_triggers` — Scheduled proactive actions
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | Integer PK auto | |
-| `user_id` | FK → users | |
-| `name` | String(255) | Human-readable trigger name |
-| `action_type` | String(50) | `"send_message"` or `"agent_process"` |
-| `action_payload` | Text | Message text or agent prompt |
-| `cron_expression` | String(255), nullable | 5-field cron for recurring; NULL = one-shot |
-| `next_fire_at` | DateTime, indexed | UTC |
-| `fire_status` | String(20) | `"pending"`, `"firing"`, `"done"` |
-| `is_active` | Boolean (True) | |
-| `last_fired_at` | DateTime | |
-| `fire_count` | Integer (0) | |
-| `last_error` | Text | |
-| `max_fires` | Integer, nullable | NULL = unlimited for recurring |
-| `created_at` | DateTime | auto |
-| `updated_at` | DateTime | auto on update |
+| `id` | SERIAL PK | |
+| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `name` | VARCHAR(255) NOT NULL | Human-readable trigger name |
+| `action_type` | VARCHAR(50) NOT NULL CHECK IN ('send_message','agent_process') | |
+| `action_payload` | TEXT NOT NULL | Message text or agent prompt |
+| `cron_expression` | VARCHAR(255), nullable | 5-field cron for recurring; NULL = one-shot |
+| `next_fire_at` | TIMESTAMPTZ NOT NULL | UTC |
+| `fire_status` | VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK IN ('pending','firing','done') | |
+| `is_active` | BOOLEAN NOT NULL DEFAULT true | |
+| `last_fired_at` | TIMESTAMPTZ | |
+| `last_fire_attempt_at` | TIMESTAMPTZ | Idempotency tracking for crash recovery |
+| `fire_count` | INTEGER NOT NULL DEFAULT 0 | |
+| `last_error` | TEXT | |
+| `max_fires` | INTEGER, nullable | NULL = unlimited for recurring |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
-Indexes: `(is_active, next_fire_at)`, `(user_id, is_active)`
+Indexes: `idx_trigger_due(next_fire_at) WHERE is_active = true AND fire_status = 'pending'` (partial), `idx_trigger_user_active(user_id) WHERE is_active = true` (partial)
 
 ### `user_notes` — Per-user personal notes
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | Integer PK auto | |
-| `user_id` | FK → users, indexed | |
-| `title` | String(255) | Note title |
-| `content` | Text ("") | Note body |
-| `created_at` | DateTime | auto |
-| `updated_at` | DateTime | auto on update |
+| `id` | SERIAL PK | |
+| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `title` | CITEXT NOT NULL | Case-insensitive via CITEXT extension |
+| `content` | TEXT NOT NULL DEFAULT '' | Note body |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
-Indexes: `idx_note_user_title(user_id, title)` — unique, COLLATE NOCASE
-
-Relationship: `User.notes` with `cascade="all, delete-orphan"` — deleting a user removes all their notes.
+Indexes: `idx_note_user_title(user_id, title)` — unique
 
 ### `agent_message_history` — Serialized pydantic-ai message history
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | Integer PK, FK → users | One row per user |
-| `messages_json` | Text ("[]") | JSON-serialized `List[ModelMessage]` from pydantic-ai |
-| `updated_at` | DateTime | auto on update |
+| `user_id` | INTEGER PK FK → users ON DELETE CASCADE | One row per user |
+| `messages_json` | JSONB NOT NULL DEFAULT '[]' | JSON-serialized `List[ModelMessage]` from pydantic-ai |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
-Relationship: `User.agent_history`
-
-Used by `HistoryManager` to persist/restore pydantic-ai conversation state across bot restarts. The JSON is serialized via `pydantic_ai.messages.ModelMessagesTypeAdapter`.
+Used by `HistoryManager` to persist/restore pydantic-ai conversation state across bot restarts.
 
 ### `user_narrative` — Per-user long-term narrative memory
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | Integer PK, FK → users | One row per user |
-| `narrative_text` | Text | Free-form narrative summarizing the user's history |
-| `message_count_at_update` | Integer | Total user message count at time of last update |
-| `updated_at` | DateTime | auto on update |
+| `user_id` | INTEGER PK FK → users ON DELETE CASCADE | One row per user |
+| `narrative_text` | TEXT NOT NULL DEFAULT '' | Free-form narrative |
+| `message_count_at_update` | INTEGER NOT NULL DEFAULT 0 | Total user message count at last update |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
 ### `user_episodes` — Per-user episodic memories
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | Integer PK auto | |
-| `user_id` | FK → users | |
-| `event_date` | DateTime | When the event occurred (user-reported or inferred) |
-| `content` | Text | Description of the episode |
-| `created_at` | DateTime | auto |
+| `id` | SERIAL PK | |
+| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `event_date` | TIMESTAMPTZ NOT NULL | When the event occurred |
+| `content` | TEXT NOT NULL | Description of the episode |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
 
-Indexes: `(user_id, event_date)`
+Indexes: `idx_episode_user_date(user_id, event_date)`
+
+## Auto-update Triggers
+
+PostgreSQL triggers handle `updated_at` column updates (replaces SQLAlchemy `onupdate`):
+
+```sql
+CREATE OR REPLACE FUNCTION update_updated_at() RETURNS TRIGGER AS $$
+BEGIN NEW.updated_at = NOW(); RETURN NEW; END;
+$$ LANGUAGE plpgsql;
+```
+
+Applied to: `users`, `user_memory`, `scheduled_triggers`, `user_notes`, `agent_message_history`, `user_narrative`.
 
 ## DatabaseManager
 
 ```python
-DatabaseManager(database_url: str)
-  .create_tables()       # Base.metadata.create_all()
-  .run_migrations()      # Ad-hoc ALTER TABLE for SQLite
-  .get_session() → Session
+DatabaseManager(engine: AsyncEngine, session_factory: async_sessionmaker[AsyncSession])
+  await .create_tables()    # Base.metadata.create_all (dev/testing only)
 ```
 
-### Migrations
-
-No Alembic. Migrations are ad-hoc SQL in `run_migrations()`:
-1. `ALTER TABLE users ADD COLUMN timezone` — silently catches if exists
-2. `CREATE TABLE IF NOT EXISTS scheduled_triggers` + indexes
-3. `CREATE TABLE IF NOT EXISTS user_notes` + unique index with COLLATE NOCASE
-4. `ALTER TABLE users ADD COLUMN persona` (default `'marta'`) — silently catches if exists
-5. `CREATE TABLE IF NOT EXISTS agent_message_history` — pydantic-ai message history
-6. `CREATE TABLE IF NOT EXISTS user_narrative` — per-user narrative memory
-7. `CREATE TABLE IF NOT EXISTS user_episodes` + index on `(user_id, event_date)`
+Schema is managed via `scripts/schema.sql` — run with `psql -f scripts/schema.sql`.
 
 ## Repositories
 
-### BaseRepository
-- `commit()` — with rollback on error
-- `rollback()`
-- `refresh(instance)`
+All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in constructor. Each method opens its own session (session-per-operation). Critical methods decorated with `@db_retry` for transient errors.
 
 ### UserRepository
-- `create_user(user_id, username, first_name, last_name)`
-- `get_user(user_id)` → User | None
-- `get_or_create_user(...)` — updates name fields if changed
-- `update_user_activity(user_id)` — increments `total_messages`, updates timestamp
-- `is_user_allowed(user_id, allowed_user_ids)` — see [authorization.md](authorization.md)
-- `approve_user(user_id)`, `block_user(user_id)`, `unblock_user(user_id)`
-- `get_all_users(status_filter)` — filter: `'approved'`, `'pending'`, `'blocked'`
-- `update_persona(user_id, persona_name)` — sets user's active persona
-- `delete_user(user_id)` — cascades to conversations
+- `await create_user(user_id, username, first_name, last_name)`
+- `await get_user(user_id)` → User | None
+- `await get_or_create_user(...)` — updates name fields if changed
+- `await update_user_activity(user_id)` — atomic `SET total_messages = total_messages + 1`
+- `await is_user_allowed(user_id, allowed_user_ids)` — see [authorization.md](authorization.md)
+- `await approve_user(user_id)`, `await block_user(user_id)`, `await unblock_user(user_id)`
+- `await get_all_users(status_filter)` — filter: `'approved'`, `'pending'`, `'blocked'`
+- `await update_persona(user_id, persona_name)` — sets user's active persona
+- `await delete_user(user_id)` — CASCADE deletes all related data
 
 ### ConversationRepository
-- `add_message(user_id, username, role, content, tokens_used)` → Conversation
-- `get_recent_messages(user_id, limit=10)` → List[Conversation] (newest first)
-- `delete_user_conversations(user_id)` → int — delete all conversations for a user (used by full reset)
-- `delete_messages_before(user_id, before_timestamp)` → int — delete conversations older than cutoff (used by Reflection cleanup)
+- `await add_message(user_id, role, content)` → Conversation
+- `await get_recent_messages(user_id, limit=10)` → List[Conversation]
+- `await delete_user_conversations(user_id)` → int
+- `await delete_messages_before(user_id, before_timestamp)` → int
 
 ### UserMemoryRepository
-- `get_memory_text(user_id)` → str
-- `set_memory_text(user_id, text)` — upsert
-- `append_to_memory(user_id, fact)` → updated text (prepends `- `)
+- `await get_memory_text(user_id)` → str
+- `await set_memory_text(user_id, text)` — upsert
+- `await append_to_memory(user_id, fact)` → updated text
 
 ### TriggerRepository
-- `create_trigger(user_id, name, action_type, payload, next_fire_at, cron, max_fires)`
-- `get_due_triggers(now_utc)` — active + pending + past `next_fire_at`
-- `set_fire_status(trigger, status)`
-- `get_user_triggers(user_id, active_only=True)`
-- `cancel_trigger(trigger_id, user_id)` → bool
-- `mark_fired(trigger, next_fire_at, error)` — updates count, deactivates if max reached
-- `recover_stale_firing()` — crash recovery: reset `"firing"` → `"pending"`
-- `cleanup_inactive(days=30)` — delete old inactive triggers
+- `await create_trigger(user_id, name, action_type, payload, next_fire_at, cron, max_fires)`
+- `await get_due_triggers(now_utc)` — active + pending + past `next_fire_at`
+- `await set_fire_status(trigger_id, status)`
+- `await set_fire_attempt_at(trigger_id, timestamp)` — idempotency tracking
+- `await get_user_triggers(user_id, active_only=True)`
+- `await cancel_trigger(trigger_id, user_id)` → bool
+- `await mark_fired(trigger_id, next_fire_at, error)` — updates count, deactivates if max reached
+- `await recover_stale_firing()` — crash recovery
+- `await cleanup_inactive(days=30)` — delete old inactive triggers
 
 ### NoteRepository
-- `upsert_note(user_id, title, content)` → UserNote — create or update by title
-- `get_user_notes(user_id)` → List[UserNote] — ordered by updated_at desc
-- `get_note_by_title(user_id, title)` → UserNote | None — exact match first, then case-insensitive substring fallback
-- `get_note_by_id(note_id, user_id)` → UserNote | None — scoped to user
-- `delete_note(note_id, user_id)` → bool
-- `count_user_notes(user_id)` → int
+- `await upsert_note(user_id, title, content)` → UserNote
+- `await get_user_notes(user_id)` → List[UserNote]
+- `await get_note_by_title(user_id, title)` → UserNote | None
+- `await get_note_by_id(note_id, user_id)` → UserNote | None
+- `await delete_note(note_id, user_id)` → bool
+- `await count_user_notes(user_id)` → int
 
 ### NarrativeRepository
-- `get_narrative(user_id)` → UserNarrative | None
-- `get_narrative_text(user_id)` → str — returns empty string if no narrative exists
-- `get_message_count_at_update(user_id)` → int — returns 0 if no narrative exists
-- `save_narrative(user_id, text, message_count)` — upsert
+- `await get_narrative(user_id)` → UserNarrative | None
+- `await get_narrative_text(user_id)` → str
+- `await get_message_count_at_update(user_id)` → int
+- `await save_narrative(user_id, text, message_count)` — upsert
 
 ### EpisodeRepository
-- `add_episodes(user_id, episodes)` → int — batch add, each dict has `{event_date, content}`; returns count
-- `get_recent_episodes(user_id, limit=20)` → list[UserEpisode] — most recent, returned in chronological order
-- `get_old_episodes(user_id, older_than)` → list[UserEpisode] — for consolidation
-- `delete_episodes(episode_ids)` → int — batch delete after consolidation
+- `await add_episodes(user_id, episodes)` → int
+- `await get_recent_episodes(user_id, limit=20)` → list[UserEpisode]
+- `await get_old_episodes(user_id, older_than)` → list[UserEpisode]
+- `await delete_episodes(episode_ids)` → int
 
 ### MessageHistoryRepository
-- `get_history_json(user_id)` → str — returns serialized JSON (defaults to `"[]"`)
-- `save_history_json(user_id, json_str)` — upsert serialized message history
-- `clear_history(user_id)` — resets to `"[]"` (used by `/reset` command)
+- `await get_history_json(user_id)` → str
+- `await save_history_json(user_id, json_str)` — upsert
+- `await clear_history(user_id)` — resets to `"[]"`
 
 ## Gotchas
 
-- **Database path**: Defaults to `data/bot_database.db` — ensure `data/` directory exists
-- **No Alembic**: Migrations are manual SQL; new columns must be added to `run_migrations()`
-- **Two sessions in main process**: The main bot uses one session for message handlers, and the TriggerScheduler uses a separate session to avoid SQLite lock contention
-- **Admin uses separate sessions**: Each admin route creates its own session via `_get_db_session()`
-- **`tokens_used` always 0**: pydantic-ai does not populate per-message token counts; field exists for future use
-- **`agent_session_id` unused**: Legacy column from claude-agent-sdk migration; kept for schema compatibility but no longer read/written by application code
+- **PostgreSQL required**: SQLite is no longer supported; async repositories require asyncpg
+- **Session-per-operation**: Each repository method creates its own session — no shared session state
+- **`updated_at` via PG triggers**: Models do NOT use SQLAlchemy `onupdate` — the PostgreSQL trigger `update_updated_at()` is the sole mechanism
+- **ON DELETE CASCADE**: All FK references cascade on user deletion; admin should use `is_blocked=true` (soft-delete) rather than `DELETE`
+- **CITEXT extension**: Required for case-insensitive note titles; `scripts/schema.sql` creates it
+- **JSONB for message history**: `messages_json` is JSONB, not TEXT
+- **Retry decorator**: `@db_retry` retries on `TooManyConnectionsError` and `DeadlockDetectedError` (3 attempts, exponential backoff)
+- **Admin uses sync engine**: Flask admin dashboard uses psycopg2 (sync) via `create_sync_db()`, not the async engine

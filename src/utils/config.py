@@ -24,7 +24,8 @@ class Config:
     openrouter_reasoning: bool = False
 
     # Database settings
-    database_url: str = "sqlite:///telegram_bot.db"
+    database_url: str = "postgresql+asyncpg://marta:password@localhost:5432/marta"
+    admin_database_url: str = "postgresql+psycopg2://marta:password@localhost:5432/marta"
 
     # Application settings
     log_level: str = "INFO"
@@ -142,7 +143,8 @@ class Config:
             openrouter_summary_model=os.getenv("OPENROUTER_SUMMARY_MODEL"),
             openrouter_temperature=float(os.getenv("OPENROUTER_TEMPERATURE", "0.7")),
             openrouter_reasoning=os.getenv("OPENROUTER_REASONING", "false").lower() in ("true", "1", "yes"),
-            database_url=os.getenv("DATABASE_URL") or f"sqlite:///{os.getenv('DATABASE_PATH', 'data/bot_database.db')}",
+            database_url=os.getenv("DATABASE_URL", "postgresql+asyncpg://marta:password@localhost:5432/marta"),
+            admin_database_url=os.getenv("ADMIN_DATABASE_URL", "postgresql+psycopg2://marta:password@localhost:5432/marta"),
             log_level=os.getenv("LOG_LEVEL", "INFO"),
             log_file=os.getenv("LOG_FILE", "logs/telegram_bot.log"),
             tavily_api_key=os.getenv("TAVILY_API_KEY"),

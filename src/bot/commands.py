@@ -38,9 +38,9 @@ class CommandHandler:
         self.note_repo = note_repo
         logger.info("CommandHandler initialized")
 
-    def _is_user_authorized(self, user_id: int) -> bool:
+    async def _is_user_authorized(self, user_id: int) -> bool:
         """Check if user is authorized to use the bot."""
-        return self.user_repository.is_user_allowed(
+        return await self.user_repository.is_user_allowed(
             user_id, self.config.allowed_user_ids
         )
 
@@ -62,14 +62,14 @@ class CommandHandler:
         username = user.username
 
         # Register user in DB (so admin can see them even if unapproved)
-        self.user_repository.get_or_create_user(
+        await self.user_repository.get_or_create_user(
             user_id, username,
             first_name=user.first_name,
             last_name=user.last_name,
         )
 
         # Security check
-        if not self._is_user_authorized(user_id):
+        if not await self._is_user_authorized(user_id):
             await update.message.reply_text(
                 "Доступ закрыт. Это приватный бот.\n"
                 "Запрос на доступ отправлен администратору."
@@ -102,7 +102,7 @@ class CommandHandler:
         user_id = user.id
 
         # Security check
-        if not self._is_user_authorized(user_id):
+        if not await self._is_user_authorized(user_id):
             await update.message.reply_text("Доступ закрыт. Это приватный бот.")
             logger.warning(f"⛔ Unauthorized /help attempt from user {user_id}")
             return
@@ -147,11 +147,11 @@ class CommandHandler:
 
         user_id = update.effective_user.id
 
-        if not self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
             await update.message.reply_text("Доступ закрыт.")
             return
 
-        memory_text = self.memory_repo.get_memory_text(user_id)
+        memory_text = await self.memory_repo.get_memory_text(user_id)
 
         if not memory_text:
             await update.message.reply_text(
@@ -178,16 +178,16 @@ class CommandHandler:
 
         user_id = update.effective_user.id
 
-        if not self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
             await update.message.reply_text("Доступ закрыт.")
             return
 
-        user = self.user_repository.get_user(user_id)
+        user = await self.user_repository.get_user(user_id)
         if not user:
             await update.message.reply_text("Статистика пока недоступна.")
             return
 
-        memory_text = self.memory_repo.get_memory_text(user_id)
+        memory_text = await self.memory_repo.get_memory_text(user_id)
         memory_lines = [l for l in memory_text.split("\n") if l.strip()] if memory_text else []
 
         stats_text = (
@@ -209,13 +209,13 @@ class CommandHandler:
 
         user_id = update.effective_user.id
 
-        if not self._is_user_authorized(user_id):
+        if not await self._is_user_authorized(user_id):
             await update.message.reply_text("Доступ закрыт.")
             return
 
         # Clear all history (agent messages + conversation log)
         if self.history_manager:
-            self.history_manager.full_reset(user_id)
+            await self.history_manager.full_reset(user_id)
 
         logger.info(f"User {user_id} reset their session")
         await update.message.reply_text(
@@ -231,13 +231,13 @@ class CommandHandler:
         if not update.message or not update.effective_user:
             return
         user_id = update.effective_user.id
-        if not self._is_user_authorized(user_id):
+        if not await self._is_user_authorized(user_id):
             await update.message.reply_text("Доступ закрыт.")
             return
         if not self.trigger_repo:
             await update.message.reply_text("Триггеры не настроены.")
             return
-        triggers = self.trigger_repo.get_user_triggers(user_id, active_only=True)
+        triggers = await self.trigger_repo.get_user_triggers(user_id, active_only=True)
         if not triggers:
             await update.message.reply_text(
                 "Нет активных триггеров.\n\n"
@@ -263,13 +263,13 @@ class CommandHandler:
         if not update.message or not update.effective_user:
             return
         user_id = update.effective_user.id
-        if not self._is_user_authorized(user_id):
+        if not await self._is_user_authorized(user_id):
             await update.message.reply_text("Доступ закрыт.")
             return
         if not self.note_repo:
             await update.message.reply_text("Заметки не настроены.")
             return
-        notes = self.note_repo.get_user_notes(user_id)
+        notes = await self.note_repo.get_user_notes(user_id)
         if not notes:
             await update.message.reply_text(
                 "Нет сохранённых заметок.\n\n"

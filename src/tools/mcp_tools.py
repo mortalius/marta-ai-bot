@@ -5,6 +5,7 @@ from typing import Any, Optional
 from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolDefinition
 
 from ..ai.deps import BotDeps
+from ..tools.locks import get_user_lock
 from ..utils.logger import get_logger
 from ..utils.telegram import send_formatted_message
 
@@ -15,8 +16,8 @@ class UserDeniedError(Exception):
     """Raised when a user denies a tool approval request."""
 
 
-def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_type: str,
-                                  payload: str, fire_at_iso: str, cron_expression: str = "") -> str:
+async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_type: str,
+                                       payload: str, fire_at_iso: str, cron_expression: str = "") -> str:
     """Shared validation + creation for trigger tools. Returns formatted result string."""
     from datetime import datetime as dt, timezone as tz
 
@@ -24,7 +25,7 @@ def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_typ
         raise ModelRetry("name and payload are required")
 
     config = ctx.deps.config
-    existing = ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
+    existing = await ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
     if len(existing) >= config.trigger_max_per_user:
         raise ModelRetry(
             f"Trigger limit reached ({config.trigger_max_per_user} active triggers). "
@@ -54,7 +55,7 @@ def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_typ
         except (ValueError, KeyError) as e:
             raise ModelRetry(f"Invalid cron: {e}")
 
-    trigger = ctx.deps.trigger_repo.create_trigger(
+    trigger = await ctx.deps.trigger_repo.create_trigger(
         user_id=ctx.deps.user_id, name=name.strip(), action_type=action_type,
         action_payload=payload.strip(), next_fire_at=fire_at, cron_expression=cron_expr,
     )
@@ -109,18 +110,19 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         fact = fact.strip()
         if not fact:
             raise ModelRetry("No fact provided.")
-        max_facts = ctx.deps.config.memory_max_facts
-        current_count = ctx.deps.memory_repo.count_memory_facts(ctx.deps.user_id)
-        if current_count >= max_facts:
-            raise ModelRetry(
-                f"Memory limit reached ({current_count}/{max_facts} facts). "
-                "Call get_memory first, then use replace_memory to consolidate, "
-                "remove outdated or duplicate facts, and free up space before adding new ones."
-            )
-        updated = ctx.deps.memory_repo.append_to_memory(ctx.deps.user_id, fact)
-        count = len([l for l in updated.split("\n") if l.strip()])
-        logger.info(f"remember_fact for user {ctx.deps.user_id} ({len(fact)} chars, {count}/{max_facts} facts)")
-        return f"Fact saved. Current memory has {count}/{max_facts} entries."
+        async with get_user_lock(ctx.deps.user_id):
+            max_facts = ctx.deps.config.memory_max_facts
+            current_count = await ctx.deps.memory_repo.count_memory_facts(ctx.deps.user_id)
+            if current_count >= max_facts:
+                raise ModelRetry(
+                    f"Memory limit reached ({current_count}/{max_facts} facts). "
+                    "Call get_memory first, then use replace_memory to consolidate, "
+                    "remove outdated or duplicate facts, and free up space before adding new ones."
+                )
+            updated = await ctx.deps.memory_repo.append_to_memory(ctx.deps.user_id, fact)
+            count = len([l for l in updated.split("\n") if l.strip()])
+            logger.info(f"remember_fact for user {ctx.deps.user_id} ({len(fact)} chars, {count}/{max_facts} facts)")
+            return f"Fact saved. Current memory has {count}/{max_facts} entries."
 
     @agent.tool
     async def get_memory(ctx: RunContext[BotDeps]) -> str:
@@ -128,7 +130,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         Always call this before replace_memory to ensure you have the latest version
         and don't accidentally lose recently added facts.
         """
-        text = ctx.deps.memory_repo.get_memory_text(ctx.deps.user_id)
+        text = await ctx.deps.memory_repo.get_memory_text(ctx.deps.user_id)
         if not text:
             return "Memory is empty. No facts stored yet."
         return text
@@ -151,7 +153,8 @@ def register_tools(agent: Agent[BotDeps]) -> None:
                 f"Too many facts ({len(lines)}). Maximum allowed: {max_facts}. "
                 "Please consolidate or remove some facts."
             )
-        ctx.deps.memory_repo.set_memory_text(ctx.deps.user_id, text)
+        async with get_user_lock(ctx.deps.user_id):
+            await ctx.deps.memory_repo.set_memory_text(ctx.deps.user_id, text)
         logger.info(f"replace_memory for user {ctx.deps.user_id}: {len(lines)}/{max_facts} facts")
         return f"Memory replaced. Now contains {len(lines)}/{max_facts} entries."
 
@@ -399,7 +402,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             fire_at_iso: When to fire, UTC datetime in ISO 8601 format.
             cron_expression: Optional cron for recurring reminders.
         """
-        return _validate_and_create_trigger(ctx, name, "send_message", message, fire_at_iso, cron_expression)
+        return await _validate_and_create_trigger(ctx, name, "send_message", message, fire_at_iso, cron_expression)
 
     @agent.tool
     async def create_trigger_task(
@@ -425,13 +428,13 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             fire_at_iso: When to fire, UTC datetime in ISO 8601 format.
             cron_expression: Optional cron for recurring tasks.
         """
-        return _validate_and_create_trigger(ctx, name, "agent_process", instruction, fire_at_iso, cron_expression)
+        return await _validate_and_create_trigger(ctx, name, "agent_process", instruction, fire_at_iso, cron_expression)
 
     @agent.tool
     async def list_triggers(ctx: RunContext[BotDeps]) -> str:
         """List user's active scheduled triggers (reminders and tasks).
         Use when user asks about their reminders, scheduled tasks, or triggers."""
-        triggers = ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
+        triggers = await ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
         if not triggers:
             return "No active triggers (reminders or tasks)."
         type_label = {"send_message": "reminder", "agent_process": "task"}
@@ -453,7 +456,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         Args:
             trigger_id: The ID of the trigger to cancel (from list_triggers).
         """
-        if ctx.deps.trigger_repo.cancel_trigger(trigger_id, ctx.deps.user_id):
+        if await ctx.deps.trigger_repo.cancel_trigger(trigger_id, ctx.deps.user_id):
             return f"Trigger #{trigger_id} cancelled."
         raise ModelRetry(f"Trigger #{trigger_id} not found or already inactive.")
 
@@ -475,10 +478,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             pytz.timezone(tz_str)
         except pytz.exceptions.UnknownTimeZoneError:
             raise ModelRetry(f"Unknown timezone: {tz_str}")
-        user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
-        if user:
-            user.timezone = tz_str
-            ctx.deps.user_repo.commit()
+        await ctx.deps.user_repo.update_timezone(ctx.deps.user_id, tz_str)
         return f"Timezone set to {tz_str}."
 
     # ── Note tools ────────────────────────────────────────────────────
@@ -505,22 +505,22 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             raise ModelRetry("Content too long (max 50KB).")
         note_repo = ctx.deps.note_repo
         user_id = ctx.deps.user_id
-        existing = note_repo.get_note_by_title(user_id, title)
-        if not existing and note_repo.count_user_notes(user_id) >= ctx.deps.config.note_max_per_user:
+        existing = await note_repo.get_note_by_title(user_id, title)
+        if not existing and await note_repo.count_user_notes(user_id) >= ctx.deps.config.note_max_per_user:
             raise ModelRetry(
                 f"Note limit reached ({ctx.deps.config.note_max_per_user}). Delete some notes first."
             )
-        note = note_repo.upsert_note(user_id, title, content)
+        note = await note_repo.upsert_note(user_id, title, content)
         action = "updated" if existing else "saved"
         logger.info(f"save_note for user {user_id}: title={title!r} ({action})")
-        return f"Note #{note.id} '{title}' {action}. Total notes: {note_repo.count_user_notes(user_id)}."
+        return f"Note #{note.id} '{title}' {action}. Total notes: {await note_repo.count_user_notes(user_id)}."
 
     @agent.tool
     async def get_notes(ctx: RunContext[BotDeps]) -> str:
         """Get the list of all user's note titles with IDs. ALWAYS call this FIRST before
         get_note, show_note, or delete_note to discover exact titles and IDs.
         """
-        notes = ctx.deps.note_repo.get_user_notes(ctx.deps.user_id)
+        notes = await ctx.deps.note_repo.get_user_notes(ctx.deps.user_id)
         if not notes:
             return "No notes saved yet."
         lines = [f"Notes ({len(notes)}):"]
@@ -541,7 +541,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         title = title.strip()
         if not title:
             raise ModelRetry("Title is required. Call get_notes first to see available titles.")
-        note = ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
+        note = await ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
         if not note:
             return f"Note '{title}' not found. Call get_notes to see exact titles."
         return (
@@ -557,7 +557,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         Args:
             note_id: The ID of the note to delete.
         """
-        if ctx.deps.note_repo.delete_note(note_id, ctx.deps.user_id):
+        if await ctx.deps.note_repo.delete_note(note_id, ctx.deps.user_id):
             logger.info(f"delete_note for user {ctx.deps.user_id}: id={note_id}")
             return f"Note #{note_id} deleted."
         raise ModelRetry(f"Note #{note_id} not found.")
@@ -574,7 +574,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         title = title.strip()
         if not title:
             raise ModelRetry("Title is required. Call get_notes first to see available titles.")
-        note = ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
+        note = await ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
         if not note:
             return f"Note '{title}' not found. Call get_notes to see exact titles."
         text = (
@@ -602,7 +602,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         from ..ai.prompts import AVAILABLE_PERSONAS
         lines = []
         current = "marta"
-        user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
+        user = await ctx.deps.user_repo.get_user(ctx.deps.user_id)
         if user:
             current = user.persona or "marta"
         for key, (display_name, description) in AVAILABLE_PERSONAS.items():
@@ -626,7 +626,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             available = ", ".join(AVAILABLE_PERSONAS.keys())
             raise ModelRetry(f"Unknown persona: '{name}'. Available: {available}")
 
-        user = ctx.deps.user_repo.get_user(ctx.deps.user_id)
+        user = await ctx.deps.user_repo.get_user(ctx.deps.user_id)
         old_name = user.persona if user else "marta"
         if old_name == name:
             display = AVAILABLE_PERSONAS[name][0]
@@ -640,7 +640,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             return f"User denied persona change to '{display}'. Persona was not changed."
 
         # Update in DB
-        ctx.deps.user_repo.update_persona(ctx.deps.user_id, name)
+        await ctx.deps.user_repo.update_persona(ctx.deps.user_id, name)
 
         # Mark for context preservation (optional — history will pick up new persona via instructions)
         try:
