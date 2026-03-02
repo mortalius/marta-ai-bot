@@ -4,7 +4,7 @@
 
 ## Overview
 
-PostgreSQL database with async SQLAlchemy (asyncpg driver). 8 tables, 8 async repository classes using session-per-operation pattern. Schema DDL in `scripts/schema.sql`.
+PostgreSQL database with async SQLAlchemy (asyncpg driver). 8 tables, 8 async repository classes using session-per-operation pattern. Schema DDL in `src/database/schema.sql`.
 
 Two engine factories in `src/database/engine.py`:
 - `create_async_db(url)` — async engine (asyncpg) for main bot
@@ -140,7 +140,7 @@ DatabaseManager(engine: AsyncEngine, session_factory: async_sessionmaker[AsyncSe
   await .create_tables()    # Base.metadata.create_all (dev/testing only)
 ```
 
-Schema is managed via `scripts/schema.sql` — run with `psql -f scripts/schema.sql`.
+Schema is managed via `src/database/schema.sql` — run with `psql -f src/database/schema.sql`.
 
 ## Repositories
 
@@ -210,7 +210,7 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - **Session-per-operation**: Each repository method creates its own session — no shared session state
 - **`updated_at` via PG triggers**: Models do NOT use SQLAlchemy `onupdate` — the PostgreSQL trigger `update_updated_at()` is the sole mechanism
 - **ON DELETE CASCADE**: All FK references cascade on user deletion; admin should use `is_blocked=true` (soft-delete) rather than `DELETE`
-- **CITEXT extension**: Required for case-insensitive note titles; `scripts/schema.sql` creates it
+- **CITEXT extension**: Required for case-insensitive note titles; `src/database/schema.sql` creates it
 - **JSONB for message history**: `messages_json` is JSONB, not TEXT
 - **Retry decorator**: `@db_retry` retries on `TooManyConnectionsError` and `DeadlockDetectedError` (3 attempts, exponential backoff)
 - **Admin uses sync engine**: Flask admin dashboard uses psycopg2 (sync) via `create_sync_db()`, not the async engine

@@ -1,0 +1,365 @@
+"""Telegram Mini App WebApp API routes."""
+
+from flask import Blueprint, g, jsonify, request, current_app, render_template
+from sqlalchemy import desc
+
+from ..ai.prompts import AVAILABLE_PERSONAS
+from ..database.models import User, UserMemory, ScheduledTrigger, UserNote
+from .auth import validate_init_data
+
+webapp_bp = Blueprint("webapp", __name__, template_folder="templates")
+
+
+def _get_db():
+    """Get the request-scoped database session, creating one if needed."""
+    if "db" not in g:
+        g.db = current_app.config["DB_SESSION_FACTORY"]()
+    return g.db
+
+
+# ── Hooks ────────────────────────────────────────────────────────
+
+
+@webapp_bp.before_request
+def authenticate_and_check_approval():
+    """Authenticate via initData and check user approval for all API routes.
+
+    Skips the SPA index route (no auth needed to serve the HTML).
+    For API routes: validates X-Init-Data header, extracts user_id,
+    then verifies the user is approved and not blocked.
+
+    Stores the DB user object in g.db_user so endpoints can reuse it
+    without a redundant query.
+    """
+    if request.endpoint == "webapp.index":
+        return None
+
+    # 1. Validate initData from header
+    init_data_raw = request.headers.get("X-Init-Data", "")
+    if not init_data_raw:
+        return jsonify({"error": "Missing X-Init-Data header"}), 401
+
+    bot_token = current_app.config.get("TELEGRAM_BOT_TOKEN", "")
+    data = validate_init_data(init_data_raw, bot_token)
+    if data is None:
+        return jsonify({"error": "Invalid or expired initData"}), 401
+
+    user = data.get("user", {})
+    user_id = user.get("id") if isinstance(user, dict) else None
+    if not user_id:
+        return jsonify({"error": "No user in initData"}), 401
+
+    g.webapp_user_id = int(user_id)
+    g.webapp_user = user
+
+    # 2. Check user is approved (reuse session for entire request)
+    db = _get_db()
+    db_user = db.query(User).filter(User.user_id == g.webapp_user_id).first()
+    if not db_user or not db_user.is_approved or db_user.is_blocked:
+        return jsonify({"error": "User not authorized"}), 403
+
+    g.db_user = db_user
+    return None
+
+
+@webapp_bp.teardown_request
+def close_db_session(exc):
+    """Close the request-scoped DB session."""
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+
+@webapp_bp.after_request
+def add_security_headers(response):
+    """Add Content Security Policy headers."""
+    response.headers["Content-Security-Policy"] = (
+        "script-src 'self' https://telegram.org 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'"
+    )
+    return response
+
+
+# ── SPA entry point ──────────────────────────────────────────────
+
+
+@webapp_bp.route("/")
+def index():
+    """Serve the Mini App single-page application."""
+    return render_template("webapp.html")
+
+
+# ── API: User info ───────────────────────────────────────────────
+
+
+@webapp_bp.route("/api/me")
+def api_me():
+    """Get current user info (persona, timezone, stats)."""
+    user = g.db_user
+    return jsonify({
+        "user_id": user.user_id,
+        "username": user.username,
+        "first_name": user.first_name,
+        "persona": user.persona or "marta",
+        "timezone": user.timezone,
+        "total_messages": user.total_messages,
+    })
+
+
+# ── API: Personas ────────────────────────────────────────────────
+
+
+@webapp_bp.route("/api/personas")
+def api_list_personas():
+    """List available personas with current selection."""
+    current = g.db_user.persona or "marta"
+    personas = []
+    for key, (display_name, description) in AVAILABLE_PERSONAS.items():
+        personas.append({
+            "key": key,
+            "name": display_name,
+            "description": description,
+            "is_current": key == current,
+        })
+    return jsonify({"personas": personas, "current": current})
+
+
+@webapp_bp.route("/api/personas", methods=["POST"])
+def api_set_persona():
+    """Switch user's persona."""
+    data = request.get_json(silent=True) or {}
+    persona_key = data.get("persona", "").strip().lower()
+    if persona_key not in AVAILABLE_PERSONAS:
+        return jsonify({"error": f"Unknown persona: {persona_key}"}), 400
+
+    user = g.db_user
+    old = user.persona
+    user.persona = persona_key
+    _get_db().commit()
+    display_name = AVAILABLE_PERSONAS[persona_key][0]
+    return jsonify({
+        "ok": True,
+        "old_persona": old,
+        "new_persona": persona_key,
+        "display_name": display_name,
+    })
+
+
+# ── API: Triggers ────────────────────────────────────────────────
+
+
+@webapp_bp.route("/api/triggers")
+def api_list_triggers():
+    """List user's active triggers."""
+    db = _get_db()
+    triggers = (
+        db.query(ScheduledTrigger)
+        .filter(
+            ScheduledTrigger.user_id == g.webapp_user_id,
+            ScheduledTrigger.is_active == True,
+        )
+        .order_by(ScheduledTrigger.next_fire_at)
+        .all()
+    )
+    result = []
+    for t in triggers:
+        result.append({
+            "id": t.id,
+            "name": t.name,
+            "action_type": t.action_type,
+            "action_payload": t.action_payload[:200],
+            "cron_expression": t.cron_expression,
+            "next_fire_at": t.next_fire_at.isoformat() if t.next_fire_at else None,
+            "fire_count": t.fire_count,
+            "is_recurring": bool(t.cron_expression),
+        })
+    return jsonify({"triggers": result})
+
+
+@webapp_bp.route("/api/triggers/<int:trigger_id>", methods=["DELETE"])
+def api_cancel_trigger(trigger_id):
+    """Cancel a trigger by ID."""
+    db = _get_db()
+    trigger = (
+        db.query(ScheduledTrigger)
+        .filter(
+            ScheduledTrigger.id == trigger_id,
+            ScheduledTrigger.user_id == g.webapp_user_id,
+            ScheduledTrigger.is_active == True,
+        )
+        .first()
+    )
+    if not trigger:
+        return jsonify({"error": "Trigger not found"}), 404
+    trigger.is_active = False
+    db.commit()
+    return jsonify({"ok": True, "id": trigger_id})
+
+
+# ── API: Notes ───────────────────────────────────────────────────
+
+
+@webapp_bp.route("/api/notes")
+def api_list_notes():
+    """List user's notes."""
+    db = _get_db()
+    notes = (
+        db.query(UserNote)
+        .filter(UserNote.user_id == g.webapp_user_id)
+        .order_by(desc(UserNote.updated_at))
+        .all()
+    )
+    result = []
+    for n in notes:
+        result.append({
+            "id": n.id,
+            "title": n.title,
+            "preview": n.content[:100],
+            "updated_at": n.updated_at.isoformat() if n.updated_at else None,
+        })
+    return jsonify({"notes": result})
+
+
+@webapp_bp.route("/api/notes/<int:note_id>")
+def api_get_note(note_id):
+    """Get full note content."""
+    db = _get_db()
+    note = (
+        db.query(UserNote)
+        .filter(UserNote.id == note_id, UserNote.user_id == g.webapp_user_id)
+        .first()
+    )
+    if not note:
+        return jsonify({"error": "Note not found"}), 404
+    return jsonify({
+        "id": note.id,
+        "title": note.title,
+        "content": note.content,
+        "created_at": note.created_at.isoformat() if note.created_at else None,
+        "updated_at": note.updated_at.isoformat() if note.updated_at else None,
+    })
+
+
+@webapp_bp.route("/api/notes/<int:note_id>", methods=["PUT"])
+def api_update_note(note_id):
+    """Update a note's title and/or content."""
+    db = _get_db()
+    note = (
+        db.query(UserNote)
+        .filter(UserNote.id == note_id, UserNote.user_id == g.webapp_user_id)
+        .first()
+    )
+    if not note:
+        return jsonify({"error": "Note not found"}), 404
+    data = request.get_json(silent=True) or {}
+    if "title" in data:
+        title = data["title"].strip()
+        if not title or len(title) > 200:
+            return jsonify({"error": "Title must be 1-200 chars"}), 400
+        note.title = title
+    if "content" in data:
+        content = data["content"].strip()
+        if len(content) > 50000:
+            return jsonify({"error": "Content too long (max 50KB)"}), 400
+        note.content = content
+    db.commit()
+    return jsonify({"ok": True, "id": note.id})
+
+
+@webapp_bp.route("/api/notes/<int:note_id>", methods=["DELETE"])
+def api_delete_note(note_id):
+    """Delete a note."""
+    db = _get_db()
+    note = (
+        db.query(UserNote)
+        .filter(UserNote.id == note_id, UserNote.user_id == g.webapp_user_id)
+        .first()
+    )
+    if not note:
+        return jsonify({"error": "Note not found"}), 404
+    db.delete(note)
+    db.commit()
+    return jsonify({"ok": True})
+
+
+# ── API: Memory ──────────────────────────────────────────────────
+
+
+@webapp_bp.route("/api/memory")
+def api_get_memory():
+    """Get user's memory facts."""
+    db = _get_db()
+    memory = (
+        db.query(UserMemory)
+        .filter(UserMemory.user_id == g.webapp_user_id)
+        .first()
+    )
+    text = memory.memory_text if memory else ""
+    facts = [line.strip() for line in text.split("\n") if line.strip()]
+    return jsonify({
+        "facts": facts,
+        "count": len(facts),
+        "updated_at": memory.updated_at.isoformat() if memory and memory.updated_at else None,
+    })
+
+
+@webapp_bp.route("/api/memory/<int:fact_index>", methods=["DELETE"])
+def api_delete_memory_fact(fact_index):
+    """Delete a specific memory fact by index."""
+    db = _get_db()
+    memory = (
+        db.query(UserMemory)
+        .filter(UserMemory.user_id == g.webapp_user_id)
+        .first()
+    )
+    if not memory or not memory.memory_text:
+        return jsonify({"error": "No memory found"}), 404
+
+    lines = memory.memory_text.split("\n")
+    non_empty = [(i, line) for i, line in enumerate(lines) if line.strip()]
+    if fact_index < 0 or fact_index >= len(non_empty):
+        return jsonify({"error": "Fact index out of range"}), 400
+
+    actual_index = non_empty[fact_index][0]
+    del lines[actual_index]
+    memory.memory_text = "\n".join(lines)
+    db.commit()
+    return jsonify({"ok": True, "remaining": len([l for l in lines if l.strip()])})
+
+
+@webapp_bp.route("/api/memory", methods=["DELETE"])
+def api_clear_memory():
+    """Clear all memory facts."""
+    db = _get_db()
+    memory = (
+        db.query(UserMemory)
+        .filter(UserMemory.user_id == g.webapp_user_id)
+        .first()
+    )
+    if memory:
+        memory.memory_text = ""
+        db.commit()
+    return jsonify({"ok": True})
+
+
+# ── API: Settings ────────────────────────────────────────────────
+
+
+@webapp_bp.route("/api/settings/timezone", methods=["POST"])
+def api_set_timezone():
+    """Set user's timezone."""
+    import zoneinfo
+
+    data = request.get_json(silent=True) or {}
+    tz_str = data.get("timezone", "").strip()
+    if not tz_str:
+        return jsonify({"error": "timezone is required"}), 400
+    try:
+        zoneinfo.ZoneInfo(tz_str)
+    except (KeyError, zoneinfo.ZoneInfoNotFoundError):
+        return jsonify({"error": f"Unknown timezone: {tz_str}"}), 400
+
+    user = g.db_user
+    user.timezone = tz_str
+    _get_db().commit()
+    return jsonify({"ok": True, "timezone": tz_str})

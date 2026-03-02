@@ -85,7 +85,7 @@ Schema is applied from your **local machine** directly to Railway PG:
 sudo apt install postgresql-client
 
 # Apply schema
-psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -f scripts/schema.sql
+psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -f src/database/schema.sql
 
 # Verify (should show 8 tables)
 psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -c "\dt"
@@ -190,5 +190,5 @@ psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway"
 - **Only one bot instance** can poll Telegram at a time. Stop local dev before starting remote, or vice versa.
 - **Admin dashboard** is exposed on port 8080. Use `just remote-webadmin` to access via SSH tunnel.
 - **Database** is external (Railway). No local postgres container runs in production.
-- **Schema initialization** — Run `scripts/schema.sql` on first deploy or when DDL changes. Applied directly to Railway PG via `psql`.
+- **Schema initialization** — Run `src/database/schema.sql` on first deploy or when DDL changes. Applied directly to Railway PG via `psql`.
 - **docker-compose.yml** includes a `postgres` service for **local development only**. In production, only the `bot` service runs.

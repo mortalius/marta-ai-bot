@@ -48,6 +48,11 @@ class Config:
     admin_username: str = "admin"
     admin_password: Optional[str] = None
 
+    # Telegram Mini App (WebApp)
+    webapp_url: Optional[str] = None
+    webapp_host: str = "0.0.0.0"
+    webapp_port: Optional[int] = None
+
     # Agent settings
     agent_max_turns: int = 25
     history_max_messages: int = 100
@@ -77,6 +82,9 @@ class Config:
 
     # Notes settings
     note_max_per_user: int = 50
+
+    # Streaming settings
+    streaming_enabled: bool = False
 
     # Tool approval settings
     tools_require_approval: Optional[List[str]] = None
@@ -156,6 +164,9 @@ class Config:
             admin_port=int(os.getenv("ADMIN_PORT", "8080")),
             admin_username=os.getenv("ADMIN_USERNAME", "admin"),
             admin_password=os.getenv("ADMIN_PASSWORD"),
+            webapp_url=os.getenv("WEBAPP_URL"),
+            webapp_host=os.getenv("WEBAPP_HOST", "0.0.0.0"),
+            webapp_port=int(os.getenv("WEBAPP_PORT")) if os.getenv("WEBAPP_PORT") else None,
             agent_max_turns=int(os.getenv("AGENT_MAX_TURNS", "25")),
             history_max_messages=int(os.getenv("HISTORY_MAX_MESSAGES", "100")),
             trigger_scheduler_enabled=os.getenv("TRIGGER_SCHEDULER_ENABLED", "true").lower() in ("true", "1", "yes"),
@@ -174,6 +185,7 @@ class Config:
             memory_consolidation_interval_hours=int(os.getenv("MEMORY_CONSOLIDATION_INTERVAL_HOURS", "24")),
             memory_consolidation_episode_age_days=int(os.getenv("MEMORY_CONSOLIDATION_EPISODE_AGE_DAYS", "90")),
             note_max_per_user=int(os.getenv("NOTE_MAX_PER_USER", "50")),
+            streaming_enabled=os.getenv("STREAMING_ENABLED", "false").lower() in ("true", "1", "yes"),
             tools_require_approval=cls._parse_str_list(os.getenv("TOOLS_REQUIRE_APPROVAL", "")),
             tool_approval_timeout=int(os.getenv("TOOL_APPROVAL_TIMEOUT", "60")),
         )

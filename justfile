@@ -59,46 +59,59 @@ push: build
 pull:
     docker pull {{ image }}:latest
 
-# Copy .env.prod and database to remote server
-# deploy-env:
+deploy-railway-env:
+    @echo "Setting Railway environment variables from .env.prod"
+    railway variables set $(grep '^[^#]' .env.prod | grep -v '^$')
+
+deploy-railway: push
+    @echo "Restart Railway deployment (using latest tag)"
+    railway redeploy -y
+
+
+# # Copy .env.prod and database to remote server
+# # deploy-env:
+# #     sudo scp -i {{ ssh_key }} .env.prod {{ ssh_host }}:/opt/mortaibot/.env
+# #     sudo scp -i {{ ssh_key }} data/bot_database.db {{ ssh_host }}:/opt/mortaibot/data/
+# #     @echo "Copied .env.prod and database to remote server"
+
+# # Full deploy: build, push, copy .env and database, restart remote service
+# deploy-full: push
+#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
+#     @echo "Deployed {{ image }}:{{ tag }} and restarted service"
+
+# # Copy only .env.prod to remote server (for config updates without redeploying image)
+# deploy-env-prod:
 #     sudo scp -i {{ ssh_key }} .env.prod {{ ssh_host }}:/opt/mortaibot/.env
-#     sudo scp -i {{ ssh_key }} data/bot_database.db {{ ssh_host }}:/opt/mortaibot/data/
-#     @echo "Copied .env.prod and database to remote server"
+#     @echo "Copied .env.prod to remote server"
 
-# Full deploy: build, push, copy .env and database, restart remote service
-deploy-full: push
-    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
-    @echo "Deployed {{ image }}:{{ tag }} and restarted service"
+# # Show remote service status and recent logs
+# deploy-status:
+#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl status mortaibot; echo '---'; sudo journalctl -u mortaibot --no-pager -n 20"
 
-# Copy only .env.prod to remote server (for config updates without redeploying image)
-deploy-env-prod:
-    sudo scp -i {{ ssh_key }} .env.prod {{ ssh_host }}:/opt/mortaibot/.env
-    @echo "Copied .env.prod to remote server"
+# # Show remote live logs
+# remote-logs:
+#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo journalctl -u mortaibot -f"
 
-# Show remote service status and recent logs
-deploy-status:
-    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl status mortaibot; echo '---'; sudo journalctl -u mortaibot --no-pager -n 20"
+# remote-restart:
+#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
+#     @echo "Restarted remote service"
+#     just remote-logs
 
-# Show remote live logs
-remote-logs:
-    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo journalctl -u mortaibot -f"
+# remote-stop:
+#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl stop mortaibot"
+#     @echo "Stopped remote service"
 
-remote-restart:
-    sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
-    @echo "Restarted remote service"
-    just remote-logs
-
-# Forward remote admin dashboard to localhost:8080
-remote-webadmin:
-    @echo "Forwarding remote :8080 → http://localhost:8080  (Ctrl+C to stop)"
-    sudo ssh -i {{ ssh_key }} -L 8080:localhost:8080 {{ ssh_host }} -N
+# # Forward remote admin dashboard to localhost:8080
+# remote-webadmin:
+#     @echo "Forwarding remote :8080 → http://localhost:8080  (Ctrl+C to stop)"
+#     sudo ssh -i {{ ssh_key }} -L 8080:localhost:8080 {{ ssh_host }} -N
 
 
 # --- Database ---
 
 # Initialize schema (first time only)
 db-init:
-    docker compose exec -T postgres psql -U marta -d marta < scripts/schema.sql
+    docker compose exec -T postgres psql -U marta -d marta < src/database/schema.sql
     @echo "Schema initialized"
 
 # Backup PostgreSQL database

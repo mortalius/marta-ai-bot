@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Marta</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── Loading screen ──────────────────────────── */
+
+        #loading-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            gap: 16px;
+        }
+
+        .spinner {
+            width: 36px;
+            height: 36px;
+            border: 3px solid var(--tg-theme-hint-color, #999);
+            border-top-color: var(--tg-theme-button-color, #3390ec);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 14px;
+        }
+
+        /* ── Access denied screen ────────────────────── */
+
+        #access-denied {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            gap: 12px;
+            padding: 32px;
+            text-align: center;
+        }
+
+        .denied-icon {
+            font-size: 48px;
+            margin-bottom: 8px;
+        }
+
+        .denied-title {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .denied-text {
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        /* ── Main app ────────────────────────────────── */
+
+        #app {
+            display: none;
+        }
+
+        /* ── Tab bar ─────────────────────────────────── */
+
+        .tab-bar {
+            display: flex;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: var(--tg-theme-bg-color, #ffffff);
+            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+        }
+
+        .tab-bar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .tab-btn {
+            flex: 1;
+            min-width: 0;
+            padding: 10px 4px 8px;
+            border: none;
+            background: none;
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 11px;
+            font-family: inherit;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .tab-btn.active {
+            color: var(--tg-theme-button-color, #3390ec);
+            border-bottom-color: var(--tg-theme-button-color, #3390ec);
+        }
+
+        .tab-icon {
+            font-size: 20px;
+            line-height: 1;
+        }
+
+        /* ── Content area ────────────────────────────── */
+
+        .tab-content {
+            padding: 16px;
+            display: none;
+            animation: fadeIn 0.2s ease;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ── Section spinner ─────────────────────────── */
+
+        .section-loading {
+            display: flex;
+            justify-content: center;
+            padding: 40px 0;
+        }
+
+        /* ── Empty state ─────────────────────────────── */
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 16px;
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .empty-state-icon {
+            font-size: 40px;
+            margin-bottom: 12px;
+        }
+
+        /* ── Cards ───────────────────────────────────── */
+
+        .card {
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 10px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            transition: all 0.2s ease;
+        }
+
+        .card-title {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .card-subtitle {
+            font-size: 13px;
+            color: var(--tg-theme-hint-color, #999);
+            line-height: 1.4;
+        }
+
+        .card-meta {
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999);
+            margin-top: 6px;
+        }
+
+        .card-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 8px;
+            gap: 8px;
+        }
+
+        /* ── Persona card ────────────────────────────── */
+
+        .persona-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .persona-card.current {
+            border: 2px solid var(--tg-theme-button-color, #3390ec);
+        }
+
+        .persona-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .persona-check {
+            color: var(--tg-theme-button-color, #3390ec);
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        /* ── Buttons ─────────────────────────────────── */
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 16px;
+            border-radius: 8px;
+            border: none;
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-primary {
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #ffffff);
+        }
+
+        .btn-primary:active {
+            opacity: 0.8;
+        }
+
+        .btn-danger {
+            background: #e53935;
+            color: #ffffff;
+        }
+
+        .btn-danger:active {
+            opacity: 0.8;
+        }
+
+        .btn-secondary {
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            color: var(--tg-theme-text-color, #000);
+        }
+
+        .btn-secondary:active {
+            opacity: 0.7;
+        }
+
+        .btn-small {
+            padding: 6px 12px;
+            font-size: 13px;
+        }
+
+        .btn-block {
+            display: flex;
+            width: 100%;
+            margin-top: 16px;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
+
+        /* ── Delete button (x) ───────────────────────── */
+
+        .btn-delete-inline {
+            background: none;
+            border: none;
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 18px;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .btn-delete-inline:active {
+            color: #e53935;
+            background: rgba(229,57,53,0.1);
+        }
+
+        /* ── Memory fact row ─────────────────────────── */
+
+        .fact-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 10px 12px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border-radius: 12px;
+            margin-bottom: 8px;
+        }
+
+        .fact-text {
+            flex: 1;
+            font-size: 14px;
+            line-height: 1.5;
+            word-break: break-word;
+        }
+
+        /* ── Notes detail view ───────────────────────── */
+
+        .note-detail {
+            display: none;
+        }
+
+        .note-detail.active {
+            display: block;
+            animation: fadeIn 0.2s ease;
+        }
+
+        .note-back {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: none;
+            border: none;
+            color: var(--tg-theme-link-color, #3390ec);
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            padding: 4px 0;
+            margin-bottom: 12px;
+        }
+
+        .note-title-input {
+            width: 100%;
+            font-size: 18px;
+            font-weight: 600;
+            background: none;
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            padding: 8px 0;
+            outline: none;
+            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
+        }
+
+        .note-content-textarea {
+            width: 100%;
+            min-height: 200px;
+            font-size: 14px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            padding: 12px;
+            border-radius: 12px;
+            margin-top: 12px;
+            resize: vertical;
+            outline: none;
+            line-height: 1.6;
+        }
+
+        .note-detail-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 16px;
+        }
+
+        .note-detail-actions .btn {
+            flex: 1;
+        }
+
+        .note-date {
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999);
+            margin-top: 8px;
+        }
+
+        /* ── Trigger row ─────────────────────────────── */
+
+        .trigger-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .trigger-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .trigger-badge {
+            display: inline-block;
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #fff);
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+
+        /* ── Settings ────────────────────────────────── */
+
+        .settings-section {
+            margin-bottom: 24px;
+        }
+
+        .settings-label {
+            font-size: 13px;
+            color: var(--tg-theme-hint-color, #999);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .settings-value {
+            font-size: 16px;
+            font-weight: 500;
+            margin-bottom: 12px;
+        }
+
+        .settings-input {
+            width: 100%;
+            padding: 12px;
+            font-size: 15px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            border-radius: 12px;
+            outline: none;
+        }
+
+        .settings-input:focus {
+            box-shadow: 0 0 0 2px var(--tg-theme-button-color, #3390ec);
+        }
+
+        .tz-shortcuts {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .tz-chip {
+            padding: 6px 12px;
+            font-size: 13px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .tz-chip:active {
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #fff);
+        }
+
+        /* ── Note card clickable ─────────────────────── */
+
+        .note-card {
+            cursor: pointer;
+        }
+
+        .note-card:active {
+            opacity: 0.8;
+        }
+
+        /* ── Error message ───────────────────────────── */
+
+        .error-msg {
+            text-align: center;
+            padding: 16px;
+            color: #e53935;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <!-- Loading screen -->
+    <div id="loading-screen">
+        <div class="spinner"></div>
+        <div class="loading-text">Загрузка...</div>
+    </div>
+
+    <!-- Access denied screen -->
+    <div id="access-denied">
+        <div class="denied-icon">🔒</div>
+        <div class="denied-title">Доступ закрыт</div>
+        <div class="denied-text">Ваш аккаунт не активирован. Обратитесь к администратору для получения доступа.</div>
+    </div>
+
+    <!-- Main app -->
+    <div id="app">
+        <nav class="tab-bar">
+            <button class="tab-btn active" data-tab="personas" onclick="switchTab('personas')">
+                <span class="tab-icon">🎭</span>
+                Персоны
+            </button>
+            <button class="tab-btn" data-tab="triggers" onclick="switchTab('triggers')">
+                <span class="tab-icon">👁</span>
+                Триггеры
+            </button>
+            <button class="tab-btn" data-tab="notes" onclick="switchTab('notes')">
+                <span class="tab-icon">📝</span>
+                Заметки
+            </button>
+            <button class="tab-btn" data-tab="memory" onclick="switchTab('memory')">
+                <span class="tab-icon">🧠</span>
+                Память
+            </button>
+            <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">
+                <span class="tab-icon">⚙️</span>
+                Настройки
+            </button>
+        </nav>
+
+        <div id="tab-personas" class="tab-content active"></div>
+        <div id="tab-triggers" class="tab-content"></div>
+        <div id="tab-notes" class="tab-content">
+            <div id="notes-list"></div>
+            <div id="note-detail" class="note-detail"></div>
+        </div>
+        <div id="tab-memory" class="tab-content"></div>
+        <div id="tab-settings" class="tab-content"></div>
+    </div>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        const initData = tg.initData;
+
+        let currentUser = null;
+        let currentTab = 'personas';
+        let currentNoteId = null;
+
+        // ── API wrapper ─────────────────────────────────
+
+        async function api(path, options = {}) {
+            const resp = await fetch('/webapp' + path, {
+                ...options,
+                headers: {
+                    'X-Init-Data': initData,
+                    'Content-Type': 'application/json',
+                    ...(options.headers || {}),
+                },
+            });
+            if (!resp.ok) {
+                const err = await resp.json().catch(() => ({}));
+                if (resp.status === 401) {
+                    showError('Сессия истекла. Переоткройте Mini App.');
+                    return null;
+                }
+                throw new Error(err.error || 'HTTP ' + resp.status);
+            }
+            return resp.json();
+        }
+
+        function showError(msg) {
+            tg.showAlert(msg);
+        }
+
+        function sectionLoading() {
+            return '<div class="section-loading"><div class="spinner"></div></div>';
+        }
+
+        // ── Init ────────────────────────────────────────
+
+        tg.ready();
+        tg.expand();
+
+        async function init() {
+            try {
+                currentUser = await api('/api/me');
+                if (!currentUser) return;
+                document.getElementById('loading-screen').style.display = 'none';
+                document.getElementById('app').style.display = 'block';
+                loadTab('personas');
+            } catch (e) {
+                if (e.message && (e.message.includes('403') || e.message.includes('not authorized'))) {
+                    document.getElementById('loading-screen').style.display = 'none';
+                    document.getElementById('access-denied').style.display = 'flex';
+                } else {
+                    document.getElementById('loading-screen').querySelector('.loading-text').textContent =
+                        'Ошибка загрузки: ' + e.message;
+                }
+            }
+        }
+
+        init();
+
+        // ── Tab switching ───────────────────────────────
+
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(function(btn) {
+                btn.classList.toggle('active', btn.dataset.tab === tab);
+            });
+            document.querySelectorAll('.tab-content').forEach(function(el) {
+                el.classList.remove('active');
+            });
+            document.getElementById('tab-' + tab).classList.add('active');
+
+            // Reset note detail view when switching to notes tab
+            if (tab === 'notes') {
+                currentNoteId = null;
+                document.getElementById('notes-list').style.display = '';
+                document.getElementById('note-detail').classList.remove('active');
+            }
+
+            loadTab(tab);
+        }
+
+        function loadTab(tab) {
+            switch (tab) {
+                case 'personas': loadPersonas(); break;
+                case 'triggers': loadTriggers(); break;
+                case 'notes': loadNotes(); break;
+                case 'memory': loadMemory(); break;
+                case 'settings': loadSettings(); break;
+            }
+        }
+
+        // ── Personas ────────────────────────────────────
+
+        async function loadPersonas() {
+            var container = document.getElementById('tab-personas');
+            container.innerHTML = sectionLoading();
+            try {
+                var data = await api('/api/personas');
+                if (!data) return;
+                var html = '';
+                data.personas.forEach(function(p) {
+                    var isCurrent = p.is_current;
+                    html += '<div class="card persona-card' + (isCurrent ? ' current' : '') + '"'
+                        + ' onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
+                        + '<div class="persona-info">'
+                        + '<div class="card-title">' + escapeHtml(p.name) + '</div>'
+                        + '<div class="card-subtitle">' + escapeHtml(p.description) + '</div>'
+                        + '</div>';
+                    if (isCurrent) {
+                        html += '<div class="persona-check">&#10003;</div>';
+                    }
+                    html += '</div>';
+                });
+                container.innerHTML = html;
+            } catch (e) {
+                container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        async function selectPersona(key, isCurrent) {
+            if (isCurrent) return;
+            try {
+                var data = await api('/api/personas', {
+                    method: 'POST',
+                    body: JSON.stringify({ persona: key }),
+                });
+                if (!data) return;
+                tg.showAlert('Персона изменена: ' + data.display_name);
+                loadPersonas();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        // ── Triggers ────────────────────────────────────
+
+        async function loadTriggers() {
+            var container = document.getElementById('tab-triggers');
+            container.innerHTML = sectionLoading();
+            try {
+                var data = await api('/api/triggers');
+                if (!data) return;
+                if (data.triggers.length === 0) {
+                    container.innerHTML =
+                        '<div class="empty-state">'
+                        + '<div class="empty-state-icon">👁</div>'
+                        + 'Нет активных триггеров.<br>Создайте через чат с Мартой!'
+                        + '</div>';
+                    return;
+                }
+                var html = '';
+                data.triggers.forEach(function(t) {
+                    html += '<div class="card">'
+                        + '<div class="trigger-row">'
+                        + '<div class="trigger-info">'
+                        + '<div class="card-title">' + escapeHtml(t.name)
+                        + (t.is_recurring ? '<span class="trigger-badge">повтор</span>' : '')
+                        + '</div>'
+                        + '<div class="card-subtitle">' + escapeHtml(t.action_payload) + '</div>'
+                        + '<div class="card-meta">';
+                    if (t.next_fire_at) {
+                        html += 'Следующий: ' + formatDate(t.next_fire_at);
+                    }
+                    if (t.fire_count > 0) {
+                        html += ' &middot; Сработал: ' + t.fire_count + ' раз';
+                    }
+                    html += '</div></div>'
+                        + '<button class="btn btn-danger btn-small" onclick="cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
+                        + 'Отменить</button>'
+                        + '</div></div>';
+                });
+                container.innerHTML = html;
+            } catch (e) {
+                container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        function cancelTrigger(id, name) {
+            tg.showConfirm('Отменить триггер "' + name + '"?', function(confirmed) {
+                if (confirmed) {
+                    doCancelTrigger(id);
+                }
+            });
+        }
+
+        async function doCancelTrigger(id) {
+            try {
+                await api('/api/triggers/' + id, { method: 'DELETE' });
+                loadTriggers();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        // ── Notes ───────────────────────────────────────
+
+        async function loadNotes() {
+            var listContainer = document.getElementById('notes-list');
+            if (currentNoteId) return; // Don't reload if viewing detail
+            listContainer.innerHTML = sectionLoading();
+            try {
+                var data = await api('/api/notes');
+                if (!data) return;
+                if (data.notes.length === 0) {
+                    listContainer.innerHTML =
+                        '<div class="empty-state">'
+                        + '<div class="empty-state-icon">📝</div>'
+                        + 'Нет заметок.<br>Попросите Марту сохранить заметку в чате!'
+                        + '</div>';
+                    return;
+                }
+                var html = '';
+                data.notes.forEach(function(n) {
+                    html += '<div class="card note-card" onclick="openNote(' + n.id + ')">'
+                        + '<div class="card-title">' + escapeHtml(n.title) + '</div>'
+                        + '<div class="card-subtitle">' + escapeHtml(n.preview) + '</div>'
+                        + '<div class="card-meta">' + formatDate(n.updated_at) + '</div>'
+                        + '</div>';
+                });
+                listContainer.innerHTML = html;
+            } catch (e) {
+                listContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        async function openNote(id) {
+            currentNoteId = id;
+            var listContainer = document.getElementById('notes-list');
+            var detailContainer = document.getElementById('note-detail');
+            listContainer.style.display = 'none';
+            detailContainer.classList.add('active');
+            detailContainer.innerHTML = sectionLoading();
+            try {
+                var note = await api('/api/notes/' + id);
+                if (!note) return;
+                detailContainer.innerHTML =
+                    '<button class="note-back" onclick="closeNote()">&larr; Назад</button>'
+                    + '<input class="note-title-input" id="note-edit-title" value="' + escapeAttr(note.title) + '">'
+                    + '<textarea class="note-content-textarea" id="note-edit-content">'
+                    + escapeHtml(note.content) + '</textarea>'
+                    + '<div class="note-date">Создана: ' + formatDate(note.created_at)
+                    + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+                    + '<div class="note-detail-actions">'
+                    + '<button class="btn btn-primary" onclick="saveNote(' + id + ')">Сохранить</button>'
+                    + '<button class="btn btn-danger" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
+                    + '</div>';
+            } catch (e) {
+                detailContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        function closeNote() {
+            currentNoteId = null;
+            var listContainer = document.getElementById('notes-list');
+            var detailContainer = document.getElementById('note-detail');
+            detailContainer.classList.remove('active');
+            listContainer.style.display = '';
+            loadNotes();
+        }
+
+        async function saveNote(id) {
+            var title = document.getElementById('note-edit-title').value.trim();
+            var content = document.getElementById('note-edit-content').value.trim();
+            if (!title) {
+                showError('Заголовок не может быть пустым');
+                return;
+            }
+            try {
+                await api('/api/notes/' + id, {
+                    method: 'PUT',
+                    body: JSON.stringify({ title: title, content: content }),
+                });
+                tg.showAlert('Заметка сохранена');
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        function deleteNote(id, title) {
+            tg.showConfirm('Удалить заметку "' + title + '"?', function(confirmed) {
+                if (confirmed) {
+                    doDeleteNote(id);
+                }
+            });
+        }
+
+        async function doDeleteNote(id) {
+            try {
+                await api('/api/notes/' + id, { method: 'DELETE' });
+                closeNote();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        // ── Memory ──────────────────────────────────────
+
+        async function loadMemory() {
+            var container = document.getElementById('tab-memory');
+            container.innerHTML = sectionLoading();
+            try {
+                var data = await api('/api/memory');
+                if (!data) return;
+                if (data.facts.length === 0) {
+                    container.innerHTML =
+                        '<div class="empty-state">'
+                        + '<div class="empty-state-icon">🧠</div>'
+                        + 'Память пуста.<br>Марта запоминает факты из ваших разговоров.'
+                        + '</div>';
+                    return;
+                }
+                var html = '';
+                data.facts.forEach(function(fact, i) {
+                    html += '<div class="fact-row">'
+                        + '<div class="fact-text">' + escapeHtml(fact) + '</div>'
+                        + '<button class="btn-delete-inline" onclick="deleteFact(' + i + ')">&times;</button>'
+                        + '</div>';
+                });
+                html += '<button class="btn btn-danger btn-block" onclick="clearAllMemory()">Очистить всё</button>';
+                container.innerHTML = html;
+            } catch (e) {
+                container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        function deleteFact(index) {
+            tg.showConfirm('Удалить этот факт из памяти?', function(confirmed) {
+                if (confirmed) {
+                    doDeleteFact(index);
+                }
+            });
+        }
+
+        async function doDeleteFact(index) {
+            try {
+                await api('/api/memory/' + index, { method: 'DELETE' });
+                loadMemory();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        function clearAllMemory() {
+            tg.showConfirm('Очистить всю память? Это действие необратимо.', function(confirmed) {
+                if (confirmed) {
+                    doClearAllMemory();
+                }
+            });
+        }
+
+        async function doClearAllMemory() {
+            try {
+                await api('/api/memory', { method: 'DELETE' });
+                loadMemory();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        // ── Settings ────────────────────────────────────
+
+        async function loadSettings() {
+            var container = document.getElementById('tab-settings');
+            var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
+            container.innerHTML =
+                '<div class="settings-section">'
+                + '<div class="settings-label">Текущая таймзона</div>'
+                + '<div class="settings-value" id="current-tz-display">' + escapeHtml(currentTz) + '</div>'
+                + '<input class="settings-input" id="tz-input" placeholder="Например: Europe/Moscow" value="'
+                + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
+                + '<div class="tz-shortcuts">'
+                + '<button class="tz-chip" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
+                + '<button class="tz-chip" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
+                + '<button class="tz-chip" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
+                + '<button class="tz-chip" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
+                + '</div>'
+                + '<button class="btn btn-primary btn-block" onclick="saveTimezone()">Сохранить</button>'
+                + '</div>';
+        }
+
+        function setTzInput(tz) {
+            document.getElementById('tz-input').value = tz;
+        }
+
+        async function saveTimezone() {
+            var tz = document.getElementById('tz-input').value.trim();
+            if (!tz) {
+                showError('Введите таймзону');
+                return;
+            }
+            try {
+                var data = await api('/api/settings/timezone', {
+                    method: 'POST',
+                    body: JSON.stringify({ timezone: tz }),
+                });
+                if (!data) return;
+                currentUser.timezone = data.timezone;
+                document.getElementById('current-tz-display').textContent = data.timezone;
+                tg.showAlert('Таймзона установлена: ' + data.timezone);
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        // ── Utilities ───────────────────────────────────
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            var div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        function escapeAttr(str) {
+            if (!str) return '';
+            return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function formatDate(isoStr) {
+            if (!isoStr) return '';
+            try {
+                var d = new Date(isoStr);
+                return d.toLocaleDateString('ru-RU', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                });
+            } catch (e) {
+                return isoStr;
+            }
+        }
+    </script>
+</body>
+</html>

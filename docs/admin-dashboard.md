@@ -101,6 +101,10 @@ Bootstrap 5 templates in `src/admin/templates/`:
 | `users.html` | User list table with status badges, persona badge, filters, search |
 | `user_detail.html` | User info, stats (messages, memory, notes, triggers, stored msgs), memory facts with per-fact delete, triggers table |
 
+## WebApp Blueprint
+
+The Flask app also serves the Telegram Mini App (WebApp) blueprint under the `/webapp/` URL prefix. The WebApp blueprint is registered in `create_app()` alongside the admin blueprint. See [docs/designdocs/design_telegram_mini_app.md](designdocs/design_telegram_mini_app.md) for details.
+
 ## Gotchas
 
 - **Daemon thread**: Dashboard stops when main bot process exits

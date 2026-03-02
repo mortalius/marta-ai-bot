@@ -29,6 +29,8 @@ def create_app(config: Config, sync_session_factory=None, history_manager=None) 
     app.config["ADMIN_USERNAME"] = config.admin_username
     app.config["ADMIN_PASSWORD"] = config.admin_password or secrets.token_urlsafe(16)
 
+    app.config["TELEGRAM_BOT_TOKEN"] = config.telegram_bot_token
+
     app.config["REFLECTION_INTERVAL"] = config.memory_reflection_interval_messages
     app.config["MEMORY_MAX_FACTS"] = config.memory_max_facts
 
@@ -41,5 +43,10 @@ def create_app(config: Config, sync_session_factory=None, history_manager=None) 
     # Register routes
     from .routes import admin_bp
     app.register_blueprint(admin_bp)
+
+    # Register WebApp routes (only if webapp doesn't have its own port)
+    if not config.webapp_port:
+        from ..webapp.routes import webapp_bp
+        app.register_blueprint(webapp_bp, url_prefix="/webapp")
 
     return app

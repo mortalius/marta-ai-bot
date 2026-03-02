@@ -1,5 +1,5 @@
 -- Marta AI Bot — PostgreSQL Schema
--- Run with: psql -U marta -d marta -f scripts/schema.sql
+-- Run with: psql -U marta -d marta -f src/database/schema.sql
 
 -- Extensions
 CREATE EXTENSION IF NOT EXISTS citext;

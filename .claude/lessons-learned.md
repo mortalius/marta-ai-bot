@@ -14,3 +14,23 @@
 ---
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
+
+### sendMessageDraft требует forum topic mode
+- **Ошибка:** Предположить, что `sendMessageDraft` работает для всех ботов. На самом деле Telegram Bot API docs говорят: "supported only for bots with forum topic mode enabled".
+- **Правильный подход:** Всегда иметь fallback на `editMessageText` при реализации стриминга через `sendMessageDraft`. Класс `StreamingResponder` автоматически переключается на edit-based подход при первом же сбое draft-API.
+- **Контекст:** `src/services/streaming_responder.py`
+
+### pydantic-ai run_stream_events() — типы событий
+- **Ошибка:** Предполагать имена типов событий без проверки. В pydantic-ai 1.60.0 события стриминга — это `PartDeltaEvent` (с `delta: TextPartDelta`) и `FunctionToolCallEvent` (с `part: ToolCallPart`), а финальный результат — `AgentRunResultEvent` (с `result: AgentRunResult`). Все из `pydantic_ai.messages`, кроме `AgentRunResultEvent` из `pydantic_ai`.
+- **Правильный подход:** Проверить типы через `dataclasses.fields()` и `inspect.signature()` перед написанием кода.
+- **Контекст:** `src/services/agent_service.py` — `_process_streaming()`
+
+### Flask Blueprint: одна DB-сессия на request через `g` + `teardown_request`
+- **Ошибка:** Каждый endpoint создавал свою DB-сессию через `_get_db_session()` и закрывал в `try/finally`. При наличии `before_request` hook, который тоже открывал сессию для проверки пользователя, получалось 2+ сессии на один HTTP-запрос и дублирование User-запроса.
+- **Правильный подход:** Lazy-создавать сессию в `g.db` через `_get_db()`, переиспользовать во всех endpoints, закрывать в `teardown_request`. Объект User из `before_request` сохранять в `g.db_user` чтобы endpoints не делали повторный запрос.
+- **Контекст:** `src/webapp/routes.py` — Flask Blueprint для Mini App
+
+### CSP и inline scripts/styles в single-file HTML
+- **Ошибка:** Может показаться, что `'unsafe-inline'` в CSP можно убрать, т.к. `<style>` и `<script>` теги не являются inline-атрибутами. Но `onclick="..."` handlers в динамически генерируемом HTML — это inline scripts, они требуют `'unsafe-inline'`.
+- **Правильный подход:** Для single-file SPA с динамическим HTML через `innerHTML` и `onclick` — `'unsafe-inline'` в `script-src` необходим. Убрать можно только при переходе на `addEventListener` + nonce-based CSP.
+- **Контекст:** `src/webapp/routes.py`, `src/webapp/templates/webapp.html`

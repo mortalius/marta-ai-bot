@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Marta — Preview</title>
+
+    <!-- Mock Telegram WebApp SDK -->
+    <script>
+        window.Telegram = {
+            WebApp: {
+                initData: 'mock_init_data',
+                ready: function() {},
+                expand: function() {},
+                showAlert: function(msg) { alert(msg); },
+                showConfirm: function(msg, cb) { cb(confirm(msg)); },
+                themeParams: {},
+            }
+        };
+    </script>
+
+    <!-- Preview toolbar styles -->
+    <style>
+        #preview-toolbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 9999;
+            background: #1a1a2e;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 8px 16px;
+            font-family: -apple-system, sans-serif;
+            font-size: 13px;
+            border-bottom: 2px solid #3390ec;
+        }
+        #preview-toolbar button {
+            padding: 5px 14px;
+            border-radius: 6px;
+            border: 1px solid #555;
+            background: #2a2a4a;
+            color: #fff;
+            cursor: pointer;
+            font-size: 12px;
+            font-family: inherit;
+        }
+        #preview-toolbar button:hover { background: #3390ec; border-color: #3390ec; }
+        #preview-toolbar button.active-theme { background: #3390ec; border-color: #3390ec; }
+        #preview-toolbar .toolbar-label { font-weight: 600; margin-right: 4px; }
+        #preview-toolbar .separator { width: 1px; height: 20px; background: #555; }
+        body { padding-top: 44px !important; }
+        #device-frame {
+            max-width: 390px;
+            margin: 16px auto;
+            border: 2px solid #ccc;
+            border-radius: 24px;
+            overflow: hidden;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.15);
+        }
+        #device-frame.no-frame {
+            max-width: 100%;
+            margin: 0;
+            border: none;
+            border-radius: 0;
+            box-shadow: none;
+        }
+    </style>
+
+    <!-- Original webapp styles (copied exactly from src/webapp/templates/webapp.html) -->
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        #webapp-root {
+            background: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* ── Loading screen ──────────────────────────── */
+
+        #loading-screen {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            gap: 16px;
+        }
+
+        .spinner {
+            width: 36px;
+            height: 36px;
+            border: 3px solid var(--tg-theme-hint-color, #999);
+            border-top-color: var(--tg-theme-button-color, #3390ec);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 14px;
+        }
+
+        /* ── Access denied screen ────────────────────── */
+
+        #access-denied {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            gap: 12px;
+            padding: 32px;
+            text-align: center;
+        }
+
+        .denied-icon {
+            font-size: 48px;
+            margin-bottom: 8px;
+        }
+
+        .denied-title {
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .denied-text {
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        /* ── Main app ────────────────────────────────── */
+
+        #app {
+            display: none;
+        }
+
+        /* ── Tab bar ─────────────────────────────────── */
+
+        .tab-bar {
+            display: flex;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: var(--tg-theme-bg-color, #ffffff);
+            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+        }
+
+        .tab-bar::-webkit-scrollbar {
+            display: none;
+        }
+
+        .tab-btn {
+            flex: 1;
+            min-width: 0;
+            padding: 10px 4px 8px;
+            border: none;
+            background: none;
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 11px;
+            font-family: inherit;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            border-bottom: 2px solid transparent;
+            transition: all 0.2s ease;
+            white-space: nowrap;
+        }
+
+        .tab-btn.active {
+            color: var(--tg-theme-button-color, #3390ec);
+            border-bottom-color: var(--tg-theme-button-color, #3390ec);
+        }
+
+        .tab-icon {
+            font-size: 20px;
+            line-height: 1;
+        }
+
+        /* ── Content area ────────────────────────────── */
+
+        .tab-content {
+            padding: 16px;
+            display: none;
+            animation: fadeIn 0.2s ease;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ── Section spinner ─────────────────────────── */
+
+        .section-loading {
+            display: flex;
+            justify-content: center;
+            padding: 40px 0;
+        }
+
+        /* ── Empty state ─────────────────────────────── */
+
+        .empty-state {
+            text-align: center;
+            padding: 40px 16px;
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .empty-state-icon {
+            font-size: 40px;
+            margin-bottom: 12px;
+        }
+
+        /* ── Cards ───────────────────────────────────── */
+
+        .card {
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border-radius: 12px;
+            padding: 12px;
+            margin-bottom: 10px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            transition: all 0.2s ease;
+        }
+
+        .card-title {
+            font-size: 15px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+
+        .card-subtitle {
+            font-size: 13px;
+            color: var(--tg-theme-hint-color, #999);
+            line-height: 1.4;
+        }
+
+        .card-meta {
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999);
+            margin-top: 6px;
+        }
+
+        .card-actions {
+            display: flex;
+            justify-content: flex-end;
+            margin-top: 8px;
+            gap: 8px;
+        }
+
+        /* ── Persona card ────────────────────────────── */
+
+        .persona-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .persona-card.current {
+            border: 2px solid var(--tg-theme-button-color, #3390ec);
+        }
+
+        .persona-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .persona-check {
+            color: var(--tg-theme-button-color, #3390ec);
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        /* ── Buttons ─────────────────────────────────── */
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 8px 16px;
+            border-radius: 8px;
+            border: none;
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-primary {
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #ffffff);
+        }
+
+        .btn-primary:active {
+            opacity: 0.8;
+        }
+
+        .btn-danger {
+            background: #e53935;
+            color: #ffffff;
+        }
+
+        .btn-danger:active {
+            opacity: 0.8;
+        }
+
+        .btn-secondary {
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            color: var(--tg-theme-text-color, #000);
+        }
+
+        .btn-secondary:active {
+            opacity: 0.7;
+        }
+
+        .btn-small {
+            padding: 6px 12px;
+            font-size: 13px;
+        }
+
+        .btn-block {
+            display: flex;
+            width: 100%;
+            margin-top: 16px;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: default;
+        }
+
+        /* ── Delete button (x) ───────────────────────── */
+
+        .btn-delete-inline {
+            background: none;
+            border: none;
+            color: var(--tg-theme-hint-color, #999);
+            font-size: 18px;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            flex-shrink: 0;
+        }
+
+        .btn-delete-inline:active {
+            color: #e53935;
+            background: rgba(229,57,53,0.1);
+        }
+
+        /* ── Memory fact row ─────────────────────────── */
+
+        .fact-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 10px 12px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border-radius: 12px;
+            margin-bottom: 8px;
+        }
+
+        .fact-text {
+            flex: 1;
+            font-size: 14px;
+            line-height: 1.5;
+            word-break: break-word;
+        }
+
+        /* ── Notes detail view ───────────────────────── */
+
+        .note-detail {
+            display: none;
+        }
+
+        .note-detail.active {
+            display: block;
+            animation: fadeIn 0.2s ease;
+        }
+
+        .note-back {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background: none;
+            border: none;
+            color: var(--tg-theme-link-color, #3390ec);
+            font-size: 14px;
+            font-family: inherit;
+            cursor: pointer;
+            padding: 4px 0;
+            margin-bottom: 12px;
+        }
+
+        .note-title-input {
+            width: 100%;
+            font-size: 18px;
+            font-weight: 600;
+            background: none;
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            padding: 8px 0;
+            outline: none;
+            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
+        }
+
+        .note-content-textarea {
+            width: 100%;
+            min-height: 200px;
+            font-size: 14px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            padding: 12px;
+            border-radius: 12px;
+            margin-top: 12px;
+            resize: vertical;
+            outline: none;
+            line-height: 1.6;
+        }
+
+        .note-detail-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 16px;
+        }
+
+        .note-detail-actions .btn {
+            flex: 1;
+        }
+
+        .note-date {
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999);
+            margin-top: 8px;
+        }
+
+        /* ── Trigger row ─────────────────────────────── */
+
+        .trigger-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .trigger-info {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .trigger-badge {
+            display: inline-block;
+            font-size: 11px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #fff);
+            margin-left: 6px;
+            vertical-align: middle;
+        }
+
+        /* ── Settings ────────────────────────────────── */
+
+        .settings-section {
+            margin-bottom: 24px;
+        }
+
+        .settings-label {
+            font-size: 13px;
+            color: var(--tg-theme-hint-color, #999);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .settings-value {
+            font-size: 16px;
+            font-weight: 500;
+            margin-bottom: 12px;
+        }
+
+        .settings-input {
+            width: 100%;
+            padding: 12px;
+            font-size: 15px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            border-radius: 12px;
+            outline: none;
+        }
+
+        .settings-input:focus {
+            box-shadow: 0 0 0 2px var(--tg-theme-button-color, #3390ec);
+        }
+
+        .tz-shortcuts {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+
+        .tz-chip {
+            padding: 6px 12px;
+            font-size: 13px;
+            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
+            border: none;
+            color: var(--tg-theme-text-color, #000);
+            font-family: inherit;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .tz-chip:active {
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #fff);
+        }
+
+        /* ── Note card clickable ─────────────────────── */
+
+        .note-card {
+            cursor: pointer;
+        }
+
+        .note-card:active {
+            opacity: 0.8;
+        }
+
+        /* ── Error message ───────────────────────────── */
+
+        .error-msg {
+            text-align: center;
+            padding: 16px;
+            color: #e53935;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Preview toolbar -->
+<div id="preview-toolbar">
+    <span class="toolbar-label">Theme:</span>
+    <button class="active-theme" onclick="applyTheme('light', this)">Light</button>
+    <button onclick="applyTheme('dark', this)">Dark</button>
+    <button onclick="applyTheme('telegram-dark', this)">TG Dark</button>
+    <button onclick="applyTheme('telegram-ios', this)">TG iOS</button>
+    <div class="separator"></div>
+    <span class="toolbar-label">View:</span>
+    <button class="active-theme" onclick="toggleFrame(true, this)">Phone</button>
+    <button onclick="toggleFrame(false, this)">Full</button>
+</div>
+
+<!-- Device frame -->
+<div id="device-frame">
+<div id="webapp-root">
+
+    <!-- Main app (shown immediately in preview) -->
+    <div id="app" style="display: block;">
+        <nav class="tab-bar">
+            <button class="tab-btn active" data-tab="personas" onclick="switchTab('personas')">
+                <span class="tab-icon">🎭</span>
+                Персоны
+            </button>
+            <button class="tab-btn" data-tab="triggers" onclick="switchTab('triggers')">
+                <span class="tab-icon">👁</span>
+                Триггеры
+            </button>
+            <button class="tab-btn" data-tab="notes" onclick="switchTab('notes')">
+                <span class="tab-icon">📝</span>
+                Заметки
+            </button>
+            <button class="tab-btn" data-tab="memory" onclick="switchTab('memory')">
+                <span class="tab-icon">🧠</span>
+                Память
+            </button>
+            <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">
+                <span class="tab-icon">⚙️</span>
+                Настройки
+            </button>
+        </nav>
+
+        <div id="tab-personas" class="tab-content active"></div>
+        <div id="tab-triggers" class="tab-content"></div>
+        <div id="tab-notes" class="tab-content">
+            <div id="notes-list"></div>
+            <div id="note-detail" class="note-detail"></div>
+        </div>
+        <div id="tab-memory" class="tab-content"></div>
+        <div id="tab-settings" class="tab-content"></div>
+    </div>
+
+</div>
+</div>
+
+<script>
+    // ── Theme definitions ──────────────────────────────────
+    var THEMES = {
+        light: {
+            '--tg-theme-bg-color': '#ffffff',
+            '--tg-theme-text-color': '#000000',
+            '--tg-theme-hint-color': '#999999',
+            '--tg-theme-link-color': '#3390ec',
+            '--tg-theme-button-color': '#3390ec',
+            '--tg-theme-button-text-color': '#ffffff',
+            '--tg-theme-secondary-bg-color': '#f0f0f0',
+        },
+        dark: {
+            '--tg-theme-bg-color': '#1c1c1e',
+            '--tg-theme-text-color': '#f5f5f5',
+            '--tg-theme-hint-color': '#8e8e93',
+            '--tg-theme-link-color': '#64b5f6',
+            '--tg-theme-button-color': '#64b5f6',
+            '--tg-theme-button-text-color': '#000000',
+            '--tg-theme-secondary-bg-color': '#2c2c2e',
+        },
+        'telegram-dark': {
+            '--tg-theme-bg-color': '#18222d',
+            '--tg-theme-text-color': '#f5f5f5',
+            '--tg-theme-hint-color': '#708499',
+            '--tg-theme-link-color': '#6ab2f2',
+            '--tg-theme-button-color': '#5288c1',
+            '--tg-theme-button-text-color': '#ffffff',
+            '--tg-theme-secondary-bg-color': '#232e3c',
+        },
+        'telegram-ios': {
+            '--tg-theme-bg-color': '#ffffff',
+            '--tg-theme-text-color': '#000000',
+            '--tg-theme-hint-color': '#8e8e93',
+            '--tg-theme-link-color': '#007aff',
+            '--tg-theme-button-color': '#007aff',
+            '--tg-theme-button-text-color': '#ffffff',
+            '--tg-theme-secondary-bg-color': '#efeff4',
+        },
+    };
+
+    function applyTheme(name, btn) {
+        var root = document.getElementById('webapp-root');
+        var vars = THEMES[name];
+        for (var k in vars) {
+            root.style.setProperty(k, vars[k]);
+        }
+        // Update active state on theme buttons only
+        var buttons = document.querySelectorAll('#preview-toolbar button');
+        for (var i = 0; i < 4; i++) buttons[i].classList.remove('active-theme');
+        btn.classList.add('active-theme');
+    }
+
+    function toggleFrame(phone, btn) {
+        var frame = document.getElementById('device-frame');
+        if (phone) {
+            frame.classList.remove('no-frame');
+        } else {
+            frame.classList.add('no-frame');
+        }
+        // Update active state on view buttons only
+        var buttons = document.querySelectorAll('#preview-toolbar button');
+        buttons[5].classList.toggle('active-theme', phone);
+        buttons[6].classList.toggle('active-theme', !phone);
+    }
+
+    // Apply default light theme
+    applyTheme('light', document.querySelector('#preview-toolbar button'));
+
+    // ── Mock test data ─────────────────────────────────────
+
+    var MOCK = {
+        me: {
+            user_id: 12345678,
+            username: 'testuser',
+            persona: 'marta',
+            timezone: 'Europe/Moscow',
+            stats: { messages: 342, tools_used: 87, days_active: 45 },
+        },
+        personas: {
+            personas: [
+                { key: 'marta', name: 'Марта', description: 'Дружелюбная и заботливая помощница. Общается тепло, с юмором и эмпатией. Основная персона.', is_current: true },
+                { key: 'professional', name: 'Профессионал', description: 'Деловой и структурированный подход. Чёткие ответы, фокус на продуктивности и результатах.', is_current: false },
+                { key: 'rebel', name: 'Бунтарь', description: 'Дерзкий и провокационный стиль. Прямолинейные ответы, сарказм и вызов общепринятому мнению.', is_current: false },
+                { key: 'philosopher', name: 'Философ', description: 'Глубокомысленный и рефлексивный. Исследует вопросы с разных сторон, любит метафоры и аналогии.', is_current: false },
+                { key: 'chaos', name: 'Хаос', description: 'Непредсказуемый и креативный. Неожиданные повороты мысли, абсурдный юмор, эксперименты с формой.', is_current: false },
+            ],
+        },
+        triggers: {
+            triggers: [
+                { id: 1, name: 'Утреннее приветствие', action_payload: 'Поприветствуй пользователя, расскажи о погоде и предложи план на день. Будь позитивной и энергичной.', is_recurring: true, next_fire_at: '2026-03-04T08:00:00+03:00', fire_count: 12 },
+                { id: 2, name: 'Напоминание о воде', action_payload: 'Напомни выпить стакан воды. Придумай забавный способ это сказать.', is_recurring: true, next_fire_at: '2026-03-03T14:30:00+03:00', fire_count: 45 },
+                { id: 3, name: 'Вечерний дайджест', action_payload: 'Подведи итоги дня: что обсуждали, какие задачи выполнили, что запланировано на завтра.', is_recurring: true, next_fire_at: '2026-03-03T21:00:00+03:00', fire_count: 8 },
+                { id: 4, name: 'Проверка PR', action_payload: 'Проверь статус open PR в репозитории mortalius/marta-ai-bot и сообщи, если есть обновления.', is_recurring: false, next_fire_at: '2026-03-05T10:00:00+03:00', fire_count: 0 },
+            ],
+        },
+        notes: {
+            notes: [
+                { id: 1, title: 'Идеи для проекта', preview: 'Добавить голосовые команды, интеграцию с календарём, систему напоминаний с гибкими повторами...', updated_at: '2026-03-02T18:30:00+03:00' },
+                { id: 2, title: 'Рецепт пасты карбонара', preview: 'Гуанчиале 150г, пекорино романо 100г, 4 желтка, чёрный перец. Спагетти 400г. Не добавлять сливки!', updated_at: '2026-03-01T12:15:00+03:00' },
+                { id: 3, title: 'Книги к прочтению', preview: 'Thinking Fast and Slow — Канеман, Designing Data-Intensive Applications — Клеппманн, Мастер и Маргарита', updated_at: '2026-02-28T20:00:00+03:00' },
+                { id: 4, title: 'Настройки сервера', preview: 'SSH: ssh user@192.168.1.50 -p 2222. Docker compose up -d. Бэкапы в /mnt/backup каждые 6 часов...', updated_at: '2026-02-25T09:45:00+03:00' },
+                { id: 5, title: 'Фитнес план на март', preview: 'Пн/Ср/Пт — силовые, Вт/Чт — кардио 30 мин, Сб — йога, Вс — отдых. Цель: 4 тренировки в неделю.', updated_at: '2026-02-27T14:20:00+03:00' },
+            ],
+        },
+        note_details: {
+            1: { id: 1, title: 'Идеи для проекта', content: '## Функции\n- Голосовые команды (speech-to-text уже есть, нужно intent parsing)\n- Интеграция с Google Calendar\n- Гибкие повторяющиеся напоминания (каждый будний день, каждую 2-ю среду)\n- Экспорт заметок в Notion\n\n## Технический долг\n- Миграция на PostgreSQL ✅\n- Рефакторинг memory системы\n- Добавить метрики (Prometheus)\n- Rate limiting на API', created_at: '2026-02-15T10:00:00+03:00', updated_at: '2026-03-02T18:30:00+03:00' },
+            2: { id: 2, title: 'Рецепт пасты карбонара', content: 'Ингредиенты:\n- Гуанчиале 150г (или панчетта)\n- Пекорино романо 100г, мелко натёртый\n- 4 желтка + 1 целое яйцо\n- Чёрный перец свежемолотый\n- Спагетти 400г\n- Соль для воды\n\nПриготовление:\n1. Гуанчиале нарезать полосками, обжарить на среднем огне без масла\n2. Смешать желтки, яйцо и 2/3 пекорино\n3. Спагетти варить al dente, сохранить стакан воды\n4. Снять сковороду с огня, добавить пасту\n5. Влить яичную смесь, быстро перемешать\n6. Добавлять воду от пасты для кремовой текстуры\n\n⚠️ НЕ добавлять сливки! Это не карбонара.', created_at: '2026-02-20T15:00:00+03:00', updated_at: '2026-03-01T12:15:00+03:00' },
+            3: { id: 3, title: 'Книги к прочтению', content: 'Нон-фикшн:\n- Thinking, Fast and Slow — Даниэль Канеман\n- Designing Data-Intensive Applications — Мартин Клеппманн\n- The Pragmatic Programmer — Хант, Томас\n\nХудожественная:\n- Мастер и Маргарита — Булгаков\n- Солярис — Лем\n- Цветы для Элджернона — Киз\n\nВ процессе:\n✅ Atomic Habits — прочитана\n📖 DDIA — глава 7', created_at: '2026-02-10T09:00:00+03:00', updated_at: '2026-02-28T20:00:00+03:00' },
+            4: { id: 4, title: 'Настройки сервера', content: 'SSH: ssh user@192.168.1.50 -p 2222\nSudo: требует пароль\n\nDocker:\n  docker compose up -d\n  docker compose logs -f marta-bot\n\nБэкапы:\n  /mnt/backup — каждые 6 часов (cron)\n  pg_dump marta_db > backup.sql\n\nМониторинг:\n  Grafana: http://192.168.1.50:3000\n  Prometheus: http://192.168.1.50:9090', created_at: '2026-01-15T11:00:00+03:00', updated_at: '2026-02-25T09:45:00+03:00' },
+            5: { id: 5, title: 'Фитнес план на март', content: 'Расписание:\n  Пн — верхняя часть тела (жим, тяга, плечи)\n  Вт — кардио 30 мин (бег или велосипед)\n  Ср — ноги (приседания, выпады, становая)\n  Чт — кардио 30 мин\n  Пт — фулбоди\n  Сб — йога / растяжка\n  Вс — отдых\n\nЦели:\n  - Минимум 4 тренировки в неделю\n  - Увеличить жим лёжа до 80 кг\n  - Пробежать 5 км без остановки', created_at: '2026-02-26T08:00:00+03:00', updated_at: '2026-02-27T14:20:00+03:00' },
+        },
+        memory: {
+            facts: [
+                'Пользователь — разработчик, работает с Python и TypeScript',
+                'Любимый редактор — VS Code с vim-mode',
+                'Часовой пояс — Europe/Moscow (GMT+3)',
+                'Предпочитает краткие ответы без лишних деталей',
+                'Аллергия на арахис, не употребляет молочные продукты',
+                'Работает над проектом marta-ai-bot — Telegram бот с AI',
+                'Использует Docker и systemd для деплоя',
+                'Любит настольные игры, особенно Wingspan и Terraforming Mars',
+                'Изучает японский язык, уровень N4',
+                'Слушает lo-fi hip hop во время работы',
+                'Предпочитает чай (зелёный) кофе',
+                'Есть кот по имени Байт',
+            ],
+        },
+    };
+
+    // ── Globals ────────────────────────────────────────────
+
+    var tg = window.Telegram.WebApp;
+    var initData = tg.initData;
+
+    var currentUser = MOCK.me;
+    var currentTab = 'personas';
+    var currentNoteId = null;
+
+    // ── Mock API ───────────────────────────────────────────
+
+    async function api(path, options) {
+        options = options || {};
+        await new Promise(function(r) { setTimeout(r, 30); });
+
+        var method = (options.method || 'GET').toUpperCase();
+
+        // POST /api/personas — switch persona
+        if (path === '/api/personas' && method === 'POST') {
+            var body = JSON.parse(options.body);
+            MOCK.personas.personas.forEach(function(p) { p.is_current = (p.key === body.persona); });
+            var selected = MOCK.personas.personas.find(function(p) { return p.is_current; });
+            return { persona: selected.key, display_name: selected.name };
+        }
+
+        // DELETE /api/triggers/:id
+        var triggerMatch = path.match(/^\/api\/triggers\/(\d+)$/);
+        if (triggerMatch && method === 'DELETE') {
+            var tid = parseInt(triggerMatch[1]);
+            MOCK.triggers.triggers = MOCK.triggers.triggers.filter(function(t) { return t.id !== tid; });
+            return { ok: true };
+        }
+
+        // PUT /api/notes/:id
+        var noteMatchPut = path.match(/^\/api\/notes\/(\d+)$/);
+        if (noteMatchPut && method === 'PUT') {
+            return { ok: true };
+        }
+
+        // DELETE /api/notes/:id
+        var noteMatchDel = path.match(/^\/api\/notes\/(\d+)$/);
+        if (noteMatchDel && method === 'DELETE') {
+            var nid = parseInt(noteMatchDel[1]);
+            MOCK.notes.notes = MOCK.notes.notes.filter(function(n) { return n.id !== nid; });
+            return { ok: true };
+        }
+
+        // DELETE /api/memory/:index
+        var memMatch = path.match(/^\/api\/memory\/(\d+)$/);
+        if (memMatch && method === 'DELETE') {
+            MOCK.memory.facts.splice(parseInt(memMatch[1]), 1);
+            return { ok: true };
+        }
+
+        // DELETE /api/memory
+        if (path === '/api/memory' && method === 'DELETE') {
+            MOCK.memory.facts = [];
+            return { ok: true };
+        }
+
+        // POST /api/settings/timezone
+        if (path === '/api/settings/timezone' && method === 'POST') {
+            var tzBody = JSON.parse(options.body);
+            currentUser.timezone = tzBody.timezone;
+            return { timezone: tzBody.timezone };
+        }
+
+        // GET endpoints
+        if (path === '/api/me') return MOCK.me;
+        if (path === '/api/personas') return MOCK.personas;
+        if (path === '/api/triggers') return MOCK.triggers;
+        if (path === '/api/notes') return MOCK.notes;
+        if (path === '/api/memory') return MOCK.memory;
+
+        // GET /api/notes/:id
+        var noteMatchGet = path.match(/^\/api\/notes\/(\d+)$/);
+        if (noteMatchGet) {
+            var noteId = parseInt(noteMatchGet[1]);
+            return MOCK.note_details[noteId] || MOCK.note_details[1];
+        }
+
+        return {};
+    }
+
+    function showError(msg) {
+        tg.showAlert(msg);
+    }
+
+    function sectionLoading() {
+        return '<div class="section-loading"><div class="spinner"></div></div>';
+    }
+
+    // ── Init ──────────────────────────────────────────────
+
+    tg.ready();
+    tg.expand();
+
+    // ── Tab switching (copied from original) ──────────────
+
+    function switchTab(tab) {
+        currentTab = tab;
+        document.querySelectorAll('.tab-btn').forEach(function(btn) {
+            btn.classList.toggle('active', btn.dataset.tab === tab);
+        });
+        document.querySelectorAll('.tab-content').forEach(function(el) {
+            el.classList.remove('active');
+        });
+        document.getElementById('tab-' + tab).classList.add('active');
+
+        // Reset note detail view when switching to notes tab
+        if (tab === 'notes') {
+            currentNoteId = null;
+            document.getElementById('notes-list').style.display = '';
+            document.getElementById('note-detail').classList.remove('active');
+        }
+
+        loadTab(tab);
+    }
+
+    function loadTab(tab) {
+        switch (tab) {
+            case 'personas': loadPersonas(); break;
+            case 'triggers': loadTriggers(); break;
+            case 'notes': loadNotes(); break;
+            case 'memory': loadMemory(); break;
+            case 'settings': loadSettings(); break;
+        }
+    }
+
+    // ── Personas (copied from original) ───────────────────
+
+    async function loadPersonas() {
+        var container = document.getElementById('tab-personas');
+        container.innerHTML = sectionLoading();
+        try {
+            var data = await api('/api/personas');
+            if (!data) return;
+            var html = '';
+            data.personas.forEach(function(p) {
+                var isCurrent = p.is_current;
+                html += '<div class="card persona-card' + (isCurrent ? ' current' : '') + '"'
+                    + ' onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
+                    + '<div class="persona-info">'
+                    + '<div class="card-title">' + escapeHtml(p.name) + '</div>'
+                    + '<div class="card-subtitle">' + escapeHtml(p.description) + '</div>'
+                    + '</div>';
+                if (isCurrent) {
+                    html += '<div class="persona-check">&#10003;</div>';
+                }
+                html += '</div>';
+            });
+            container.innerHTML = html;
+        } catch (e) {
+            container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+        }
+    }
+
+    async function selectPersona(key, isCurrent) {
+        if (isCurrent) return;
+        try {
+            var data = await api('/api/personas', {
+                method: 'POST',
+                body: JSON.stringify({ persona: key }),
+            });
+            if (!data) return;
+            tg.showAlert('Персона изменена: ' + data.display_name);
+            loadPersonas();
+        } catch (e) {
+            showError(e.message);
+        }
+    }
+
+    // ── Triggers (copied from original) ───────────────────
+
+    async function loadTriggers() {
+        var container = document.getElementById('tab-triggers');
+        container.innerHTML = sectionLoading();
+        try {
+            var data = await api('/api/triggers');
+            if (!data) return;
+            if (data.triggers.length === 0) {
+                container.innerHTML =
+                    '<div class="empty-state">'
+                    + '<div class="empty-state-icon">👁</div>'
+                    + 'Нет активных триггеров.<br>Создайте через чат с Мартой!'
+                    + '</div>';
+                return;
+            }
+            var html = '';
+            data.triggers.forEach(function(t) {
+                html += '<div class="card">'
+                    + '<div class="trigger-row">'
+                    + '<div class="trigger-info">'
+                    + '<div class="card-title">' + escapeHtml(t.name)
+                    + (t.is_recurring ? '<span class="trigger-badge">повтор</span>' : '')
+                    + '</div>'
+                    + '<div class="card-subtitle">' + escapeHtml(t.action_payload) + '</div>'
+                    + '<div class="card-meta">';
+                if (t.next_fire_at) {
+                    html += 'Следующий: ' + formatDate(t.next_fire_at);
+                }
+                if (t.fire_count > 0) {
+                    html += ' &middot; Сработал: ' + t.fire_count + ' раз';
+                }
+                html += '</div></div>'
+                    + '<button class="btn btn-danger btn-small" onclick="cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
+                    + 'Отменить</button>'
+                    + '</div></div>';
+            });
+            container.innerHTML = html;
+        } catch (e) {
+            container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+        }
+    }
+
+    function cancelTrigger(id, name) {
+        tg.showConfirm('Отменить триггер "' + name + '"?', function(confirmed) {
+            if (confirmed) {
+                doCancelTrigger(id);
+            }
+        });
+    }
+
+    async function doCancelTrigger(id) {
+        try {
+            await api('/api/triggers/' + id, { method: 'DELETE' });
+            loadTriggers();
+        } catch (e) {
+            showError(e.message);
+        }
+    }
+
+    // ── Notes (copied from original) ──────────────────────
+
+    async function loadNotes() {
+        var listContainer = document.getElementById('notes-list');
+        if (currentNoteId) return; // Don't reload if viewing detail
+        listContainer.innerHTML = sectionLoading();
+        try {
+            var data = await api('/api/notes');
+            if (!data) return;
+            if (data.notes.length === 0) {
+                listContainer.innerHTML =
+                    '<div class="empty-state">'
+                    + '<div class="empty-state-icon">📝</div>'
+                    + 'Нет заметок.<br>Попросите Марту сохранить заметку в чате!'
+                    + '</div>';
+                return;
+            }
+            var html = '';
+            data.notes.forEach(function(n) {
+                html += '<div class="card note-card" onclick="openNote(' + n.id + ')">'
+                    + '<div class="card-title">' + escapeHtml(n.title) + '</div>'
+                    + '<div class="card-subtitle">' + escapeHtml(n.preview) + '</div>'
+                    + '<div class="card-meta">' + formatDate(n.updated_at) + '</div>'
+                    + '</div>';
+            });
+            listContainer.innerHTML = html;
+        } catch (e) {
+            listContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+        }
+    }
+
+    async function openNote(id) {
+        currentNoteId = id;
+        var listContainer = document.getElementById('notes-list');
+        var detailContainer = document.getElementById('note-detail');
+        listContainer.style.display = 'none';
+        detailContainer.classList.add('active');
+        detailContainer.innerHTML = sectionLoading();
+        try {
+            var note = await api('/api/notes/' + id);
+            if (!note) return;
+            detailContainer.innerHTML =
+                '<button class="note-back" onclick="closeNote()">&larr; Назад</button>'
+                + '<input class="note-title-input" id="note-edit-title" value="' + escapeAttr(note.title) + '">'
+                + '<textarea class="note-content-textarea" id="note-edit-content">'
+                + escapeHtml(note.content) + '</textarea>'
+                + '<div class="note-date">Создана: ' + formatDate(note.created_at)
+                + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+                + '<div class="note-detail-actions">'
+                + '<button class="btn btn-primary" onclick="saveNote(' + id + ')">Сохранить</button>'
+                + '<button class="btn btn-danger" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
+                + '</div>';
+        } catch (e) {
+            detailContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+        }
+    }
+
+    function closeNote() {
+        currentNoteId = null;
+        var listContainer = document.getElementById('notes-list');
+        var detailContainer = document.getElementById('note-detail');
+        detailContainer.classList.remove('active');
+        listContainer.style.display = '';
+        loadNotes();
+    }
+
+    async function saveNote(id) {
+        var title = document.getElementById('note-edit-title').value.trim();
+        var content = document.getElementById('note-edit-content').value.trim();
+        if (!title) {
+            showError('Заголовок не может быть пустым');
+            return;
+        }
+        try {
+            await api('/api/notes/' + id, {
+                method: 'PUT',
+                body: JSON.stringify({ title: title, content: content }),
+            });
+            tg.showAlert('Заметка сохранена');
+        } catch (e) {
+            showError(e.message);
+        }
+    }
+
+    function deleteNote(id, title) {
+        tg.showConfirm('Удалить заметку "' + title + '"?', function(confirmed) {
+            if (confirmed) {
+                doDeleteNote(id);
+            }
+        });
+    }
+
+    async function doDeleteNote(id) {
+        try {
+            await api('/api/notes/' + id, { method: 'DELETE' });
+            closeNote();
+        } catch (e) {
+            showError(e.message);
+        }
+    }
+
+    // ── Memory (copied from original) ─────────────────────
+
+    async function loadMemory() {
+        var container = document.getElementById('tab-memory');
+        container.innerHTML = sectionLoading();
+        try {
+            var data = await api('/api/memory');
+            if (!data) return;
+            if (data.facts.length === 0) {
+                container.innerHTML =
+                    '<div class="empty-state">'
+                    + '<div class="empty-state-icon">🧠</div>'
+                    + 'Память пуста.<br>Марта запоминает факты из ваших разговоров.'
+                    + '</div>';
+                return;
+            }
+            var html = '';
+            data.facts.forEach(function(fact, i) {
+                html += '<div class="fact-row">'
+                    + '<div class="fact-text">' + escapeHtml(fact) + '</div>'
+                    + '<button class="btn-delete-inline" onclick="deleteFact(' + i + ')">&times;</button>'
+                    + '</div>';
+            });
+            html += '<button class="btn btn-danger btn-block" onclick="clearAllMemory()">Очистить всё</button>';
+            container.innerHTML = html;
+        } catch (e) {
+            container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+        }
+    }
+
+    function deleteFact(index) {
+        tg.showConfirm('Удалить этот факт из памяти?', function(confirmed) {
+            if (confirmed) {
+                doDeleteFact(index);
+            }
+        });
+    }
+
+    async function doDeleteFact(index) {
+        try {
+            await api('/api/memory/' + index, { method: 'DELETE' });
+            loadMemory();
+        } catch (e) {
+            showError(e.message);
+        }
+    }
+
+    function clearAllMemory() {
+        tg.showConfirm('Очистить всю память? Это действие необратимо.', function(confirmed) {
+            if (confirmed) {
+                doClearAllMemory();
+            }
+        });
+    }
+
+    async function doClearAllMemory() {
+        try {
+            await api('/api/memory', { method: 'DELETE' });
+            loadMemory();
+        } catch (e) {
+            showError(e.message);
+        }
+    }
+
+    // ── Settings (copied from original) ───────────────────
+
+    async function loadSettings() {
+        var container = document.getElementById('tab-settings');
+        var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
+        container.innerHTML =
+            '<div class="settings-section">'
+            + '<div class="settings-label">Текущая таймзона</div>'
+            + '<div class="settings-value" id="current-tz-display">' + escapeHtml(currentTz) + '</div>'
+            + '<input class="settings-input" id="tz-input" placeholder="Например: Europe/Moscow" value="'
+            + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
+            + '<div class="tz-shortcuts">'
+            + '<button class="tz-chip" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
+            + '<button class="tz-chip" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
+            + '<button class="tz-chip" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
+            + '<button class="tz-chip" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
+            + '</div>'
+            + '<button class="btn btn-primary btn-block" onclick="saveTimezone()">Сохранить</button>'
+            + '</div>';
+    }
+
+    function setTzInput(tz) {
+        document.getElementById('tz-input').value = tz;
+    }
+
+    async function saveTimezone() {
+        var tz = document.getElementById('tz-input').value.trim();
+        if (!tz) {
+            showError('Введите таймзону');
+            return;
+        }
+        try {
+            var data = await api('/api/settings/timezone', {
+                method: 'POST',
+                body: JSON.stringify({ timezone: tz }),
+            });
+            if (!data) return;
+            currentUser.timezone = data.timezone;
+            document.getElementById('current-tz-display').textContent = data.timezone;
+            tg.showAlert('Таймзона установлена: ' + data.timezone);
+        } catch (e) {
+            showError(e.message);
+        }
+    }
+
+    // ── Utilities (copied from original) ──────────────────
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        var div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    function escapeAttr(str) {
+        if (!str) return '';
+        return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function formatDate(isoStr) {
+        if (!isoStr) return '';
+        try {
+            var d = new Date(isoStr);
+            return d.toLocaleDateString('ru-RU', {
+                day: 'numeric',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+            });
+        } catch (e) {
+            return isoStr;
+        }
+    }
+
+    // ── Load first tab ────────────────────────────────────
+    loadTab('personas');
+</script>
+</body>
+</html>

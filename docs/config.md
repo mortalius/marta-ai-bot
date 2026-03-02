@@ -62,6 +62,12 @@ Called once in `main.py` at startup.
 | `WEB_SEARCH_SNIPPET_LENGTH` | `300` | Max chars per search result snippet |
 | `NEXARA_API_KEY` | None | Enables voice transcription |
 
+### Streaming
+
+| Env Var | Default | Field |
+|---|---|---|
+| `STREAMING_ENABLED` | `false` | `streaming_enabled` — stream LLM responses to Telegram via `sendMessageDraft`. Requires python-telegram-bot >= 22.6. Bot must have forum topic mode enabled for draft streaming; falls back to `editMessageText` otherwise. |
+
 ### Agent
 
 | Env Var | Default | Field |
@@ -77,6 +83,14 @@ Called once in `main.py` at startup.
 | `ADMIN_PORT` | `8080` | `admin_port` |
 | `ADMIN_USERNAME` | `admin` | `admin_username` |
 | `ADMIN_PASSWORD` | None | `admin_password` (auto-generated if not set) |
+
+### Telegram Mini App
+
+| Env Var | Default | Field |
+|---|---|---|
+| `WEBAPP_URL` | None (disabled) | `webapp_url` — Full HTTPS URL where Mini App is served (e.g. `https://bot.example.com/webapp/`). Required for Menu Button. If not set, Menu Button is not registered. |
+| `WEBAPP_HOST` | `0.0.0.0` | `webapp_host` — Bind address for standalone webapp server. Only used when `WEBAPP_PORT` is set. |
+| `WEBAPP_PORT` | None | `webapp_port` — Run Mini App on a separate port (independent of admin dashboard). If not set, webapp is served as a Blueprint inside the admin Flask app on `ADMIN_PORT`. |
 
 ### Trigger Scheduler
 

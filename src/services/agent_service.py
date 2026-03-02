@@ -5,14 +5,23 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from pydantic_ai import Agent, UsageLimits
+from pydantic_ai import Agent, AgentRunResultEvent, UsageLimits
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import BinaryContent, ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import (
+    BinaryContent,
+    FunctionToolCallEvent,
+    ModelMessage,
+    ModelResponse,
+    PartDeltaEvent,
+    TextPartDelta,
+    ToolCallPart,
+)
 from sqlalchemy import update, func
 
 from ..ai.deps import BotDeps
 from .progress_tracker import ToolProgressTracker
 from .session_manager import HistoryManager
+from .streaming_responder import StreamingResponder
 from ..database.models import Conversation, User
 from ..database.repository import ConversationRepository, UserRepository
 from ..utils.config import Config
@@ -133,6 +142,8 @@ class AgentService:
         image_media_type: str = "image/jpeg",
         username: Optional[str] = None,
         first_name: Optional[str] = None,
+        bot: Any = None,
+        chat_id: Any = None,
     ) -> Dict[str, Any]:
         """Process a user message (text and/or image) and return the response.
 
@@ -143,9 +154,11 @@ class AgentService:
             image_media_type: MIME type of the image.
             username: Telegram @username.
             first_name: User's first name.
+            bot: Telegram Bot instance (for streaming).
+            chat_id: Telegram chat ID (for streaming).
 
         Returns:
-            Dict with 'response' (str) and metadata.
+            Dict with 'response' (str), 'streamed' (bool), and metadata.
         """
         # Load user ONCE — used by _build_time_prefix and _build_deps
         user = await self.user_repo.get_user(user_id)
@@ -156,7 +169,7 @@ class AgentService:
         logger.info(f"Processing message from user {user_id} (text={bool(text)}, image={bool(image_data)}, history={len(history)}/{self.config.history_max_messages})")
 
         # Build deps (pass pre-loaded user)
-        deps = self._build_deps(user, user_id, username, first_name)
+        deps = self._build_deps(user, user_id, username, first_name, bot=bot, chat_id=chat_id)
 
         # Inject current time (pass pre-loaded user)
         time_prefix = self._build_time_prefix(user)
@@ -175,7 +188,40 @@ class AgentService:
 
         logger.trace("User prompt for %s: %s", user_id, user_prompt if not image_data else f"[image + text] {text}")
 
-        # Run agent with progress tracking
+        # Decide: streaming vs non-streaming
+        use_streaming = (
+            self.config.streaming_enabled
+            and deps.bot is not None
+            and deps.chat_id is not None
+            and image_data is None  # images → non-streaming (V1)
+        )
+
+        if use_streaming:
+            try:
+                result_dict = await self._process_streaming(
+                    user_id, user_prompt, user_content_for_db, deps, history
+                )
+            except Exception as e:
+                logger.warning(f"Streaming failed for user {user_id}, falling back to non-streaming: {e}")
+                result_dict = await self._process_non_streaming(
+                    user_id, user_prompt, user_content_for_db, deps, history
+                )
+        else:
+            result_dict = await self._process_non_streaming(
+                user_id, user_prompt, user_content_for_db, deps, history
+            )
+
+        return result_dict
+
+    async def _process_non_streaming(
+        self,
+        user_id: int,
+        user_prompt: Any,
+        user_content_for_db: str,
+        deps: BotDeps,
+        history: List[ModelMessage],
+    ) -> Dict[str, Any]:
+        """Original non-streaming agent run with ToolProgressTracker."""
         tracker = ToolProgressTracker(deps.bot, deps.chat_id) if deps.bot and deps.chat_id else None
         t0 = time.monotonic()
         try:
@@ -215,8 +261,72 @@ class AgentService:
             if tracker:
                 await tracker.finish()
 
+        return await self._finalize_result(user_id, user_content_for_db, result, t0, streamed=False)
+
+    async def _process_streaming(
+        self,
+        user_id: int,
+        user_prompt: Any,
+        user_content_for_db: str,
+        deps: BotDeps,
+        history: List[ModelMessage],
+    ) -> Dict[str, Any]:
+        """Streaming agent run with StreamingResponder (sendMessageDraft / editMessageText)."""
+        responder = StreamingResponder(deps.bot, deps.chat_id)
+        t0 = time.monotonic()
+        result = None
+
+        try:
+            await responder.start()
+
+            async for event in self.agent.run_stream_events(
+                user_prompt,
+                deps=deps,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+            ):
+                if isinstance(event, AgentRunResultEvent):
+                    result = event.result
+                elif isinstance(event, FunctionToolCallEvent):
+                    await responder.track_tool(event.part.tool_name)
+                elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                    await responder.append_text_delta(event.delta.content_delta)
+
+            if result is None:
+                raise RuntimeError("run_stream_events ended without AgentRunResultEvent")
+
+            await responder.finalize(result.output)
+
+        except ModelHTTPError as e:
+            await responder.cancel()
+            if e.status_code == 400 and "tool_result" in str(e.body):
+                logger.warning(f"Corrupted history during streaming for user {user_id}, retrying non-streaming: {e}")
+                await self.history_manager.clear_history(user_id)
+                result = await self.agent.run(
+                    user_prompt,
+                    deps=deps,
+                    message_history=[],
+                    usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+                )
+            else:
+                raise
+        except Exception:
+            await responder.cancel()
+            raise
+
+        return await self._finalize_result(user_id, user_content_for_db, result, t0, streamed=True)
+
+    async def _finalize_result(
+        self,
+        user_id: int,
+        user_content_for_db: str,
+        result: Any,
+        t0: float,
+        streamed: bool,
+    ) -> Dict[str, Any]:
+        """Common post-run processing: log, save history, trigger reflection."""
         response_text = result.output
-        logger.info(f"Agent run completed for user {user_id} in {time.monotonic() - t0:.1f}s")
+        logger.info(f"Agent run completed for user {user_id} in {time.monotonic() - t0:.1f}s (streamed={streamed})")
 
         # Log tool calls from this run
         tool_calls = [
@@ -245,6 +355,7 @@ class AgentService:
 
         return {
             "response": response_text,
+            "streamed": streamed,
             "session_id": None,
             "total_cost_usd": None,
             "usage": result.usage(),

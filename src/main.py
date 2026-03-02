@@ -312,12 +312,19 @@ class TelegramAIBot:
         self.application.add_error_handler(self._error_handler)
         logger.info("Error handler registered")
 
+        # Start Flask web servers (admin dashboard and/or webapp)
+        needs_sync_db = self.config.admin_enabled or self.config.webapp_port
+        if needs_sync_db:
+            try:
+                self._sync_engine, sync_session_factory = create_sync_db(self.config.admin_database_url)
+            except Exception as e:
+                logger.error(f"Failed to create sync database engine: {e}")
+                sync_session_factory = None
+
         # Start admin dashboard if enabled
-        if self.config.admin_enabled:
+        if self.config.admin_enabled and sync_session_factory:
             try:
                 from .admin.app import create_app
-                # Create sync engine for Flask admin (singleton, not per-request)
-                self._sync_engine, sync_session_factory = create_sync_db(self.config.admin_database_url)
                 admin_app = create_app(
                     self.config,
                     sync_session_factory=sync_session_factory,
@@ -337,6 +344,31 @@ class TelegramAIBot:
                 logger.info(f"Admin dashboard started on port {self.config.admin_port}")
             except Exception as e:
                 logger.error(f"Failed to start admin dashboard: {e}")
+
+        # Start standalone webapp server if WEBAPP_PORT is set
+        if self.config.webapp_port and sync_session_factory:
+            try:
+                from .webapp import create_webapp_app
+                webapp_app = create_webapp_app(
+                    self.config,
+                    sync_session_factory=sync_session_factory,
+                )
+                webapp_thread = threading.Thread(
+                    target=webapp_app.run,
+                    kwargs={
+                        "host": self.config.webapp_host,
+                        "port": self.config.webapp_port,
+                        "debug": False,
+                        "use_reloader": False,
+                    },
+                    daemon=True,
+                )
+                webapp_thread.start()
+                logger.info(
+                    f"WebApp server started on {self.config.webapp_host}:{self.config.webapp_port}"
+                )
+            except Exception as e:
+                logger.error(f"Failed to start webapp server: {e}")
 
         logger.info("Bot initialization complete!")
 
@@ -382,6 +414,20 @@ class TelegramAIBot:
             ],
             scope=BotCommandScopeAllPrivateChats(),
         )
+
+        # Register Menu Button for Mini App if configured
+        if self.config.webapp_url:
+            from telegram import MenuButtonWebApp, WebAppInfo
+            try:
+                await self.application.bot.set_chat_menu_button(
+                    menu_button=MenuButtonWebApp(
+                        text="Настройки",
+                        web_app=WebAppInfo(url=self.config.webapp_url),
+                    )
+                )
+                logger.info(f"Menu Button set to WebApp: {self.config.webapp_url}")
+            except Exception as e:
+                logger.error(f"Failed to set Menu Button: {e}")
 
         # Start trigger scheduler if enabled
         if self.config.trigger_scheduler_enabled:

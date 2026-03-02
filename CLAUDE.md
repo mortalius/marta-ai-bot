@@ -96,9 +96,6 @@ docs/
 │   ├── bugs/                   # Known bugs, issues to fix
 │   └── research/               # Technical investigations, tool evaluations
 
-scripts/
-├── schema.sql                  # PostgreSQL DDL (all tables, indexes, triggers)
-
 src/
 ├── main.py                     # Entry point, DI wiring, TelegramAIBot class
 ├── utils/
@@ -107,6 +104,8 @@ src/
 │   ├── formatter.py            # Markdown → Telegram HTML conversion
 │   └── telegram.py             # Shared message sending utility
 ├── database/
+│   ├── schema.sql              # PostgreSQL DDL (all tables, indexes, triggers)
+│   ├── migrations/             # Incremental SQL migrations (when needed)
 │   ├── engine.py               # Async + sync engine factories (asyncpg, psycopg2)
 │   ├── models.py               # SQLAlchemy ORM (8 tables: TIMESTAMPTZ, JSONB, CHECK constraints)
 │   └── repository.py           # Async repository pattern (8 repos + DatabaseManager, session-per-op)
@@ -123,6 +122,7 @@ src/
 │   ├── session_manager.py      # HistoryManager - per-user message history with async DB persistence
 │   ├── agent_service.py        # Main orchestrator (query → response via pydantic-ai Agent)
 │   ├── progress_tracker.py     # Tool progress emoji tracker for Telegram status messages
+│   ├── streaming_responder.py  # Streaming text via sendMessageDraft with editMessageText fallback
 │   ├── approval_manager.py     # Tool approval via Telegram inline buttons
 │   ├── trigger_scheduler.py    # Background scheduler for proactive triggers
 │   ├── reflection_service.py   # Reflection: narrative + episodic memory extraction from conversations
@@ -130,11 +130,17 @@ src/
 ├── tools/
 │   ├── locks.py                # Per-user asyncio.Lock for concurrent tool serialization
 │   └── mcp_tools.py            # Native @agent.tool tools (16 tools)
-└── admin/
-    ├── app.py                  # Flask app factory (accepts sync session factory)
-    ├── auth.py                 # Session-based auth decorator
-    ├── routes.py               # Admin routes (uses singleton session factory)
-    └── templates/              # Bootstrap 5 templates
+├── admin/
+│   ├── app.py                  # Flask app factory (accepts sync session factory)
+│   ├── auth.py                 # Session-based auth decorator
+│   ├── routes.py               # Admin routes (uses singleton session factory)
+│   └── templates/              # Bootstrap 5 templates
+└── webapp/
+    ├── __init__.py             # Telegram Mini App package
+    ├── auth.py                 # HMAC validation of Telegram WebApp initData
+    ├── routes.py               # Flask Blueprint with JSON API endpoints
+    └── templates/
+        └── webapp.html         # Single-page Mini App (HTML + CSS + JS)
 ```
 
 ## System Specifications
@@ -159,6 +165,7 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 | Tool progress & approval      | [docs/progress-tracking.md](docs/progress-tracking.md)     | `src/services/progress_tracker.py`, `src/services/approval_manager.py`, `src/services/agent_service.py` |
 | Admin dashboard               | [docs/admin-dashboard.md](docs/admin-dashboard.md)         | `src/admin/`                                                                                            |
 | Logging                       | [docs/logging.md](docs/logging.md)                         | `src/utils/logger.py`                                                                                   |
+| Telegram Mini App (WebApp)  | [docs/designdocs/design_telegram_mini_app.md](docs/designdocs/design_telegram_mini_app.md) | `src/webapp/`, `src/admin/app.py`, `src/main.py` |
 | Deployment (Docker + systemd) | [docs/deployment.md](docs/deployment.md)                   | `Dockerfile`, `justfile`                                                                                |
 
 ## Common Tasks
@@ -193,13 +200,19 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 
 ### Modifying DB Schema
 1. Update model in `src/database/models.py`
-2. Update DDL in `scripts/schema.sql`
+2. Update DDL in `src/database/schema.sql`
 3. Update repository if needed in `src/database/repository.py`
 4. Update [docs/database.md](docs/database.md)
 
+## Slash Commands
+
+| Command | Description | Output |
+| ------- | ----------- | ------ |
+| `/webapp-preview` | Generate standalone HTML mock of the Telegram Mini App with test data for visual evaluation in a browser | `scripts/webapp-preview.html` |
+
 ## Key Gotchas
 
-- **PostgreSQL required**: Database is PostgreSQL with async SQLAlchemy (asyncpg). Schema DDL in `scripts/schema.sql`.
+- **PostgreSQL required**: Database is PostgreSQL with async SQLAlchemy (asyncpg). Schema DDL in `src/database/schema.sql`.
 - **Two database URLs**: `DATABASE_URL` (asyncpg, for bot) and `ADMIN_DATABASE_URL` (psycopg2, for Flask admin) must point to the same PG database
 - **Session-per-operation**: Each async repository method creates its own session — no shared session state between calls
 - **`updated_at` via PG triggers**: Models do NOT use SQLAlchemy `onupdate` — the PostgreSQL trigger `update_updated_at()` is the sole mechanism

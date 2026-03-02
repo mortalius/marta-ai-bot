@@ -265,9 +265,12 @@ class MessageHandler:
                     text=f"[Голосовое сообщение]: {transcribed_text}",
                     username=username,
                     first_name=user.first_name,
+                    bot=context.bot,
+                    chat_id=update.effective_chat.id,
                 )
 
-                await self._send_response_with_images(result["response"], update, context)
+                if not result.get("streamed", False):
+                    await self._send_response_with_images(result["response"], update, context)
 
                 # Launch context preservation if persona was switched during this query
                 self._maybe_launch_context_init(user_id, context)
@@ -390,9 +393,12 @@ class MessageHandler:
                     image_media_type=image_media_type,
                     username=user.username,
                     first_name=user.first_name,
+                    bot=context.bot,
+                    chat_id=update.effective_chat.id,
                 )
 
-                await self._send_response_with_images(result["response"], update, context)
+                if not result.get("streamed", False):
+                    await self._send_response_with_images(result["response"], update, context)
 
                 # Launch context preservation if persona was switched during this query
                 self._maybe_launch_context_init(user_id, context)
@@ -449,10 +455,13 @@ class MessageHandler:
                     text=merged_text,
                     username=username,
                     first_name=user.first_name,
+                    bot=context.bot,
+                    chat_id=update.effective_chat.id,
                 )
 
-                # Send response with Telegram HTML formatting + images
-                await self._send_response_with_images(result["response"], update, context)
+                # Send response with Telegram HTML formatting + images (skip if streamed)
+                if not result.get("streamed", False):
+                    await self._send_response_with_images(result["response"], update, context)
 
                 # Launch context preservation if persona was switched during this query
                 self._maybe_launch_context_init(user_id, context)

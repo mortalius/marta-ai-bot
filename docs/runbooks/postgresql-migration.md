@@ -14,7 +14,7 @@
 ## Что было сделано
 
 - [x] Код переведён на PostgreSQL + async SQLAlchemy (asyncpg)
-- [x] `scripts/schema.sql` — DDL с таблицами, индексами, триггерами, citext
+- [x] `src/database/schema.sql` — DDL с таблицами, индексами, триггерами, citext
 - [x] Создана БД на Railway, применена схема (8 таблиц)
 - [x] `.env.prod` обновлён с Railway URL
 - [x] `.env.example` обновлён (Option A: external DB, Option B: local docker)
@@ -32,7 +32,7 @@ psql "$DATABASE_URL_WITHOUT_DRIVER_PREFIX"
 pg_dump "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" > backup.sql
 
 # Применить изменения схемы
-psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -f scripts/schema.sql
+psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -f src/database/schema.sql
 ```
 
 > Подробнее: [docs/deployment.md](../deployment.md)

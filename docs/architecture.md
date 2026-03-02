@@ -20,9 +20,6 @@ Key capabilities:
 ## Project Structure
 
 ```
-scripts/
-├── schema.sql                  # PostgreSQL DDL (all tables, indexes, triggers)
-
 src/
 ├── main.py                     # Entry point, DI wiring, TelegramAIBot class
 ├── utils/
@@ -31,6 +28,8 @@ src/
 │   ├── formatter.py            # Markdown → Telegram HTML conversion
 │   └── telegram.py             # Shared message sending utility
 ├── database/
+│   ├── schema.sql              # PostgreSQL DDL (all tables, indexes, triggers)
+│   ├── migrations/             # Incremental SQL migrations (when needed)
 │   ├── engine.py               # Async + sync engine factories (asyncpg, psycopg2)
 │   ├── models.py               # SQLAlchemy ORM (8 tables, TIMESTAMPTZ, JSONB, CHECK constraints)
 │   └── repository.py           # Async repository pattern (8 repos + DatabaseManager, session-per-op)
@@ -47,6 +46,7 @@ src/
 │   ├── session_manager.py      # HistoryManager — per-user message history cache + async DB persistence
 │   ├── agent_service.py        # Main orchestrator (query → agent.iter() → response with progress tracking)
 │   ├── progress_tracker.py     # Tool progress emoji tracker for Telegram status messages
+│   ├── streaming_responder.py  # Streaming text via sendMessageDraft with editMessageText fallback
 │   ├── approval_manager.py     # Tool approval via Telegram inline buttons
 │   ├── trigger_scheduler.py    # Background scheduler for proactive triggers
 │   ├── reflection_service.py   # Reflection: narrative + episodic memory extraction
@@ -54,11 +54,17 @@ src/
 ├── tools/
 │   ├── locks.py                # Per-user asyncio.Lock for concurrent tool serialization
 │   └── mcp_tools.py            # Native @agent.tool functions (16 tools)
-└── admin/
-    ├── app.py                  # Flask app factory (accepts sync session factory)
-    ├── auth.py                 # Session-based auth decorator
-    ├── routes.py               # Admin routes (users CRUD, approve/block)
-    └── templates/              # Bootstrap 5 templates
+├── admin/
+│   ├── app.py                  # Flask app factory (accepts sync session factory)
+│   ├── auth.py                 # Session-based auth decorator
+│   ├── routes.py               # Admin routes (users CRUD, approve/block)
+│   └── templates/              # Bootstrap 5 templates
+└── webapp/
+    ├── __init__.py             # Telegram Mini App package
+    ├── auth.py                 # HMAC validation of Telegram WebApp initData
+    ├── routes.py               # Flask Blueprint with JSON API endpoints
+    └── templates/
+        └── webapp.html         # Single-page Mini App (HTML + CSS + JS)
 ```
 
 ## Core Architecture
@@ -164,6 +170,33 @@ Telegram update
         → _maybe_launch_context_init() (persona switch follow-up)
 ```
 
+### Text Message (Streaming — `STREAMING_ENABLED=true`)
+```
+Telegram update
+  → handlers.handle_message()
+    → user_repo.get_or_create_user()
+    → user_repo.is_user_allowed() (DB auth check)
+    → MessageBuffer.add_message() (debounce + merge)
+      → [timer expires] → _process_buffered()
+        → agent_service.process_message(text, bot=bot, chat_id=chat_id)
+          → history_manager.get_message_history(user_id)
+          → StreamingResponder.start() → sends 💭 to chat
+          → agent.run_stream_events(user_prompt, deps=BotDeps, message_history=history)
+            → FunctionToolCallEvent: responder.track_tool() → updates emoji status
+            → PartDeltaEvent + TextPartDelta: responder.append_text_delta()
+              → [first delta] deletes tool msg → starts sendMessageDraft / editMessageText
+              → [subsequent deltas] rate-limited draft/edit updates (~500ms)
+            → AgentRunResultEvent: captures result
+          → StreamingResponder.finalize(result.output)
+            → extract_image_markers() + markdown_to_telegram_html() + split_html_message()
+            → send_message(HTML) replaces draft, additional chunks as new messages
+            → send images (3-tier fallback)
+          → history_manager.save_message_history(user_id, result.all_messages())
+          → returns {"response": ..., "streamed": True}
+        → [streamed=True] skip _send_response_with_images() (already sent by responder)
+        → _maybe_launch_context_init() (persona switch follow-up)
+```
+
 ### Photo Message
 ```
 Telegram update (photo)
@@ -204,10 +237,11 @@ TriggerScheduler._run_loop() (every 30s)
 3. `create_async_db()` → `DatabaseManager` → `create_tables()`
 4. Repositories (all share `session_factory`) → `create_agent()` → `HistoryManager` → `AgentService`
 5. Register Telegram handlers (commands + messages + voice)
-6. `create_sync_db()` → Start admin dashboard in daemon thread (if enabled)
-7. `application.start()` + `start_polling()`
-8. Start `TriggerScheduler` (if enabled) — crash recovery + background loop
-9. Start `ConsolidationService` (if enabled) — periodic episode → fact consolidation
+6. `create_sync_db()` → Start admin dashboard + WebApp in daemon thread (if enabled)
+7. Register Mini App Menu Button via `set_chat_menu_button` (if `WEBAPP_URL` set)
+8. `application.start()` + `start_polling()`
+9. Start `TriggerScheduler` (if enabled) — crash recovery + background loop
+10. Start `ConsolidationService` (if enabled) — periodic episode → fact consolidation
 
 ### Shutdown (signal handler → `shutdown()`)
 1. Stop `TriggerScheduler` (cancel background task)
@@ -234,6 +268,18 @@ Key properties:
 
 Emoji mapping is defined in `TOOL_EMOJI_MAP` in `src/services/progress_tracker.py`.
 
+### Streaming Mode (`STREAMING_ENABLED=true`)
+
+When streaming is enabled, `StreamingResponder` replaces `ToolProgressTracker` and handles both tool progress and text streaming:
+
+1. **Tool phase**: Same emoji-based progress messages as `ToolProgressTracker` (edit-based)
+2. **Text phase**: On first text delta, deletes tool message and starts streaming via `sendMessageDraft()` (animated draft bubble) or `editMessageText()` (fallback)
+3. **Finalize**: Sends `send_message()` with formatted HTML — draft disappears, regular message appears
+4. **Fallback**: If `sendMessageDraft` fails (e.g. bot doesn't have forum topic mode), automatically switches to `editMessageText` with cursor `▌` for all subsequent updates
+5. **Rate limiting**: 500ms for draft updates, 1s for editMessageText updates
+
+Streaming is disabled for: image messages, trigger context (no bot/chat_id), and when `STREAMING_ENABLED=false`.
+
 ## Error Handling
 - **Telegram**: Global error handler in `TelegramAIBot._error_handler()` — logs + sends generic message to user
 - **Agent errors**: Caught in `AgentService.process_message()`, re-raised to handler which sends user-friendly message
@@ -257,4 +303,5 @@ Emoji mapping is defined in `TOOL_EMOJI_MAP` in `src/services/progress_tracker.p
 | Scheduled triggers | [triggers.md](triggers.md) |
 | Tool progress tracking | [progress-tracking.md](progress-tracking.md) |
 | Admin dashboard | [admin-dashboard.md](admin-dashboard.md) |
+| Telegram Mini App (WebApp) | [designdocs/design_telegram_mini_app.md](designdocs/design_telegram_mini_app.md) |
 | Logging | [logging.md](logging.md) |
