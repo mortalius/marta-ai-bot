@@ -22,9 +22,7 @@ Deploy the bot to Railway with CalVer tagging.
    ```
    This builds the Docker image, pushes to registry, and triggers `railway redeploy`.
 
-5. **Push the tag to remote**: `git push origin <tag>`
-
-6. **Report**: Show the result (success/failure), the tag name, and the changelog.
+5. **Report**: Show the result (success/failure), the tag name, and the changelog.
 
 ## Notes
 
@@ -33,3 +31,4 @@ Deploy the bot to Railway with CalVer tagging.
 - To update env vars without redeploying: `railway variable set KEY=VALUE --skip-deploys`
 - To only redeploy (no rebuild): `railway redeploy -y`
 - Tags are annotated (`-a`) with the changelog as the message
+- Do NOT push tags or commits to remote — only local tag + deploy

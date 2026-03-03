@@ -805,21 +805,18 @@
                 + '</div>';
         }
 
-        function toggleProfilePersona() {
+        function renderPersonaList() {
             var container = document.getElementById('screen-profile');
             var personasData = container._personasData;
             if (!personasData) return;
 
-            profilePersonaExpanded = !profilePersonaExpanded;
             var listEl = document.getElementById('profile-persona-list');
             var cardEl = document.getElementById('profile-persona-card');
-
             var currentPersona = personasData.personas.find(function(p) { return p.is_current; });
 
             if (profilePersonaExpanded) {
                 cardEl.innerHTML = buildPersonaCardContent(currentPersona, true);
                 cardEl.classList.add('border-accent/50');
-                // Build persona list
                 var html = '';
                 personasData.personas.forEach(function(p) {
                     if (p.is_current) return;
@@ -851,17 +848,19 @@
             }
         }
 
+        function toggleProfilePersona() {
+            profilePersonaExpanded = !profilePersonaExpanded;
+            renderPersonaList();
+        }
+
         function handlePersonaTap(key) {
             if (expandedPersonaKey === key) {
                 // Second tap — switch persona
                 doSwitchPersona(key);
             } else {
-                // First tap — expand
+                // First tap — expand this persona's details
                 expandedPersonaKey = key;
-                // Re-render the list to show expanded state
-                toggleProfilePersona();
-                profilePersonaExpanded = false; // toggle back since it will be toggled again
-                toggleProfilePersona();
+                renderPersonaList();
             }
         }
 
