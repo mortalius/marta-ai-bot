@@ -5,7 +5,8 @@ from flask import Flask
 from ..utils.config import Config
 
 
-def create_app(config: Config, sync_session_factory=None, history_manager=None) -> Flask:
+def create_app(config: Config, sync_session_factory=None, history_manager=None,
+               bot=None, event_loop=None) -> Flask:
     """Create and configure the Flask admin application.
 
     Args:
@@ -13,6 +14,8 @@ def create_app(config: Config, sync_session_factory=None, history_manager=None) 
         sync_session_factory: SQLAlchemy sync sessionmaker for PG access.
             Created once via create_sync_db() and stored as singleton.
         history_manager: Optional HistoryManager for cache invalidation on history reset.
+        bot: Telegram Bot instance (for menu button updates when webapp is embedded).
+        event_loop: asyncio event loop (for running async calls from Flask threads).
 
     Returns:
         Configured Flask application.
@@ -46,6 +49,9 @@ def create_app(config: Config, sync_session_factory=None, history_manager=None) 
 
     # Register WebApp routes (only if webapp doesn't have its own port)
     if not config.webapp_port:
+        app.config["TELEGRAM_BOT"] = bot
+        app.config["EVENT_LOOP"] = event_loop
+        app.config["WEBAPP_URL"] = config.webapp_url
         from ..webapp.routes import webapp_bp
         app.register_blueprint(webapp_bp, url_prefix="/webapp")
 

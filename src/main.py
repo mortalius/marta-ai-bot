@@ -328,6 +328,8 @@ class TelegramAIBot:
                     self.config,
                     sync_session_factory=sync_session_factory,
                     history_manager=self._history_manager,
+                    bot=self.application.bot,
+                    event_loop=asyncio.get_running_loop(),
                 )
                 admin_thread = threading.Thread(
                     target=admin_app.run,
