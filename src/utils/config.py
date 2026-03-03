@@ -15,9 +15,6 @@ class Config:
     openrouter_api_key: str
     openrouter_model: str
 
-    # Optional Telegram settings
-    allowed_user_ids: Optional[List[int]] = None
-
     # OpenRouter settings (optional)
     openrouter_summary_model: Optional[str] = None
     openrouter_temperature: float = 0.7
@@ -99,17 +96,6 @@ class Config:
         return [s.strip() for s in value.split(",") if s.strip()]
 
     @classmethod
-    def _parse_int_list(cls, value: str) -> Optional[List[int]]:
-        """Parse a comma-separated string of integers into a list."""
-        value = value.strip()
-        if not value:
-            return None
-        try:
-            return [int(uid.strip()) for uid in value.split(",") if uid.strip()]
-        except ValueError:
-            return None
-
-    @classmethod
     def from_env(cls) -> "Config":
         """Load configuration from environment variables.
 
@@ -134,20 +120,10 @@ class Config:
         if not openrouter_model:
             raise ValueError("OPENROUTER_MODEL environment variable is required")
 
-        # Parse allowed user IDs
-        allowed_ids = None
-        allowed_ids_str = os.getenv("ALLOWED_USER_IDS", "")
-        if allowed_ids_str.strip():
-            try:
-                allowed_ids = [int(uid.strip()) for uid in allowed_ids_str.split(",") if uid.strip()]
-            except ValueError as e:
-                raise ValueError(f"Invalid ALLOWED_USER_IDS format: {e}")
-
         return cls(
             telegram_bot_token=telegram_token,
             openrouter_api_key=openrouter_key,
             openrouter_model=openrouter_model,
-            allowed_user_ids=allowed_ids,
             openrouter_summary_model=os.getenv("OPENROUTER_SUMMARY_MODEL"),
             openrouter_temperature=float(os.getenv("OPENROUTER_TEMPERATURE", "0.7")),
             openrouter_reasoning=os.getenv("OPENROUTER_REASONING", "false").lower() in ("true", "1", "yes"),

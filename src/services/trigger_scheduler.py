@@ -100,7 +100,7 @@ class TriggerScheduler:
         await self.trigger_repo.set_fire_attempt_at(trigger.id, datetime.now(timezone.utc))
         await self.trigger_repo.set_fire_status(trigger.id, "firing")
 
-        if not await self.user_repo.is_user_allowed(trigger.user_id, self.config.allowed_user_ids):
+        if not await self.user_repo.is_user_allowed(trigger.user_id):
             logger.warning(f"User {trigger.user_id} no longer allowed, deactivating trigger #{trigger.id}")
             await self.trigger_repo.cancel_trigger(trigger.id, trigger.user_id)
             return

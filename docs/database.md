@@ -151,7 +151,7 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - `await get_user(user_id)` → User | None
 - `await get_or_create_user(...)` — updates name fields if changed
 - `await update_user_activity(user_id)` — atomic `SET total_messages = total_messages + 1`
-- `await is_user_allowed(user_id, allowed_user_ids)` — see [authorization.md](authorization.md)
+- `await is_user_allowed(user_id)` — see [authorization.md](authorization.md)
 - `await approve_user(user_id)`, `await block_user(user_id)`, `await unblock_user(user_id)`
 - `await get_all_users(status_filter)` — filter: `'approved'`, `'pending'`, `'blocked'`
 - `await update_persona(user_id, persona_name)` — sets user's active persona

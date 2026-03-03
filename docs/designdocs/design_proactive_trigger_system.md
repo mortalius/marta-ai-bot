@@ -886,7 +886,7 @@ class TriggerScheduler:
         # Set fire_status to 'firing' BEFORE processing (crash protection)
         self.trigger_repo.set_fire_status(trigger, "firing")
 
-        if not self.user_repo.is_user_allowed(trigger.user_id, self.config.allowed_user_ids):
+        if not self.user_repo.is_user_allowed(trigger.user_id):
             logger.warning(f"User {trigger.user_id} no longer allowed, deactivating trigger #{trigger.id}")
             trigger.is_active = False
             trigger.fire_status = "done"

@@ -40,9 +40,7 @@ class CommandHandler:
 
     async def _is_user_authorized(self, user_id: int) -> bool:
         """Check if user is authorized to use the bot."""
-        return await self.user_repository.is_user_allowed(
-            user_id, self.config.allowed_user_ids
-        )
+        return await self.user_repository.is_user_allowed(user_id)
 
     async def start_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -147,7 +145,7 @@ class CommandHandler:
 
         user_id = update.effective_user.id
 
-        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id):
             await update.message.reply_text("Доступ закрыт.")
             return
 
@@ -178,7 +176,7 @@ class CommandHandler:
 
         user_id = update.effective_user.id
 
-        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id):
             await update.message.reply_text("Доступ закрыт.")
             return
 

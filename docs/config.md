@@ -43,7 +43,6 @@ Called once in `main.py` at startup.
 | `LOG_LEVEL` | `INFO` | `log_level` |
 | `LOG_FILE` | `logs/telegram_bot.log` | `log_file` |
 | `MESSAGE_BUFFER_DELAY_MS` | `500` | `message_buffer_delay_ms` (0 disables) |
-| `ALLOWED_USER_IDS` | None | `allowed_user_ids` (comma-separated ints) |
 
 ### OpenRouter (Optional)
 
@@ -149,6 +148,5 @@ Called once in `main.py` at startup.
 ## Gotchas
 
 - **PostgreSQL required**: Both `DATABASE_URL` (async) and `ADMIN_DATABASE_URL` (sync) must point to the same PostgreSQL database, using different drivers
-- **ALLOWED_USER_IDS**: Invalid format (non-integers) raises `ValueError` at startup
 - **ADMIN_PASSWORD**: If not set, random one generated and printed to console
 - **POSTGRES_PASSWORD**: Used by docker-compose.yml for the PostgreSQL container; must match the password in `DATABASE_URL`

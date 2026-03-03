@@ -171,23 +171,8 @@ class UserRepository:
             logger.debug("Updated activity for user %s", user_id)
 
     @db_retry
-    async def is_user_allowed(
-        self, user_id: int, allowed_user_ids: Optional[list[int]] = None
-    ) -> bool:
+    async def is_user_allowed(self, user_id: int) -> bool:
         user = await self.get_user(user_id)
-
-        # If user is in env whitelist, auto-approve and allow
-        if allowed_user_ids is not None and user_id in allowed_user_ids:
-            if user and not user.is_approved:
-                async with self._session_factory() as session:
-                    await session.execute(
-                        update(User)
-                        .where(User.user_id == user_id)
-                        .values(is_approved=True)
-                    )
-                    await session.commit()
-            return True
-
         if not user:
             return False
         if user.is_blocked:

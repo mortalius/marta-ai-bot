@@ -148,7 +148,6 @@ http://localhost:8080
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `TELEGRAM_BOT_TOKEN` | Your Telegram bot token | Required |
-| `ALLOWED_USER_IDS` | Comma-separated Telegram user IDs whitelist | Empty (allow all) |
 | `ANTHROPIC_API_KEY` | Anthropic Claude API key | Required |
 | `ANTHROPIC_MODEL` | Claude model to use | `claude-sonnet-4-5-20250929` |
 | `ANTHROPIC_TEMPERATURE` | Sampling temperature (0.0-1.0) | `0.7` |

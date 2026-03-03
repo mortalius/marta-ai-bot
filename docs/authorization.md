@@ -8,11 +8,11 @@ DB-based user authorization. New users are always registered in the database (vi
 
 ## Authorization Flow
 
-`UserRepository.is_user_allowed(user_id, allowed_user_ids)`:
+`UserRepository.is_user_allowed(user_id)`:
 
 ```
-1. User in ALLOWED_USER_IDS env list?
-   → YES: auto-approve in DB (set is_approved=True) + allow
+1. User exists in DB?
+   → NO: deny
 
 2. User is_blocked?
    → YES: deny
@@ -23,7 +23,7 @@ DB-based user authorization. New users are always registered in the database (vi
 4. Otherwise → deny ("pending approval")
 ```
 
-**Priority**: env whitelist > blocked > approved > deny
+**Priority**: blocked > approved > deny
 
 ## Where Auth is Checked
 
@@ -54,16 +54,7 @@ Via admin dashboard (`/users/<id>/approve`, `/users/<id>/block`, etc.):
 - **Unblock**: sets `is_blocked=False`, `is_active=True`
 - **Delete**: removes user and cascades to conversations
 
-## ALLOWED_USER_IDS
-
-Env var `ALLOWED_USER_IDS` — comma-separated Telegram user IDs.
-
-Users in this list:
-- Are auto-approved in DB on first interaction
-- Always pass auth check (even if blocked flag is set — whitelist takes priority)
-
 ## Gotchas
 
-- **New users NOT approved by default**: Must be explicitly approved via admin or env whitelist
-- **Whitelist overrides block**: A user in `ALLOWED_USER_IDS` can't be blocked via admin
+- **New users NOT approved by default**: Must be explicitly approved via admin dashboard
 - **Registration happens before auth check**: Even denied users are registered in DB

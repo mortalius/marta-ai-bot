@@ -99,7 +99,7 @@ class MessageHandler:
         )
 
         # Security: Check if user is allowed (DB-based approval + env whitelist)
-        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id):
             logger.warning(
                 f"Unauthorized access attempt from user {user_id} (@{username})"
             )
@@ -208,7 +208,7 @@ class MessageHandler:
         )
 
         # Auth check
-        if not await self.user_repository.is_user_allowed(user_id, self.config.allowed_user_ids):
+        if not await self.user_repository.is_user_allowed(user_id):
             logger.warning(f"Unauthorized voice message from user {user_id} (@{username})")
             await update.message.reply_text(
                 "Доступ закрыт.\n\n"

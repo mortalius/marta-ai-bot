@@ -83,7 +83,6 @@ class TelegramAIBot:
         logger.info(f"  openrouter_model:   {c.openrouter_model}")
         logger.info(f"  openrouter_summary_model: {c.openrouter_summary_model or '(uses main model)'}")
         logger.info(f"  openrouter_temperature: {c.openrouter_temperature}")
-        logger.info(f"  allowed_user_ids:   {c.allowed_user_ids}")
         logger.info(f"  database_url:       {c.database_url}")
         logger.info(f"  log_level:          {c.log_level}")
         logger.info(f"  log_file:           {c.log_file}")

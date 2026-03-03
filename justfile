@@ -59,10 +59,6 @@ push: build
 pull:
     docker pull {{ image }}:latest
 
-deploy-railway-env:
-    @echo "Setting Railway environment variables from .env.prod"
-    railway variables set $(grep '^[^#]' .env.prod | grep -v '^$')
-
 deploy-railway: push
     @echo "Restart Railway deployment (using latest tag)"
     railway redeploy -y
