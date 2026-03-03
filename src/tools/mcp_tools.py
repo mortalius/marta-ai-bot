@@ -645,6 +645,11 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         # Update in DB
         await ctx.deps.user_repo.update_persona(ctx.deps.user_id, name)
 
+        # Update menu button emoji
+        if ctx.deps.bot and ctx.deps.chat_id:
+            from ..utils.telegram import update_menu_button_emoji
+            await update_menu_button_emoji(ctx.deps.bot, ctx.deps.chat_id, name, ctx.deps.config.webapp_url)
+
         # Mark for context preservation (optional — history will pick up new persona via instructions)
         try:
             ctx.deps.history_manager.mark_context_init(ctx.deps.user_id)

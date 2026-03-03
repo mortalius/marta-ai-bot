@@ -77,6 +77,12 @@ class CommandHandler:
 
         logger.info(f"User {user_id} started the bot")
 
+        # Set menu button emoji for user's current persona
+        db_user = await self.user_repository.get_user(user_id)
+        persona = (db_user.persona if db_user else None) or "marta"
+        from ..utils.telegram import update_menu_button_emoji
+        await update_menu_button_emoji(context.bot, user_id, persona, self.config.webapp_url)
+
         welcome_message = (
             f"Привет, {user.first_name}! Я Марта — твой персональный AI-ассистент.\n\n"
             "Напиши /help чтобы узнать, что я умею, или просто отправь мне сообщение."

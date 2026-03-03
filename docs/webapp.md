@@ -1,0 +1,182 @@
+# Telegram Mini App (WebApp)
+
+**Files:** `src/webapp/__init__.py`, `src/webapp/routes.py`, `src/webapp/auth.py`, `src/webapp/templates/webapp.html`
+
+## Overview
+
+Telegram Mini App — embedded WebView UI for managing the bot without text commands. Opens via the Menu Button next to the chat input field. Provides visual management of personas, triggers, notes, memory, timezone, and changelog. No LLM tokens consumed.
+
+## Architecture
+
+```
+Telegram WebApp SDK (client)
+  → X-Init-Data header (HMAC-signed)
+  → Flask Blueprint (/webapp/api/*)
+  → Sync SQLAlchemy (psycopg2)
+  → JSON responses
+```
+
+The webapp runs as a **standalone Flask server** on a separate port (`WEBAPP_PORT`), started in a daemon thread from `src/main.py`. It shares the same PostgreSQL database as the bot via a sync `sessionmaker`.
+
+### App Factory
+
+```python
+create_webapp_app(
+    config: Config,
+    sync_session_factory=None,  # SQLAlchemy sync sessionmaker
+    bot=None,                   # Telegram Bot instance (for menu button updates)
+    event_loop=None,            # asyncio loop (for cross-thread async calls)
+) -> Flask
+```
+
+Flask app config keys:
+- `DB_SESSION_FACTORY` — sync sessionmaker for PostgreSQL
+- `TELEGRAM_BOT_TOKEN` — for initData HMAC validation
+- `WEBAPP_URL` — Mini App URL (for menu button updates)
+- `TELEGRAM_BOT` — Bot instance (for `set_chat_menu_button` calls)
+- `EVENT_LOOP` — asyncio loop from the bot thread
+
+## Authentication
+
+**File:** `src/webapp/auth.py`
+
+All API endpoints (except `/`, `/img/persona/`, `/api/changelog`) require the `X-Init-Data` header containing Telegram's `initData` string.
+
+### Validation Flow (`validate_init_data`)
+
+1. Parse query string into key-value pairs
+2. Extract `hash` parameter
+3. Build data-check-string: sorted `key=value` pairs joined by `\n`
+4. Compute `HMAC-SHA256("WebAppData", bot_token)` → `secret_key`
+5. Compute `HMAC-SHA256(secret_key, data_check_string)` → compare with received hash
+6. Check `auth_date` freshness (max 24h by default)
+7. Parse `user` JSON field
+
+### Request Lifecycle (`before_request`)
+
+1. Skip auth for SPA index, persona images, changelog
+2. Validate `X-Init-Data` header → 401 if invalid/missing
+3. Extract `user_id` from validated data → store in `g.webapp_user_id`
+4. Query DB for user → 403 if not approved or blocked
+5. Store `User` object in `g.db_user` for endpoint reuse
+
+### DB Session Management
+
+- Lazy-created in `g.db` via `_get_db()` — one session per request
+- Closed in `teardown_request`
+
+## Security Headers
+
+CSP policy applied via `after_request`:
+- `script-src`: self, telegram.org, cdn.tailwindcss.com, unsafe-inline (required for `onclick` handlers)
+- `style-src`: self, fonts.googleapis.com, unsafe-inline
+- `font-src`: self, fonts.gstatic.com
+- `img-src`: self, data:
+- `connect-src`: self
+
+## API Endpoints
+
+All endpoints return JSON. Authenticated endpoints require `X-Init-Data` header.
+
+### User
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/me` | Yes | User info: user_id, username, first_name, persona, timezone, total_messages |
+
+### Personas
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/personas` | Yes | List all personas with `is_current` flag |
+| POST | `/api/personas` | Yes | Switch persona. Body: `{"persona": "key"}`. Also updates menu button emoji via fire-and-forget async call. |
+
+### Triggers
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/triggers` | Yes | List active triggers (sorted by next_fire_at) |
+| DELETE | `/api/triggers/<id>` | Yes | Cancel a trigger (sets `is_active=false`) |
+
+### Notes
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/notes` | Yes | List notes (id, title, preview, updated_at) |
+| GET | `/api/notes/<id>` | Yes | Full note content |
+| PUT | `/api/notes/<id>` | Yes | Update title/content. Title: 1-200 chars, content: max 50KB |
+| DELETE | `/api/notes/<id>` | Yes | Delete a note |
+
+### Memory
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/memory` | Yes | Memory facts as list of strings, count, updated_at |
+| DELETE | `/api/memory/<idx>` | Yes | Delete fact by index (0-based) |
+| DELETE | `/api/memory` | Yes | Clear all memory |
+
+### Settings
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/settings/timezone` | Yes | Set timezone. Body: `{"timezone": "Europe/Moscow"}`. Validated via `zoneinfo`. |
+
+### Static / Public
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/` | No | Serve the SPA (`webapp.html`) |
+| GET | `/img/persona/<key>.png` | No | Persona avatar image (from `src/ai/personas/`) |
+| GET | `/api/changelog` | No | Build-time changelog from `src/webapp/changelog.json` |
+
+## Menu Button Emoji
+
+The Menu Button emoji changes per-user based on the active persona. When a persona is switched via the webapp's `POST /api/personas`, the endpoint calls `_update_menu_button_async()` which uses `asyncio.run_coroutine_threadsafe()` to invoke `update_menu_button_emoji()` on the bot's event loop. This is fire-and-forget — failures are silently ignored.
+
+See [persona-and-prompts.md](persona-and-prompts.md) for the emoji mapping and all update trigger points.
+
+## Frontend (SPA)
+
+**File:** `src/webapp/templates/webapp.html`
+
+Single-file SPA with inline CSS/JS. Stack:
+- **Tailwind CSS** (CDN) — styling
+- **Inter / JetBrains Mono** (Google Fonts) — typography
+- **Telegram WebApp SDK** — theme colors, initData, haptic feedback
+
+### Tabs
+
+| Tab | Content |
+|-----|---------|
+| Home | Quick stats, recent triggers, recent notes |
+| Triggers | Full trigger list with delete |
+| Notes | Note list, detail view, edit |
+| Memory | Fact list with delete, clear all |
+| Profile | User info, persona selector, timezone picker, changelog |
+
+### Key Frontend Patterns
+
+- **API calls**: `api(path, options)` wrapper that injects `X-Init-Data` header
+- **Persona selection**: Two-tap — first tap expands description, second tap switches. Rendered by `renderPersonaList()`.
+- **Timezone picker**: Hardcoded `TIMEZONE_DATA` array grouped by region, with search filter
+- **Error handling**: `showError()` toast, `tg.showAlert()` for confirmations
+
+## Configuration
+
+| Env Var | Default | Description |
+|---------|---------|-------------|
+| `WEBAPP_PORT` | None | Port for standalone webapp server. If not set, webapp is not started. |
+| `WEBAPP_HOST` | `0.0.0.0` | Host to bind webapp server |
+| `WEBAPP_URL` | None | Public HTTPS URL (e.g. `https://bot.example.com/webapp/`). Required for Menu Button registration. |
+
+See [config.md](config.md) for full configuration reference.
+
+## Gotchas
+
+- **Sync Flask in async bot**: Webapp runs in a daemon thread with sync SQLAlchemy (psycopg2), not async. Cross-thread async calls (menu button) use `asyncio.run_coroutine_threadsafe()`.
+- **One DB session per request**: Created lazily via `_get_db()`, stored in `g.db`, closed in `teardown_request`. All endpoints share the same session.
+- **User object reused**: `before_request` stores the DB user in `g.db_user` — endpoints don't re-query.
+- **CSP requires `unsafe-inline`**: Dynamically generated HTML with `onclick` handlers requires it. Cannot remove without refactoring to `addEventListener` + nonce-based CSP.
+- **Changelog is build-time**: `src/webapp/changelog.json` is generated during Docker build, not at runtime.
+- **initData freshness**: Default max age is 24 hours. After that, the user must reopen the Mini App.
+- **Persona images**: Served from `src/ai/personas/{key}_512.png` — each persona needs a 512x512 PNG avatar.

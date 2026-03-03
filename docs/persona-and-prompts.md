@@ -35,6 +35,26 @@ AVAILABLE_PERSONAS: dict[str, str]
 
 Maps persona name to a short description. Used by `list_personas` tool.
 
+### Menu Button Emoji
+
+Each persona has an associated emoji defined in `PERSONA_MENU_EMOJI` (in `src/ai/prompts.py`). This emoji is displayed on the Telegram Menu Button that opens the Mini App.
+
+| Persona | Emoji |
+|---|---|
+| `marta` | 🌸 |
+| `professional` | 💼 |
+| `rebel` | 🔥 |
+| `philosopher` | 🦉 |
+| `chaos` | ⚡ |
+| `marti` | 🎩 |
+
+The emoji is updated per-user via `update_menu_button_emoji()` (in `src/utils/telegram.py`) in three places:
+- `/start` command — sets emoji for user's current persona
+- `set_persona` agent tool — updates emoji on persona switch in chat
+- WebApp `POST /api/personas` — updates emoji on persona switch via Mini App UI
+
+A global default (`✨`) is set at bot startup for users who haven't interacted yet.
+
 ### Per-User Persona
 
 Each user has a `persona` column in the `users` table (default: `"marta"`). Changed via the `set_persona` MCP tool (agent switches persona when user asks in chat). Changing persona triggers session recreation with **context preservation** — a summary of recent conversation is generated via Haiku and injected into the new session as the first message. See [docs/session-management.md](session-management.md) for full details on the context preservation mechanism.
@@ -155,7 +175,9 @@ This removes the built-in Claude Code identity while preserving tool infrastruct
 
 1. Create `src/ai/personas/{name}.md` with the persona text
 2. Add entry to `AVAILABLE_PERSONAS` dict in `src/ai/prompts.py`
-3. Update this doc's Available Personas table
+3. Add entry to `PERSONA_MENU_EMOJI` dict in `src/ai/prompts.py`
+4. Add entry to `PERSONA_EMOJIS` object in `src/webapp/templates/webapp.html`
+5. Update this doc's Available Personas table and Menu Button Emoji table
 
 ## Modifying Shared Behavior
 

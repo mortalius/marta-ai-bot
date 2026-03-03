@@ -15,6 +15,12 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### toggleProfilePersona: двойной вызов toggle для ре-рендера
+
+- **Ошибка:** В `handlePersonaTap()` для ре-рендера списка персон использовался хак: `toggleProfilePersona()` вызывался дважды с промежуточным сбросом флага. Первый вызов переключал `profilePersonaExpanded` в `false`, попадая в ветку `else`, которая сбрасывала `expandedPersonaKey = null` — выбранная персона терялась.
+- **Правильный подход:** Вынести логику рендеринга в отдельную функцию (`renderPersonaList()`) и вызывать её напрямую, не трогая toggle-флаг.
+- **Контекст:** `src/webapp/templates/webapp.html` — Profile screen, persona selection
+
 ### sendMessageDraft требует forum topic mode
 - **Ошибка:** Предположить, что `sendMessageDraft` работает для всех ботов. На самом деле Telegram Bot API docs говорят: "supported only for bots with forum topic mode enabled".
 - **Правильный подход:** Всегда иметь fallback на `editMessageText` при реализации стриминга через `sendMessageDraft`. Класс `StreamingResponder` автоматически переключается на edit-based подход при первом же сбое draft-API.

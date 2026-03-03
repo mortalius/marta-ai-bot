@@ -197,6 +197,7 @@ Menu Button регистрируется через `set_chat_menu_button` пр�
 │  ├── GET  /webapp/api/memory   → facts       │
 │  ├── DELETE /webapp/api/memory/<idx>          │
 │  ├── POST /webapp/api/settings/timezone       │
+│  ├── GET  /webapp/api/changelog → releases   │
 │  └── middleware: validate_initdata()          │
 │                                              │
 │  ┌─────────────────────────────────────────┐ │
@@ -793,7 +794,7 @@ Fixed **bottom** tab bar with icons + labels (5 tabs):
 
 Active tab: accent colored icon + text + subtle top highlight bar. No header bar — content starts immediately below Telegram's native header.
 
-Menu Button in Telegram: text "✨" (emoji sparkles, static).
+Menu Button in Telegram: emoji changes per-user based on active persona (🌸 Marta, 💼 Professional, 🔥 Rebel, 🦉 Philosopher, ⚡ Chaos, 🎩 Marti). Global default at startup: "✨".
 
 #### Screens
 

@@ -20,6 +20,16 @@ AVAILABLE_PERSONAS = {
     "marti": ("Марти", "Уверенный, спокойный, конструктивный. Мужской персонаж с самоиронией и деликатным сарказмом."),
 }
 
+# Emoji for menu button per persona
+PERSONA_MENU_EMOJI: dict[str, str] = {
+    "marta": "🌸",
+    "professional": "💼",
+    "rebel": "🔥",
+    "philosopher": "🦉",
+    "chaos": "⚡",
+    "marti": "🎩",
+}
+
 
 def load_persona(name: str) -> str:
     """Load persona text from src/ai/personas/{name}.md.

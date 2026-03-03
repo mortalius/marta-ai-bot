@@ -1,11 +1,31 @@
 """Shared Telegram message sending utilities."""
 
-from telegram import Bot
+from typing import Optional
+
+from telegram import Bot, MenuButtonWebApp, WebAppInfo
 from telegram.error import BadRequest, Forbidden
 from ..utils.formatter import markdown_to_telegram_html, split_html_message, extract_image_markers
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+
+async def update_menu_button_emoji(bot: Bot, chat_id: int, persona: str, webapp_url: Optional[str]) -> None:
+    """Update the Mini App menu button emoji to match the user's persona."""
+    if not webapp_url:
+        return
+    from ..ai.prompts import PERSONA_MENU_EMOJI
+    emoji = PERSONA_MENU_EMOJI.get(persona, "🌸")
+    try:
+        await bot.set_chat_menu_button(
+            chat_id=chat_id,
+            menu_button=MenuButtonWebApp(
+                text=emoji,
+                web_app=WebAppInfo(url=webapp_url),
+            ),
+        )
+    except Exception as e:
+        logger.warning(f"Failed to update menu button for chat {chat_id}: {e}")
 
 
 async def send_formatted_message(bot: Bot, chat_id: int, text: str) -> bool:

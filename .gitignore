@@ -14,6 +14,9 @@ wheels/
 .claude/settings.local.json
 claude-sessions/
 
+# Build artifacts
+src/webapp/changelog.json
+
 logs/**
 data/**.db.ba**
 data/bot_database.dev.db

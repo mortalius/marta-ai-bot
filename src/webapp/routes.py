@@ -1,5 +1,6 @@
 """Telegram Mini App WebApp API routes."""
 
+import json
 import os
 
 from flask import Blueprint, g, jsonify, request, current_app, render_template, send_from_directory
@@ -36,7 +37,7 @@ def authenticate_and_check_approval():
     Stores the DB user object in g.db_user so endpoints can reuse it
     without a redundant query.
     """
-    if request.endpoint in ("webapp.index", "webapp.persona_image"):
+    if request.endpoint in ("webapp.index", "webapp.persona_image", "webapp.api_changelog"):
         return None
 
     # 1. Validate initData from header
@@ -156,12 +157,34 @@ def api_set_persona():
     user.persona = persona_key
     _get_db().commit()
     display_name = AVAILABLE_PERSONAS[persona_key][0]
+
+    # Update menu button emoji (fire-and-forget via bot's event loop)
+    _update_menu_button_async(g.webapp_user_id, persona_key)
+
     return jsonify({
         "ok": True,
         "old_persona": old,
         "new_persona": persona_key,
         "display_name": display_name,
     })
+
+
+def _update_menu_button_async(chat_id: int, persona: str) -> None:
+    """Fire-and-forget: update the Telegram menu button emoji from a sync Flask context."""
+    import asyncio
+    bot = current_app.config.get("TELEGRAM_BOT")
+    loop = current_app.config.get("EVENT_LOOP")
+    webapp_url = current_app.config.get("WEBAPP_URL")
+    if not bot or not loop or not webapp_url:
+        return
+    from ..utils.telegram import update_menu_button_emoji
+    try:
+        asyncio.run_coroutine_threadsafe(
+            update_menu_button_emoji(bot, chat_id, persona, webapp_url),
+            loop,
+        )
+    except Exception:
+        pass
 
 
 # ── API: Triggers ────────────────────────────────────────────────
@@ -359,6 +382,27 @@ def api_clear_memory():
         memory.memory_text = ""
         db.commit()
     return jsonify({"ok": True})
+
+
+# ── API: Settings ────────────────────────────────────────────────
+
+
+# ── API: Changelog ────────────────────────────────────────────
+
+
+# Path to the build-time generated changelog file.
+_CHANGELOG_PATH = os.path.join(os.path.dirname(__file__), "changelog.json")
+
+
+@webapp_bp.route("/api/changelog")
+def api_changelog():
+    """Return the build-time generated changelog (public, no auth)."""
+    try:
+        with open(_CHANGELOG_PATH, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        data = []
+    return jsonify(data)
 
 
 # ── API: Settings ────────────────────────────────────────────────

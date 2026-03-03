@@ -165,7 +165,7 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 | Tool progress & approval      | [docs/progress-tracking.md](docs/progress-tracking.md)     | `src/services/progress_tracker.py`, `src/services/approval_manager.py`, `src/services/agent_service.py` |
 | Admin dashboard               | [docs/admin-dashboard.md](docs/admin-dashboard.md)         | `src/admin/`                                                                                            |
 | Logging                       | [docs/logging.md](docs/logging.md)                         | `src/utils/logger.py`                                                                                   |
-| Telegram Mini App (WebApp)  | [docs/designdocs/design_telegram_mini_app.md](docs/designdocs/design_telegram_mini_app.md) | `src/webapp/`, `src/admin/app.py`, `src/main.py` |
+| Telegram Mini App (WebApp)  | [docs/webapp.md](docs/webapp.md)                           | `src/webapp/`, `src/main.py`                                                                            |
 | Deployment (Docker + systemd) | [docs/deployment.md](docs/deployment.md)                   | `Dockerfile`, `justfile`                                                                                |
 
 ## Common Tasks

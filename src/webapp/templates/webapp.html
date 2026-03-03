@@ -696,17 +696,19 @@
             expandedPersonaKey = null;
 
             try {
-                // Load personas, triggers, memory, notes in parallel for stats
+                // Load personas, triggers, memory, notes, changelog in parallel
                 var results = await Promise.all([
                     api('/api/personas'),
                     api('/api/triggers'),
                     api('/api/memory'),
                     api('/api/notes'),
+                    fetch('/webapp/api/changelog').then(function(r) { return r.json(); }).catch(function() { return []; }),
                 ]);
                 var personasData = results[0];
                 var triggersData = results[1];
                 var memoryData = results[2];
                 var notesData = results[3];
+                var changelogData = results[4] || [];
 
                 if (!personasData) return;
 
@@ -773,6 +775,31 @@
                     + '</div>'
                     + '</div>'
                     + '</div>';
+
+                // Section: Changelog
+                if (changelogData.length > 0) {
+                    html += '<div class="profile-section">'
+                        + '<div class="profile-section-title">Что нового</div>';
+                    changelogData.forEach(function(release, idx) {
+                        var isFirst = idx === 0;
+                        var entriesId = 'changelog-entries-' + idx;
+                        var chevronId = 'changelog-chevron-' + idx;
+                        html += '<div class="bg-surface border border-border rounded-md mb-2 overflow-hidden">'
+                            + '<div class="p-3 cursor-pointer flex items-center justify-between" onclick="toggleChangelog(' + idx + ')">'
+                            + '<div class="flex items-center gap-2">'
+                            + '<span class="text-[11px] font-mono bg-accent/20 text-accent px-1.5 py-0.5 rounded">' + escapeHtml(release.version) + '</span>'
+                            + '<span class="text-[11px] text-gray-500">' + escapeHtml(release.date) + '</span>'
+                            + '</div>'
+                            + '<svg id="' + chevronId + '" class="w-4 h-4 text-gray-500 transition-transform duration-150' + (isFirst ? ' rotate-180' : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
+                            + '</div>'
+                            + '<div id="' + entriesId + '" class="px-3 pb-3 space-y-1' + (isFirst ? '' : ' hidden') + '">';
+                        (release.entries || []).forEach(function(entry) {
+                            html += '<div class="text-xs text-gray-400">' + escapeHtml(entry) + '</div>';
+                        });
+                        html += '</div></div>';
+                    });
+                    html += '</div>';
+                }
 
                 container.innerHTML = html;
 
@@ -929,6 +956,14 @@
         function filterTimezones() {
             var searchVal = document.getElementById('tz-search').value;
             renderTimezoneList(searchVal);
+        }
+
+        function toggleChangelog(idx) {
+            var el = document.getElementById('changelog-entries-' + idx);
+            var chevron = document.getElementById('changelog-chevron-' + idx);
+            if (!el) return;
+            el.classList.toggle('hidden');
+            chevron.classList.toggle('rotate-180');
         }
 
         async function selectTimezone(tzId) {

@@ -65,7 +65,7 @@ Triggers are scheduled actions. Two subtypes: **reminders** (static message, no 
 | Tool | Args | Description |
 |---|---|---|
 | `list_personas` | -- | Returns list of available personas with descriptions and marks current. |
-| `set_persona` | `persona_name: str` | Switch user's persona. Validates against `AVAILABLE_PERSONAS`, updates DB, marks context for reinitialization. |
+| `set_persona` | `persona_name: str` | Switch user's persona. Validates against `AVAILABLE_PERSONAS`, updates DB, marks context for reinitialization. Updates Mini App menu button emoji. |
 
 ### User Tools
 

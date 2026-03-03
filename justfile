@@ -45,8 +45,12 @@ run-dev:
 
 ### --- Build & deploy ---
 
+# Generate changelog.json from git tags
+generate-changelog:
+    uv run python scripts/generate_changelog.py
+
 # Build Docker image (tagged with git sha + latest)
-build:
+build: generate-changelog
     docker build -t {{ image }}:{{ tag }} -t {{ image }}:latest .
 
 # Push image to registry (build + push)

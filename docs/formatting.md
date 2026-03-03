@@ -75,6 +75,16 @@ class ImageMarker:
     url: str
 ```
 
+## Menu Button Emoji Update
+
+`src/utils/telegram.py` also contains a utility for updating the Mini App menu button emoji per-user:
+
+```python
+async def update_menu_button_emoji(bot: Bot, chat_id: int, persona: str, webapp_url: Optional[str]) → None
+```
+
+Sets the Telegram `MenuButtonWebApp` text to the persona's emoji (from `PERSONA_MENU_EMOJI` in `src/ai/prompts.py`). No-ops if `webapp_url` is `None`. Logs a warning on failure without raising.
+
 ## Gotchas
 
 - **Order matters**: Image extraction must happen before HTML conversion
