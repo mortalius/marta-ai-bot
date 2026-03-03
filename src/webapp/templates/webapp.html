@@ -38,17 +38,31 @@
         /* Hide scrollbar for tab content */
         .hide-scrollbar::-webkit-scrollbar { display: none; }
         .hide-scrollbar { scrollbar-width: none; }
-        /* Toggle switch */
-        .toggle-track { width: 44px; height: 24px; border-radius: 12px; background: #2a2a35; position: relative; cursor: pointer; transition: background 150ms; flex-shrink: 0; }
-        .toggle-track.active { background: #818cf8; }
-        .toggle-thumb { width: 18px; height: 18px; border-radius: 9px; background: #fff; position: absolute; top: 3px; left: 3px; transition: transform 150ms; }
-        .toggle-track.active .toggle-thumb { transform: translateX(20px); }
         /* Three-dot menu */
         .menu-popup { display: none; position: absolute; right: 0; top: 100%; background: #1A1A20; border: 1px solid #2a2a35; border-radius: 6px; z-index: 50; min-width: 140px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
         .menu-popup.open { display: block; }
         .menu-item { padding: 10px 14px; font-size: 14px; cursor: pointer; transition: background 150ms; display: flex; align-items: center; gap: 8px; }
         .menu-item:hover { background: #2a2a35; }
         .menu-item.danger { color: #ef4444; }
+        /* Memory fact clamp */
+        .fact-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .fact-expanded { display: block; -webkit-line-clamp: unset; overflow: visible; }
+        /* Profile sections */
+        .profile-section { margin-bottom: 1.25rem; }
+        .profile-section-title { font-size: 11px; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+        /* Timezone picker */
+        .tz-list { max-height: 280px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a2a35 transparent; }
+        .tz-list::-webkit-scrollbar { width: 4px; }
+        .tz-list::-webkit-scrollbar-track { background: transparent; }
+        .tz-list::-webkit-scrollbar-thumb { background: #2a2a35; border-radius: 2px; }
+        .tz-group-title { font-size: 11px; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; padding: 8px 0 4px; }
+        .tz-item { padding: 8px 10px; font-size: 13px; color: #d1d5db; cursor: pointer; border-radius: 6px; transition: background 150ms; display: flex; justify-content: space-between; align-items: center; }
+        .tz-item:hover { background: #1f1f28; }
+        .tz-item.active { color: #818cf8; background: rgba(129,140,248,0.08); }
+        .tz-item .tz-offset { font-size: 11px; color: #6b7280; }
+        /* Persona cards */
+        .persona-card-collapsed { max-height: 80px; overflow: hidden; transition: max-height 200ms ease, padding 200ms ease; }
+        .persona-card-expanded { max-height: 500px; overflow: visible; transition: max-height 200ms ease, padding 200ms ease; }
     </style>
 </head>
 <body>
@@ -69,14 +83,6 @@
     <div id="app" class="hidden flex flex-col min-h-screen">
         <!-- Content area (scrollable, padded for bottom nav) -->
         <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
-            <!-- Header bar -->
-            <div class="flex items-center justify-between px-4 py-3 border-b border-border sticky top-0 bg-bg z-40">
-                <div class="text-lg font-bold tracking-tight">MmmmortAI</div>
-                <button onclick="openSettings()" class="p-2 -mr-2 text-gray-400 hover:text-white transition-colors duration-150">
-                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                </button>
-            </div>
-
             <!-- Tab screens -->
             <div id="screen-home" class="tab-screen p-4 fade-in"></div>
             <div id="screen-triggers" class="tab-screen p-4 fade-in hidden"></div>
@@ -85,7 +91,7 @@
                 <div id="note-detail" class="hidden"></div>
             </div>
             <div id="screen-memory" class="tab-screen p-4 fade-in hidden"></div>
-            <div id="screen-personas" class="tab-screen p-4 fade-in hidden"></div>
+            <div id="screen-profile" class="tab-screen p-4 fade-in hidden"></div>
         </div>
 
         <!-- Bottom tab bar -->
@@ -98,7 +104,7 @@
             <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="triggers" onclick="switchTab('triggers')">
                 <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                <span class="text-[10px]">Триггеры</span>
+                <span class="text-[10px]">Напоминания</span>
             </button>
             <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="notes" onclick="switchTab('notes')">
                 <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
@@ -110,25 +116,12 @@
                 <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/><path d="M19 10c1.1 0 2 .9 2 2s-.9 2-2 2"/><path d="M5 10c-1.1 0-2 .9-2 2s.9 2 2 2"/></svg>
                 <span class="text-[10px]">Память</span>
             </button>
-            <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="personas" onclick="switchTab('personas')">
+            <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="profile" onclick="switchTab('profile')">
                 <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
-                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span class="text-[10px]">Персоны</span>
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span class="text-[10px]">Профиль</span>
             </button>
         </nav>
-    </div>
-
-    <!-- Settings overlay -->
-    <div id="settings-overlay" class="fixed inset-0 bg-black/60 z-[100] hidden items-center justify-center p-4" onclick="closeSettingsOverlay(event)">
-        <div class="bg-surface border border-border rounded-md w-full max-w-sm p-5 relative fade-in" onclick="event.stopPropagation()">
-            <div class="flex items-center justify-between mb-5">
-                <div class="text-lg font-semibold">Настройки</div>
-                <button onclick="closeSettings()" class="text-gray-400 hover:text-white transition-colors duration-150 p-1 -mr-1">
-                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
-            </div>
-            <div id="settings-content"></div>
-        </div>
     </div>
 
     <script>
@@ -139,6 +132,67 @@
         var currentTab = 'home';
         var currentNoteId = null;
         var openMenuId = null;
+        var expandedPersonaKey = null;
+        var expandedFactIndices = {};
+        var profileTimezoneExpanded = false;
+        var profilePersonaExpanded = false;
+
+        var PERSONA_EMOJIS = {
+            marta: '🌸',
+            professional: '💼',
+            rebel: '🔥',
+            philosopher: '🦉',
+            chaos: '⚡',
+            marti: '🎩',
+        };
+
+        var TIMEZONE_DATA = [
+            { group: 'Популярные', zones: [
+                { id: 'Europe/Moscow', city: 'Москва', offset: 'UTC+3' },
+                { id: 'Europe/Kiev', city: 'Киев', offset: 'UTC+2' },
+                { id: 'Europe/London', city: 'Лондон', offset: 'UTC+0' },
+                { id: 'US/Eastern', city: 'Нью-Йорк', offset: 'UTC-5' },
+                { id: 'US/Pacific', city: 'Лос-Анджелес', offset: 'UTC-8' },
+            ]},
+            { group: 'Россия', zones: [
+                { id: 'Europe/Kaliningrad', city: 'Калининград', offset: 'UTC+2' },
+                { id: 'Europe/Moscow', city: 'Москва', offset: 'UTC+3' },
+                { id: 'Europe/Samara', city: 'Самара', offset: 'UTC+4' },
+                { id: 'Asia/Yekaterinburg', city: 'Екатеринбург', offset: 'UTC+5' },
+                { id: 'Asia/Omsk', city: 'Омск', offset: 'UTC+6' },
+                { id: 'Asia/Krasnoyarsk', city: 'Красноярск', offset: 'UTC+7' },
+                { id: 'Asia/Irkutsk', city: 'Иркутск', offset: 'UTC+8' },
+                { id: 'Asia/Yakutsk', city: 'Якутск', offset: 'UTC+9' },
+                { id: 'Asia/Vladivostok', city: 'Владивосток', offset: 'UTC+10' },
+                { id: 'Asia/Kamchatka', city: 'Камчатка', offset: 'UTC+12' },
+            ]},
+            { group: 'Европа', zones: [
+                { id: 'Europe/London', city: 'Лондон', offset: 'UTC+0' },
+                { id: 'Europe/Berlin', city: 'Берлин', offset: 'UTC+1' },
+                { id: 'Europe/Paris', city: 'Париж', offset: 'UTC+1' },
+                { id: 'Europe/Rome', city: 'Рим', offset: 'UTC+1' },
+                { id: 'Europe/Warsaw', city: 'Варшава', offset: 'UTC+1' },
+                { id: 'Europe/Helsinki', city: 'Хельсинки', offset: 'UTC+2' },
+                { id: 'Europe/Bucharest', city: 'Бухарест', offset: 'UTC+2' },
+                { id: 'Europe/Istanbul', city: 'Стамбул', offset: 'UTC+3' },
+            ]},
+            { group: 'Азия', zones: [
+                { id: 'Asia/Dubai', city: 'Дубай', offset: 'UTC+4' },
+                { id: 'Asia/Almaty', city: 'Алматы', offset: 'UTC+6' },
+                { id: 'Asia/Bangkok', city: 'Бангкок', offset: 'UTC+7' },
+                { id: 'Asia/Singapore', city: 'Сингапур', offset: 'UTC+8' },
+                { id: 'Asia/Tokyo', city: 'Токио', offset: 'UTC+9' },
+                { id: 'Asia/Seoul', city: 'Сеул', offset: 'UTC+9' },
+            ]},
+            { group: 'Америка', zones: [
+                { id: 'US/Eastern', city: 'Нью-Йорк', offset: 'UTC-5' },
+                { id: 'US/Central', city: 'Чикаго', offset: 'UTC-6' },
+                { id: 'US/Mountain', city: 'Денвер', offset: 'UTC-7' },
+                { id: 'US/Pacific', city: 'Лос-Анджелес', offset: 'UTC-8' },
+                { id: 'America/Sao_Paulo', city: 'Сан-Паулу', offset: 'UTC-3' },
+                { id: 'America/Argentina/Buenos_Aires', city: 'Буэнос-Айрес', offset: 'UTC-3' },
+            ]},
+        ];
 
         // ── API wrapper ─────────────────────────────────
 
@@ -241,7 +295,7 @@
         function loadTab(tab) {
             switch (tab) {
                 case 'home': loadDashboard(); break;
-                case 'personas': loadPersonas(); break;
+                case 'profile': loadProfile(); break;
                 case 'triggers': loadTriggers(); break;
                 case 'notes': loadNotes(); break;
                 case 'memory': loadMemory(); break;
@@ -272,10 +326,9 @@
                 + '<div id="dash-notes-content">' + spinnerHtml() + '</div>'
                 + '</div>'
                 + '<div class="flex gap-2 flex-wrap">'
-                + '<button onclick="switchTab(\'triggers\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все триггеры</button>'
+                + '<button onclick="switchTab(\'triggers\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все напоминания</button>'
                 + '<button onclick="switchTab(\'notes\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все заметки</button>'
                 + '<button onclick="switchTab(\'memory\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Память</button>'
-                + '<button onclick="switchTab(\'personas\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Персоны</button>'
                 + '</div>';
 
             // Load triggers and notes in parallel
@@ -289,7 +342,7 @@
                 var data = await api('/api/triggers');
                 if (!data) return;
                 if (data.triggers.length === 0) {
-                    el.innerHTML = '<p class="text-gray-500 text-sm">Нет активных триггеров</p>';
+                    el.innerHTML = '<p class="text-gray-500 text-sm">Нет активных напоминаний</p>';
                     return;
                 }
                 var html = '';
@@ -335,54 +388,7 @@
             }
         }
 
-        // ── Personas ────────────────────────────────────
-
-        function personaAvatar(key) {
-            return 'img/persona/' + encodeURIComponent(key) + '.png';
-        }
-        async function loadPersonas() {
-            var container = document.getElementById('screen-personas');
-            container.innerHTML = spinnerHtml();
-            try {
-                var data = await api('/api/personas');
-                if (!data) return;
-                var html = '';
-                data.personas.forEach(function(p) {
-                    var isCurrent = p.is_current;
-                    var avatarUrl = personaAvatar(p.key);
-                    html += '<div class="bg-surface border ' + (isCurrent ? 'border-accent' : 'border-border') + ' rounded-md p-3 mb-3 flex items-center gap-3 cursor-pointer hover:border-accent/60 transition-all duration-150" onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
-                        + '<img src="' + avatarUrl + '" alt="" class="w-16 h-16 rounded-md object-cover flex-shrink-0">'
-                        + '<div class="flex-1 min-w-0">'
-                        + '<div class="text-sm font-semibold">' + escapeHtml(p.name) + '</div>'
-                        + '<div class="text-xs text-gray-400 mt-0.5 line-clamp-2">' + escapeHtml(p.description) + '</div>'
-                        + '</div>';
-                    if (isCurrent) {
-                        html += '<svg class="w-5 h-5 text-accent flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-                    }
-                    html += '</div>';
-                });
-                container.innerHTML = html;
-            } catch (e) {
-                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
-            }
-        }
-
-        async function selectPersona(key, isCurrent) {
-            if (isCurrent) return;
-            try {
-                var data = await api('/api/personas', {
-                    method: 'POST',
-                    body: JSON.stringify({ persona: key }),
-                });
-                if (!data) return;
-                tg.showAlert('Персона изменена: ' + data.display_name);
-                loadPersonas();
-            } catch (e) {
-                showError(e.message);
-            }
-        }
-
-        // ── Triggers ────────────────────────────────────
+        // ── Triggers (Напоминания) ──────────────────────
 
         async function loadTriggers() {
             var container = document.getElementById('screen-triggers');
@@ -394,23 +400,32 @@
                     container.innerHTML =
                         '<div class="text-center py-16">'
                         + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
-                        + '<p class="text-gray-500 text-sm">Нет активных триггеров.<br>Создайте через чат с Мартой!</p>'
+                        + '<p class="text-gray-500 text-sm">Нет активных напоминаний.<br>Создайте через чат с Мартой!</p>'
                         + '</div>';
                     return;
                 }
                 var html = '';
                 data.triggers.forEach(function(t) {
                     html += '<div class="bg-surface border border-border rounded-md p-3 mb-3">'
-                        + '<div class="flex items-start gap-3">'
-                        + '<div class="flex-1 min-w-0">'
-                        + '<div class="flex items-center gap-2 mb-1">'
-                        + '<span class="text-sm font-medium">' + escapeHtml(t.name) + '</span>';
+                        // Row 1: name + badge + menu
+                        + '<div class="flex items-center gap-2 mb-1.5">'
+                        + '<span class="text-sm font-medium flex-1 truncate">' + escapeHtml(t.name) + '</span>';
                     if (t.is_recurring) {
-                        html += '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>';
+                        html += '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded flex-shrink-0">повтор</span>';
                     }
-                    html += '</div>'
-                        + '<div class="text-xs text-gray-400 mb-1.5">' + escapeHtml(t.action_payload) + '</div>'
-                        + '<div class="flex items-center gap-3 text-[11px] text-gray-500">';
+                    html += '<div class="relative flex-shrink-0">'
+                        + '<button class="p-1 text-gray-500 hover:text-white transition-colors duration-150" onclick="event.stopPropagation(); toggleMenu(\'menu-trigger-' + t.id + '\')">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>'
+                        + '</button>'
+                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
+                        + '<div class="menu-item danger" onclick="event.stopPropagation(); cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
+                        + 'Выключить'
+                        + '</div></div>'
+                        + '</div>'
+                        + '</div>'
+                        // Row 2: cron + next_fire_at + fire_count
+                        + '<div class="flex items-center gap-3 text-[11px] text-gray-500 mb-1.5">';
                     if (t.next_fire_at) {
                         html += '<span class="flex items-center gap-1">'
                             + '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'
@@ -420,19 +435,10 @@
                     if (t.fire_count > 0) {
                         html += '<span>Сработал: ' + t.fire_count + '</span>';
                     }
-                    html += '</div></div>'
-                        + '<div class="flex items-center gap-2 flex-shrink-0">'
-                        + '<div class="toggle-track active" onclick="event.stopPropagation(); toggleTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\', this)"><div class="toggle-thumb"></div></div>'
-                        + '<div class="relative">'
-                        + '<button class="p-1 text-gray-500 hover:text-white transition-colors duration-150" onclick="event.stopPropagation(); toggleMenu(\'menu-trigger-' + t.id + '\')">'
-                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>'
-                        + '</button>'
-                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
-                        + '<div class="menu-item danger" onclick="event.stopPropagation(); cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
-                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>'
-                        + 'Удалить'
-                        + '</div></div>'
-                        + '</div></div></div></div>';
+                    html += '</div>'
+                        // Row 3: action_payload full width
+                        + '<div class="text-xs text-gray-400">' + escapeHtml(t.action_payload) + '</div>'
+                        + '</div>';
                 });
                 container.innerHTML = html;
             } catch (e) {
@@ -452,22 +458,13 @@
             event.stopPropagation();
         }
 
-        function toggleTrigger(id, name, el) {
-            // Clicking toggle deactivates
-            tg.showConfirm('Отменить триггер "' + name + '"?', function(confirmed) {
-                if (confirmed) {
-                    doCancelTrigger(id);
-                }
-            });
-        }
-
         function cancelTrigger(id, name) {
             if (openMenuId) {
                 var menuEl = document.getElementById(openMenuId);
                 if (menuEl) menuEl.classList.remove('open');
                 openMenuId = null;
             }
-            tg.showConfirm('Удалить триггер "' + name + '"?', function(confirmed) {
+            tg.showConfirm('Выключить напоминание "' + name + '"?', function(confirmed) {
                 if (confirmed) {
                     doCancelTrigger(id);
                 }
@@ -527,7 +524,6 @@
                 btnEl.innerHTML = '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
                 setTimeout(function() { btnEl.innerHTML = origSvg; }, 1500);
             } catch (e) {
-                // Fallback: try to copy preview text
                 showError('Не удалось скопировать');
             }
         }
@@ -609,6 +605,7 @@
         async function loadMemory() {
             var container = document.getElementById('screen-memory');
             container.innerHTML = spinnerHtml();
+            expandedFactIndices = {};
             try {
                 var data = await api('/api/memory');
                 if (!data) return;
@@ -622,10 +619,11 @@
                 }
                 var html = '<div class="space-y-1">';
                 data.facts.forEach(function(fact, i) {
-                    html += '<div class="flex items-start gap-2 py-2.5 px-3 rounded-md group hover:bg-surface/80 transition-colors duration-150" style="background: #15151b;">'
-                        + '<span class="text-accent font-mono text-sm mt-0.5 flex-shrink-0">&rsaquo;</span>'
-                        + '<span class="flex-1 text-sm text-gray-300 font-mono leading-relaxed">' + escapeHtml(fact) + '</span>'
-                        + '<button class="p-1 text-gray-700 hover:text-red-400 transition-colors duration-150 flex-shrink-0 opacity-0 group-hover:opacity-100" onclick="deleteFact(' + i + ')" style="opacity: 0.3;"'
+                    var cleanFact = fact.replace(/^-\s*/, '');
+                    html += '<div class="flex items-start gap-2 py-2 px-3 rounded-md cursor-pointer transition-colors duration-150 active:bg-surface/60" style="background: #15151b;" onclick="toggleFact(' + i + ')">'
+                        + '<span class="text-accent font-sans text-xs mt-0.5 flex-shrink-0">&rsaquo;</span>'
+                        + '<span id="fact-' + i + '" class="flex-1 text-xs text-gray-300 font-sans leading-relaxed fact-clamped">' + escapeHtml(cleanFact) + '</span>'
+                        + '<button class="p-1 text-gray-700 hover:text-red-400 transition-colors duration-150 flex-shrink-0" onclick="event.stopPropagation(); deleteFact(' + i + ')" style="opacity: 0.3;"'
                         + ' onmouseenter="this.style.opacity=1" onmouseleave="this.style.opacity=0.3">'
                         + '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
                         + '</button>'
@@ -636,6 +634,20 @@
                 container.innerHTML = html;
             } catch (e) {
                 container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        function toggleFact(index) {
+            var el = document.getElementById('fact-' + index);
+            if (!el) return;
+            if (expandedFactIndices[index]) {
+                el.classList.remove('fact-expanded');
+                el.classList.add('fact-clamped');
+                delete expandedFactIndices[index];
+            } else {
+                el.classList.remove('fact-clamped');
+                el.classList.add('fact-expanded');
+                expandedFactIndices[index] = true;
             }
         }
 
@@ -673,67 +685,271 @@
             }
         }
 
-        // ── Settings ────────────────────────────────────
+        // ── Profile ─────────────────────────────────────
 
-        function openSettings() {
-            var overlay = document.getElementById('settings-overlay');
-            overlay.classList.remove('hidden');
-            overlay.classList.add('flex');
-            loadSettingsContent();
-        }
+        async function loadProfile() {
+            var container = document.getElementById('screen-profile');
+            container.innerHTML = spinnerHtml();
 
-        function closeSettings() {
-            var overlay = document.getElementById('settings-overlay');
-            overlay.classList.add('hidden');
-            overlay.classList.remove('flex');
-        }
+            profileTimezoneExpanded = false;
+            profilePersonaExpanded = false;
+            expandedPersonaKey = null;
 
-        function closeSettingsOverlay(e) {
-            if (e.target === document.getElementById('settings-overlay')) {
-                closeSettings();
-            }
-        }
-
-        function loadSettingsContent() {
-            var container = document.getElementById('settings-content');
-            var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
-            container.innerHTML =
-                '<div class="mb-4">'
-                + '<div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Текущая таймзона</div>'
-                + '<div class="text-base font-medium" id="current-tz-display">' + escapeHtml(currentTz) + '</div>'
-                + '</div>'
-                + '<input id="tz-input" class="w-full py-2.5 px-3 text-sm bg-bg border border-border text-white rounded-md outline-none focus:border-accent transition-colors duration-150" placeholder="Например: Europe/Moscow" value="' + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
-                + '<div class="flex flex-wrap gap-2 mt-3">'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
-                + '</div>'
-                + '<button class="w-full py-2.5 mt-4 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveTimezone()">Сохранить</button>';
-        }
-
-        function setTzInput(tz) {
-            document.getElementById('tz-input').value = tz;
-        }
-
-        async function saveTimezone() {
-            var tz = document.getElementById('tz-input').value.trim();
-            if (!tz) {
-                showError('Введите таймзону');
-                return;
-            }
             try {
-                var data = await api('/api/settings/timezone', {
+                // Load personas, triggers, memory, notes in parallel for stats
+                var results = await Promise.all([
+                    api('/api/personas'),
+                    api('/api/triggers'),
+                    api('/api/memory'),
+                    api('/api/notes'),
+                ]);
+                var personasData = results[0];
+                var triggersData = results[1];
+                var memoryData = results[2];
+                var notesData = results[3];
+
+                if (!personasData) return;
+
+                var firstName = (currentUser && currentUser.first_name) || 'User';
+                var currentPersona = personasData.personas.find(function(p) { return p.is_current; });
+                var personaKey = currentPersona ? currentPersona.key : 'marta';
+                var personaEmoji = PERSONA_EMOJIS[personaKey] || '🌸';
+                var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
+
+                var msgCount = (currentUser && (currentUser.total_messages || currentUser.message_count)) || 0;
+                var factCount = memoryData ? memoryData.facts.length : 0;
+                var triggerCount = triggersData ? triggersData.triggers.length : 0;
+                var noteCount = notesData ? notesData.notes.length : 0;
+
+                var html = '';
+
+                // Header: avatar + name + persona emoji + stat
+                html += '<div class="flex items-center gap-4 mb-6">'
+                    + '<img src="' + personaAvatar(personaKey) + '" alt="" class="w-16 h-16 rounded-full object-cover flex-shrink-0 border-2 border-border">'
+                    + '<div class="flex-1 min-w-0">'
+                    + '<div class="flex items-center gap-2">'
+                    + '<span class="text-xl font-bold truncate">' + escapeHtml(firstName) + '</span>'
+                    + '<span class="text-lg">' + personaEmoji + '</span>'
+                    + '</div>'
+                    + '<div class="text-xs text-gray-500 mt-0.5">' + msgCount + ' сообщений</div>'
+                    + '</div>'
+                    + '</div>';
+
+                // Section: Persona
+                html += '<div class="profile-section">'
+                    + '<div class="profile-section-title">Персона</div>'
+                    + '<div id="profile-persona-card" class="bg-surface border border-border rounded-md p-3 cursor-pointer transition-all duration-150 hover:border-accent/50" onclick="toggleProfilePersona()">'
+                    + buildPersonaCardContent(currentPersona, false)
+                    + '</div>'
+                    + '<div id="profile-persona-list" class="hidden mt-2 space-y-2"></div>'
+                    + '</div>';
+
+                // Section: Timezone
+                html += '<div class="profile-section">'
+                    + '<div class="profile-section-title">Часовой пояс</div>'
+                    + '<div id="profile-tz-card" class="bg-surface border border-border rounded-md p-3 cursor-pointer transition-all duration-150 hover:border-accent/50" onclick="toggleProfileTimezone()">'
+                    + '<div class="flex items-center justify-between">'
+                    + '<div>'
+                    + '<div class="text-sm font-medium">' + escapeHtml(currentTz) + '</div>'
+                    + '</div>'
+                    + '<svg class="w-4 h-4 text-gray-500 transition-transform duration-150" id="tz-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
+                    + '</div>'
+                    + '</div>'
+                    + '<div id="profile-tz-picker" class="hidden mt-2 bg-surface border border-border rounded-md p-3">'
+                    + '<input id="tz-search" class="w-full py-2 px-3 text-sm bg-bg border border-border text-white rounded-md outline-none focus:border-accent transition-colors duration-150 mb-3" placeholder="Поиск города или UTC..." oninput="filterTimezones()">'
+                    + '<div id="tz-list-container" class="tz-list"></div>'
+                    + '</div>'
+                    + '</div>';
+
+                // Section: About bot (stats)
+                html += '<div class="profile-section">'
+                    + '<div class="profile-section-title">О боте</div>'
+                    + '<div class="bg-surface border border-border rounded-md p-3">'
+                    + '<div class="grid grid-cols-2 gap-3">'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + factCount + '</div><div class="text-[11px] text-gray-500">фактов</div></div>'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + triggerCount + '</div><div class="text-[11px] text-gray-500">напоминаний</div></div>'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + noteCount + '</div><div class="text-[11px] text-gray-500">заметок</div></div>'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + msgCount + '</div><div class="text-[11px] text-gray-500">сообщений</div></div>'
+                    + '</div>'
+                    + '</div>'
+                    + '</div>';
+
+                container.innerHTML = html;
+
+                // Render timezone list
+                renderTimezoneList('');
+
+                // Store personas data for later use
+                container._personasData = personasData;
+
+            } catch (e) {
+                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        function buildPersonaCardContent(persona, expanded) {
+            if (!persona) return '';
+            var avatarSize = expanded ? 'w-20 h-20' : 'w-12 h-12';
+            var emoji = PERSONA_EMOJIS[persona.key] || '🌸';
+            var descClass = expanded ? '' : 'line-clamp-1';
+            return '<div class="flex items-center gap-3">'
+                + '<img src="' + personaAvatar(persona.key) + '" alt="" class="' + avatarSize + ' rounded-md object-cover flex-shrink-0 transition-all duration-200">'
+                + '<div class="flex-1 min-w-0">'
+                + '<div class="flex items-center gap-1.5">'
+                + '<span class="text-sm font-semibold">' + escapeHtml(persona.name) + '</span>'
+                + '<span>' + emoji + '</span>'
+                + '</div>'
+                + '<div class="text-xs text-gray-400 mt-0.5 ' + descClass + '">' + escapeHtml(persona.description) + '</div>'
+                + '</div>'
+                + '<svg class="w-4 h-4 text-gray-500 flex-shrink-0 transition-transform duration-150' + (expanded ? ' rotate-180' : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
+                + '</div>';
+        }
+
+        function toggleProfilePersona() {
+            var container = document.getElementById('screen-profile');
+            var personasData = container._personasData;
+            if (!personasData) return;
+
+            profilePersonaExpanded = !profilePersonaExpanded;
+            var listEl = document.getElementById('profile-persona-list');
+            var cardEl = document.getElementById('profile-persona-card');
+
+            var currentPersona = personasData.personas.find(function(p) { return p.is_current; });
+
+            if (profilePersonaExpanded) {
+                cardEl.innerHTML = buildPersonaCardContent(currentPersona, true);
+                cardEl.classList.add('border-accent/50');
+                // Build persona list
+                var html = '';
+                personasData.personas.forEach(function(p) {
+                    if (p.is_current) return;
+                    var emoji = PERSONA_EMOJIS[p.key] || '🌸';
+                    var isExpanded = expandedPersonaKey === p.key;
+                    var avatarSize = isExpanded ? 'w-16 h-16' : 'w-10 h-10';
+                    var descClass = isExpanded ? '' : 'line-clamp-1';
+
+                    html += '<div class="bg-surface border border-border rounded-md p-3 cursor-pointer hover:border-accent/50 transition-all duration-150" onclick="handlePersonaTap(\'' + p.key + '\')">'
+                        + '<div class="flex items-center gap-3">'
+                        + '<img src="' + personaAvatar(p.key) + '" alt="" class="' + avatarSize + ' rounded-md object-cover flex-shrink-0 transition-all duration-200">'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="flex items-center gap-1.5">'
+                        + '<span class="text-sm font-semibold">' + escapeHtml(p.name) + '</span>'
+                        + '<span>' + emoji + '</span>'
+                        + '</div>'
+                        + '<div class="text-xs text-gray-400 mt-0.5 ' + descClass + '">' + escapeHtml(p.description) + '</div>'
+                        + '</div>'
+                        + '</div>'
+                        + '</div>';
+                });
+                listEl.innerHTML = html;
+                listEl.classList.remove('hidden');
+            } else {
+                cardEl.innerHTML = buildPersonaCardContent(currentPersona, false);
+                cardEl.classList.remove('border-accent/50');
+                listEl.classList.add('hidden');
+                expandedPersonaKey = null;
+            }
+        }
+
+        function handlePersonaTap(key) {
+            if (expandedPersonaKey === key) {
+                // Second tap — switch persona
+                doSwitchPersona(key);
+            } else {
+                // First tap — expand
+                expandedPersonaKey = key;
+                // Re-render the list to show expanded state
+                toggleProfilePersona();
+                profilePersonaExpanded = false; // toggle back since it will be toggled again
+                toggleProfilePersona();
+            }
+        }
+
+        async function doSwitchPersona(key) {
+            try {
+                var data = await api('/api/personas', {
                     method: 'POST',
-                    body: JSON.stringify({ timezone: tz }),
+                    body: JSON.stringify({ persona: key }),
                 });
                 if (!data) return;
-                currentUser.timezone = data.timezone;
-                document.getElementById('current-tz-display').textContent = data.timezone;
-                tg.showAlert('Таймзона установлена: ' + data.timezone);
+                tg.showAlert('Персона изменена: ' + data.display_name);
+                expandedPersonaKey = null;
+                profilePersonaExpanded = false;
+                loadProfile();
             } catch (e) {
                 showError(e.message);
             }
+        }
+
+        function toggleProfileTimezone() {
+            profileTimezoneExpanded = !profileTimezoneExpanded;
+            var pickerEl = document.getElementById('profile-tz-picker');
+            var chevronEl = document.getElementById('tz-chevron');
+
+            if (profileTimezoneExpanded) {
+                pickerEl.classList.remove('hidden');
+                chevronEl.classList.add('rotate-180');
+            } else {
+                pickerEl.classList.add('hidden');
+                chevronEl.classList.remove('rotate-180');
+            }
+        }
+
+        function renderTimezoneList(filter) {
+            var container = document.getElementById('tz-list-container');
+            if (!container) return;
+            var currentTz = (currentUser && currentUser.timezone) || '';
+            var filterLower = (filter || '').toLowerCase();
+            var html = '';
+
+            TIMEZONE_DATA.forEach(function(group) {
+                var filteredZones = group.zones.filter(function(z) {
+                    if (!filterLower) return true;
+                    return z.city.toLowerCase().indexOf(filterLower) !== -1
+                        || z.offset.toLowerCase().indexOf(filterLower) !== -1
+                        || z.id.toLowerCase().indexOf(filterLower) !== -1;
+                });
+                if (filteredZones.length === 0) return;
+
+                html += '<div class="tz-group-title">' + escapeHtml(group.group) + '</div>';
+                filteredZones.forEach(function(z) {
+                    var isActive = z.id === currentTz;
+                    html += '<div class="tz-item' + (isActive ? ' active' : '') + '" onclick="selectTimezone(\'' + escapeAttr(z.id) + '\')">'
+                        + '<span>' + escapeHtml(z.city) + '</span>'
+                        + '<span class="tz-offset">' + z.offset + '</span>'
+                        + '</div>';
+                });
+            });
+
+            if (!html) {
+                html = '<div class="text-gray-500 text-sm text-center py-4">Ничего не найдено</div>';
+            }
+            container.innerHTML = html;
+        }
+
+        function filterTimezones() {
+            var searchVal = document.getElementById('tz-search').value;
+            renderTimezoneList(searchVal);
+        }
+
+        async function selectTimezone(tzId) {
+            try {
+                var data = await api('/api/settings/timezone', {
+                    method: 'POST',
+                    body: JSON.stringify({ timezone: tzId }),
+                });
+                if (!data) return;
+                currentUser.timezone = data.timezone;
+                tg.showAlert('Часовой пояс: ' + data.timezone);
+                profileTimezoneExpanded = false;
+                loadProfile();
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        function personaAvatar(key) {
+            return 'img/persona/' + encodeURIComponent(key) + '.png';
         }
 
         // ── Utilities ───────────────────────────────────

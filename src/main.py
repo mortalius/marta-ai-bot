@@ -420,7 +420,7 @@ class TelegramAIBot:
             try:
                 await self.application.bot.set_chat_menu_button(
                     menu_button=MenuButtonWebApp(
-                        text="Настройки",
+                        text="✨",
                         web_app=WebAppInfo(url=self.config.webapp_url),
                     )
                 )

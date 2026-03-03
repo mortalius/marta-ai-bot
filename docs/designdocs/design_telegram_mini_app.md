@@ -786,12 +786,14 @@ Single-page app с «Cyber Flat» дизайном. Использует Telegra
 
 Fixed **bottom** tab bar with icons + labels (5 tabs):
 1. **Главная** (Home) — default tab, dashboard view
-2. **Триггеры** (Clock) — trigger management
+2. **Напоминания** (Clock) — trigger/reminder management
 3. **Заметки** (FileText) — notes CRUD
 4. **Память** (Brain) — memory facts
-5. **Персоны** (Users) — persona switcher
+5. **Профиль** (User) — persona switcher, timezone, stats
 
-Active tab: accent colored icon + text + subtle top highlight bar. Header bar at top: "MmmmortAI" bold left, gear icon right (opens settings overlay).
+Active tab: accent colored icon + text + subtle top highlight bar. No header bar — content starts immediately below Telegram's native header.
+
+Menu Button in Telegram: text "✨" (emoji sparkles, static).
 
 #### Screens
 
@@ -799,13 +801,16 @@ Active tab: accent colored icon + text + subtle top highlight bar. Header bar at
 - Greeting: "Привет, {first_name}" + subtitle
 - "Ближайшие события" section: next 1-2 triggers as compact cards with bell icon
 - "Последние заметки" section: latest 2 note previews (clickable → opens note)
-- Quick action chips to navigate to other tabs
+- Quick action chips: "Все напоминания", "Все заметки", "Память" (no "Персоны" button)
 - Loads triggers + notes data in parallel on mount
 
-**Триггеры**:
-- Vertical card list with title, description, colored badges (повтор), calendar date
-- Toggle switch on right (visual — clicking calls cancel with confirmation)
-- Three-dot menu (MoreVertical) for delete action via `tg.showConfirm`
+**Напоминания (formerly Триггеры)**:
+- Vertical card list, new 3-row layout per card:
+  - Row 1: name + "повтор" badge + three-dot menu ⋮ (no toggle switch)
+  - Row 2: calendar date + fire count (small gray text)
+  - Row 3: action_payload full width
+- Three-dot menu → "Выключить" (replaces "Удалить") via `tg.showConfirm`
+- Empty state: "Нет активных напоминаний"
 
 **Заметки**:
 - List view with flat dark cards: title, preview text, date (muted)
@@ -813,33 +818,41 @@ Active tab: accent colored icon + text + subtle top highlight bar. Header bar at
 - Click card → detail view: back button (ChevronLeft), title input, content textarea, save/delete buttons
 
 **Память**:
-- Terminal/log style: entries with `›` prefix in JetBrains Mono font
-- Background `#15151b` (slightly different from card bg)
-- X icon appears on hover/tap for individual fact deletion
-- "Очистить память" subtle text link at bottom (not a big button)
+- Entries with `›` prefix in Inter font (`font-sans`, `text-xs` — not monospace)
+- Leading `- ` stripped from facts on the client via `fact.replace(/^-\s*/, '')`
+- Facts clamped to 2 lines (`-webkit-line-clamp: 2`) by default
+- Tap on a fact toggles expand/collapse (full text vs 2-line clamp)
+- X icon for individual fact deletion
+- "Очистить память" subtle text link at bottom
 
-**Персоны**:
-- Vertical card list with square avatar image (80x80, `object-cover`) left, name + description right
-- Placeholder avatars from `https://i.pravatar.cc/200?img=N`
-- Active persona: accent border + checkmark icon
-- Click to switch (no confirmation needed)
-
-**Настройки** (overlay modal from gear icon):
-- Dark modal overlay (`bg-black/60`)
-- Current timezone display + input + chip shortcuts (Moscow, Kiev, Almaty, US/Eastern)
-- Save button, X close button top-right
+**Профиль (formerly Персоны + Settings)**:
+- Header: persona avatar (64px round) + user first name + persona emoji + message count
+- **Секция "Персона"**: collapsible card showing current persona
+  - First tap on card → expands: larger avatar, full description text, shows list of other personas below
+  - First tap on other persona card → expands that card (larger avatar, full description)
+  - Second tap on expanded persona card → switches to that persona
+- **Секция "Часовой пояс"**: collapsible card showing current timezone
+  - Tap → expands timezone picker with search input + grouped list (~35 zones)
+  - Groups: Популярные, Россия, Европа, Азия, Америка
+  - Search filters by city name, UTC offset, IANA id
+  - Tap on a zone → saves immediately and collapses picker
+- **Секция "О боте"**: 2x2 grid with stats (facts, reminders, notes, messages)
+- No settings overlay — all settings integrated into Profile screen
 
 #### Key Implementation Details
 
 Файл содержит:
 - `<script src="https://cdn.tailwindcss.com">` + custom `tailwind.config` with project colors
 - Google Fonts link for Inter + JetBrains Mono
-- Minimal `<style>` block for animations, toggle switches, and menu popups
+- Minimal `<style>` block for animations, menu popups, fact clamp/expand, profile sections, timezone picker, persona card states
 - `api()` wrapper function (fetch with `X-Init-Data` header)
 - `tg.ready()`, `tg.expand()`
-- Loading screen + access denied screen (restyled in Cyber Flat)
-- All render functions: `loadDashboard`, `loadPersonas`, `loadTriggers`, `loadNotes`, `loadMemory`
-- Settings as overlay modal (not a tab)
+- Loading screen + access denied screen
+- State variables: `expandedPersonaKey`, `expandedFactIndices`, `profileTimezoneExpanded`, `profilePersonaExpanded`
+- Static data: `PERSONA_EMOJIS` (key→emoji map), `TIMEZONE_DATA` (~35 zones in 5 groups)
+- All render functions: `loadDashboard`, `loadProfile`, `loadTriggers`, `loadNotes`, `loadMemory`
+- Profile helpers: `buildPersonaCardContent`, `toggleProfilePersona`, `handlePersonaTap`, `toggleProfileTimezone`, `renderTimezoneList`, `filterTimezones`, `selectTimezone`
+- Memory helpers: `toggleFact` (expand/collapse)
 - Utilities: `escapeHtml`, `escapeAttr`, `formatDate`
 - Confirmation dialogs via `tg.showConfirm` and `tg.showAlert`
 

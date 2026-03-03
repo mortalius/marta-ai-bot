@@ -34,3 +34,8 @@
 - **Ошибка:** Может показаться, что `'unsafe-inline'` в CSP можно убрать, т.к. `<style>` и `<script>` теги не являются inline-атрибутами. Но `onclick="..."` handlers в динамически генерируемом HTML — это inline scripts, они требуют `'unsafe-inline'`.
 - **Правильный подход:** Для single-file SPA с динамическим HTML через `innerHTML` и `onclick` — `'unsafe-inline'` в `script-src` необходим. Убрать можно только при переходе на `addEventListener` + nonce-based CSP.
 - **Контекст:** `src/webapp/routes.py`, `src/webapp/templates/webapp.html`
+
+### API field names: backend vs frontend mismatch
+- **Ошибка:** Backend API (`/webapp/api/me`) возвращает `total_messages`, а фронтенд обращался к `currentUser.message_count`. Поле молча возвращало 0, баг незаметен визуально.
+- **Правильный подход:** При добавлении нового UI, который читает API-данные — сначала проверить точные имена полей в `routes.py`, не полагаться на догадки. Использовать fallback: `currentUser.total_messages || currentUser.message_count`.
+- **Контекст:** `src/webapp/routes.py` (api_me), `src/webapp/templates/webapp.html` (Profile screen)

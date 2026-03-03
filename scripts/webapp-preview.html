@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
     <title>MmmmortAI — Preview</title>
+    <!-- Mock Telegram WebApp API (replaces telegram-web-app.js) -->
     <script>
-        // Mock Telegram WebApp API
         window.Telegram = {
             WebApp: {
                 initData: 'mock_init_data',
@@ -13,7 +13,7 @@
                 expand: function() {},
                 showAlert: function(msg) { alert(msg); },
                 showConfirm: function(msg, cb) { cb(confirm(msg)); },
-                themeParams: {},
+                close: function() {},
             }
         };
     </script>
@@ -43,76 +43,87 @@
     </script>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-
-        /* Preview toolbar */
-        #preview-toolbar {
-            position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
-            background: #1a1a2e; color: #ccc; padding: 8px 16px;
-            display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-            font-family: 'Inter', sans-serif; font-size: 13px;
-            border-bottom: 1px solid #2a2a40;
-        }
-        #preview-toolbar label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
-        #preview-toolbar button {
-            padding: 4px 12px; border-radius: 4px; border: 1px solid #333;
-            background: transparent; color: #ccc; cursor: pointer; font-size: 12px;
-            transition: all 150ms;
-        }
-        #preview-toolbar button:hover { border-color: #818cf8; color: #fff; }
-        #preview-toolbar button.active { background: #818cf8; color: #fff; border-color: #818cf8; }
-
-        #webapp-frame {
-            margin-top: 50px;
-            transition: all 200ms;
-        }
-        #webapp-frame.phone-frame {
-            max-width: 390px; margin-left: auto; margin-right: auto;
-            border: 2px solid #2a2a35; border-radius: 16px;
-            box-shadow: 0 0 40px rgba(0,0,0,0.5);
-            overflow: hidden;
-        }
-
-        /* App styles */
-        body { background: #0F0F13; color: #fff; font-family: 'Inter', sans-serif; min-height: 100vh; overflow-x: hidden; }
+        body { background: #111; color: #fff; font-family: 'Inter', sans-serif; min-height: 100vh; overflow-x: hidden; }
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
         .fade-in { animation: fadeIn 200ms ease-out; }
         .hide-scrollbar::-webkit-scrollbar { display: none; }
         .hide-scrollbar { scrollbar-width: none; }
-        .toggle-track { width: 44px; height: 24px; border-radius: 12px; background: #2a2a35; position: relative; cursor: pointer; transition: background 150ms; flex-shrink: 0; }
-        .toggle-track.active { background: #818cf8; }
-        .toggle-thumb { width: 18px; height: 18px; border-radius: 9px; background: #fff; position: absolute; top: 3px; left: 3px; transition: transform 150ms; }
-        .toggle-track.active .toggle-thumb { transform: translateX(20px); }
         .menu-popup { display: none; position: absolute; right: 0; top: 100%; background: #1A1A20; border: 1px solid #2a2a35; border-radius: 6px; z-index: 50; min-width: 140px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
         .menu-popup.open { display: block; }
         .menu-item { padding: 10px 14px; font-size: 14px; cursor: pointer; transition: background 150ms; display: flex; align-items: center; gap: 8px; }
         .menu-item:hover { background: #2a2a35; }
         .menu-item.danger { color: #ef4444; }
+        .fact-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+        .fact-expanded { display: block; -webkit-line-clamp: unset; overflow: visible; }
+        .profile-section { margin-bottom: 1.25rem; }
+        .profile-section-title { font-size: 11px; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+        .tz-list { max-height: 280px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a2a35 transparent; }
+        .tz-list::-webkit-scrollbar { width: 4px; }
+        .tz-list::-webkit-scrollbar-track { background: transparent; }
+        .tz-list::-webkit-scrollbar-thumb { background: #2a2a35; border-radius: 2px; }
+        .tz-group-title { font-size: 11px; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; padding: 8px 0 4px; }
+        .tz-item { padding: 8px 10px; font-size: 13px; color: #d1d5db; cursor: pointer; border-radius: 6px; transition: background 150ms; display: flex; justify-content: space-between; align-items: center; }
+        .tz-item:hover { background: #1f1f28; }
+        .tz-item.active { color: #818cf8; background: rgba(129,140,248,0.08); }
+        .tz-item .tz-offset { font-size: 11px; color: #6b7280; }
+        .persona-card-collapsed { max-height: 80px; overflow: hidden; transition: max-height 200ms ease, padding 200ms ease; }
+        .persona-card-expanded { max-height: 500px; overflow: visible; transition: max-height 200ms ease, padding 200ms ease; }
+
+        /* ── Preview toolbar ── */
+        #preview-toolbar {
+            position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+            background: #1a1a2e; border-bottom: 1px solid #333;
+            display: flex; align-items: center; gap: 12px;
+            padding: 8px 16px; font-size: 13px; color: #aaa;
+        }
+        #preview-toolbar button {
+            padding: 5px 14px; border-radius: 6px; border: 1px solid #444;
+            background: transparent; color: #ccc; cursor: pointer; font-size: 12px;
+            transition: all 150ms;
+        }
+        #preview-toolbar button:hover { border-color: #818cf8; color: #fff; }
+        #preview-toolbar button.active { background: #818cf8; color: #fff; border-color: #818cf8; }
+        #preview-frame {
+            margin-top: 44px;
+        }
+        #preview-frame.phone-mode {
+            max-width: 390px; margin-left: auto; margin-right: auto;
+            border: 1px solid #333; border-radius: 16px;
+            box-shadow: 0 0 40px rgba(0,0,0,0.5);
+            overflow: hidden; min-height: calc(100vh - 44px);
+            background: #0F0F13;
+        }
     </style>
 </head>
 <body>
     <!-- Preview toolbar -->
     <div id="preview-toolbar">
-        <label>Frame:</label>
-        <button class="active" onclick="setFrame('phone', this)">Phone 390px</button>
-        <button onclick="setFrame('full', this)">Full width</button>
-        <span style="color:#333;">|</span>
-        <label>Preview Mode</label>
-        <span style="font-size:11px; color:#666;">Dark theme is hardcoded in Cyber Flat design</span>
+        <span style="font-weight: 600; color: #818cf8;">MmmmortAI Preview</span>
+        <span style="color: #555;">|</span>
+        <button class="active" onclick="setMode('phone', this)">📱 Phone 390px</button>
+        <button onclick="setMode('full', this)">🖥 Full width</button>
     </div>
 
-    <div id="webapp-frame" class="phone-frame">
-        <!-- Main app (shown immediately, skip loading) -->
-        <div id="app" class="flex flex-col" style="min-height: calc(100vh - 50px);">
-            <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
-                <!-- Header bar -->
-                <div class="flex items-center justify-between px-4 py-3 border-b border-border sticky top-0 bg-bg z-40">
-                    <div class="text-lg font-bold tracking-tight">MmmmortAI</div>
-                    <button onclick="openSettings()" class="p-2 -mr-2 text-gray-400 hover:text-white transition-colors duration-150">
-                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                    </button>
-                </div>
+    <div id="preview-frame" class="phone-mode">
+        <!-- Loading screen (hidden immediately by mock) -->
+        <div id="loading-screen" class="flex flex-col items-center justify-center min-h-screen gap-4" style="display:none;">
+            <div class="w-9 h-9 border-[3px] border-gray-600 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div>
+            <div class="text-gray-400 text-sm">Загрузка...</div>
+        </div>
 
+        <!-- Access denied screen -->
+        <div id="access-denied" class="hidden flex-col items-center justify-center min-h-screen gap-3 px-8 text-center">
+            <svg class="w-12 h-12 text-gray-500 mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <div class="text-xl font-semibold">Доступ закрыт</div>
+            <div class="text-gray-400 text-sm leading-relaxed">Ваш аккаунт не активирован. Обратитесь к администратору для получения доступа.</div>
+        </div>
+
+        <!-- Main app -->
+        <div id="app" class="flex flex-col min-h-screen" style="background: #0F0F13;">
+            <!-- Content area (scrollable, padded for bottom nav) -->
+            <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
+                <!-- Tab screens -->
                 <div id="screen-home" class="tab-screen p-4 fade-in"></div>
                 <div id="screen-triggers" class="tab-screen p-4 fade-in hidden"></div>
                 <div id="screen-notes" class="tab-screen p-4 fade-in hidden">
@@ -120,7 +131,7 @@
                     <div id="note-detail" class="hidden"></div>
                 </div>
                 <div id="screen-memory" class="tab-screen p-4 fade-in hidden"></div>
-                <div id="screen-personas" class="tab-screen p-4 fade-in hidden"></div>
+                <div id="screen-profile" class="tab-screen p-4 fade-in hidden"></div>
             </div>
 
             <!-- Bottom tab bar -->
@@ -133,7 +144,7 @@
                 <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="triggers" onclick="switchTab('triggers')">
                     <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span class="text-[10px]">Триггеры</span>
+                    <span class="text-[10px]">Напоминания</span>
                 </button>
                 <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="notes" onclick="switchTab('notes')">
                     <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
@@ -145,168 +156,241 @@
                     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/><path d="M19 10c1.1 0 2 .9 2 2s-.9 2-2 2"/><path d="M5 10c-1.1 0-2 .9-2 2s.9 2 2 2"/></svg>
                     <span class="text-[10px]">Память</span>
                 </button>
-                <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="personas" onclick="switchTab('personas')">
+                <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="profile" onclick="switchTab('profile')">
                     <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
-                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                    <span class="text-[10px]">Персоны</span>
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    <span class="text-[10px]">Профиль</span>
                 </button>
             </nav>
-        </div>
-
-        <!-- Settings overlay -->
-        <div id="settings-overlay" class="fixed inset-0 bg-black/60 z-[100] hidden items-center justify-center p-4" onclick="closeSettingsOverlay(event)">
-            <div class="bg-surface border border-border rounded-md w-full max-w-sm p-5 relative fade-in" onclick="event.stopPropagation()">
-                <div class="flex items-center justify-between mb-5">
-                    <div class="text-lg font-semibold">Настройки</div>
-                    <button onclick="closeSettings()" class="text-gray-400 hover:text-white transition-colors duration-150 p-1 -mr-1">
-                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                    </button>
-                </div>
-                <div id="settings-content"></div>
-            </div>
         </div>
     </div>
 
     <script>
+        // ── Preview toolbar ──────────────────────────────
+        function setMode(mode, btn) {
+            document.querySelectorAll('#preview-toolbar button').forEach(function(b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            var frame = document.getElementById('preview-frame');
+            if (mode === 'phone') {
+                frame.classList.add('phone-mode');
+            } else {
+                frame.classList.remove('phone-mode');
+            }
+        }
+
+        // ── Mock data ────────────────────────────────────
+
+        var MOCK_USER = {
+            first_name: 'Дмитрий',
+            username: 'dmitriy',
+            persona: 'marta',
+            timezone: 'Europe/Moscow',
+            message_count: 1547,
+        };
+
+        var MOCK_PERSONAS = {
+            personas: [
+                { key: 'marta', name: 'Марта', description: 'Тёплая, дружелюбная, с шармом и характером. Внимательная к собеседнику и готова поддержать.', is_current: true },
+                { key: 'professional', name: 'Профессионал', description: 'Точная, пунктуальная, внимательная к деталям. Решает задачи максимально эффективно, без воды.', is_current: false },
+                { key: 'rebel', name: 'Бунтарка', description: 'Дерзкая, ироничная, с сарказмом и чёрным юмором. Говорит как есть, подкалывает по-доброму.', is_current: false },
+                { key: 'philosopher', name: 'Философ', description: 'Глубокая, рефлексивная, говорит метафорами. Задаёт неудобные вопросы, видит суть.', is_current: false },
+                { key: 'chaos', name: 'Хаос', description: 'Гиперактивная, перескакивает с темы на тему, полна идей. Creative chaos, заряжает энергией.', is_current: false },
+                { key: 'marti', name: 'Марти', description: 'Уверенный, спокойный, конструктивный. Мужской персонаж с самоиронией и деликатным сарказмом.', is_current: false },
+            ]
+        };
+
+        var now = new Date();
+        var tomorrow = new Date(now.getTime() + 86400000);
+        var nextWeek = new Date(now.getTime() + 7 * 86400000);
+        var in3days = new Date(now.getTime() + 3 * 86400000);
+
+        var MOCK_TRIGGERS = {
+            triggers: [
+                { id: 1, name: 'Утренний брифинг', action_payload: 'Погода, курс валют и главные новости дня', is_recurring: true, next_fire_at: tomorrow.toISOString(), fire_count: 42, cron_expression: '0 9 * * *' },
+                { id: 2, name: 'Напомнить про встречу', action_payload: 'Встреча с Алексеем в Zoom в 15:00', is_recurring: false, next_fire_at: in3days.toISOString(), fire_count: 0, cron_expression: null },
+                { id: 3, name: 'Еженедельный отчёт', action_payload: 'Собрать статистику за неделю и отправить', is_recurring: true, next_fire_at: nextWeek.toISOString(), fire_count: 8, cron_expression: '0 18 * * 5' },
+                { id: 4, name: 'Полить цветы', action_payload: 'Не забудь полить фикус и орхидею!', is_recurring: true, next_fire_at: tomorrow.toISOString(), fire_count: 15, cron_expression: '0 10 * * 1,4' },
+            ]
+        };
+
+        var yesterday = new Date(now.getTime() - 86400000);
+        var twoDaysAgo = new Date(now.getTime() - 2 * 86400000);
+        var lastWeek = new Date(now.getTime() - 5 * 86400000);
+        var twoWeeksAgo = new Date(now.getTime() - 12 * 86400000);
+
+        var MOCK_NOTES = {
+            notes: [
+                { id: 1, title: 'Список покупок', preview: 'Молоко, хлеб, авокадо, лосось, лимоны...', updated_at: yesterday.toISOString(), created_at: twoDaysAgo.toISOString(), content: 'Молоко 3.2%\nХлеб бородинский\nАвокадо — 3 шт\nЛосось свежий — 400г\nЛимоны — 4 шт\nРуккола\nПармезан\nОливковое масло extra virgin' },
+                { id: 2, title: 'Идеи для проекта', preview: 'Telegram Mini App с интеграцией памяти...', updated_at: twoDaysAgo.toISOString(), created_at: lastWeek.toISOString(), content: 'Telegram Mini App с интеграцией памяти:\n1. Визуализация графа памяти\n2. Временная шкала эпизодов\n3. Экспорт в Obsidian\n4. Поиск по фактам с фильтрами' },
+                { id: 3, title: 'Рецепт пасты карбонара', preview: 'Гуанчиале 150г, пекорино романо, яйца...', updated_at: lastWeek.toISOString(), created_at: lastWeek.toISOString(), content: 'Ингредиенты:\n- Гуанчиале 150г\n- Пекорино романо 100г\n- 4 желтка + 1 целое яйцо\n- Спагетти 400г\n- Чёрный перец\n\nГуанчиале нарезать, обжарить до хруста. Смешать яйца с сыром. Пасту варить al dente, соединить с гуанчиале, снять с огня, добавить яичную смесь.' },
+                { id: 4, title: 'Книги на лето', preview: 'Стоунер — Джон Уильямс, Щегол...', updated_at: twoWeeksAgo.toISOString(), created_at: twoWeeksAgo.toISOString(), content: '1. Стоунер — Джон Уильямс\n2. Щегол — Донна Тартт\n3. Сёгун — Джеймс Клавелл\n4. Дюна — Фрэнк Герберт\n5. Мастер и Маргарита — Булгаков (перечитать)' },
+                { id: 5, title: 'Фитнес-план', preview: 'Пн — грудь/трицепс, Вт — спина/бицепс...', updated_at: twoWeeksAgo.toISOString(), created_at: twoWeeksAgo.toISOString(), content: 'Пн — грудь/трицепс\nВт — спина/бицепс\nСр — отдых / кардио\nЧт — ноги/плечи\nПт — функциональная тренировка\nСб — бег 5-10 км\nВс — отдых\n\nЦель: 4 тренировки в неделю минимум' },
+            ]
+        };
+
+        var MOCK_MEMORY = {
+            facts: [
+                '- Живёт в Москве, район Хамовники. Рядом с парком Горького.',
+                'Работает backend-разработчиком в финтех-компании, использует Python и Go',
+                '- Любит итальянскую кухню, особенно пасту и ризотто. Готовит сам по выходным',
+                'Есть кот по имени Байт, серый британец, 3 года',
+                '- Увлекается бегом, пробежал полумарафон осенью 2024. Готовится к марафону',
+                'Читает в основном научную фантастику и non-fiction про продуктивность',
+                '- Предпочитает общаться на русском, но свободно владеет английским',
+                'Часовой пояс UTC+3 (Москва). Просыпается обычно в 7:30, ложится около полуночи',
+                '- Планирует отпуск в Японию на осень. Интересуется Токио и Киото',
+                'Слушает lo-fi хип-хоп и джаз во время работы. Любимый артист — Nujabes',
+                '- Не любит когда разговор скатывается в формальности, предпочитает живое общение',
+                'День рождения 15 марта. Водолей по знаку (на границе с Рыбами)',
+            ]
+        };
+
+        // ── Mock API ─────────────────────────────────────
+
+        var _currentPersonaKey = 'marta';
+
+        async function api(path, options) {
+            options = options || {};
+            await new Promise(function(r) { setTimeout(r, 80); });
+
+            if (path === '/api/me') return JSON.parse(JSON.stringify(MOCK_USER));
+
+            if (path === '/api/personas' && (!options.method || options.method === 'GET')) {
+                var data = JSON.parse(JSON.stringify(MOCK_PERSONAS));
+                data.personas.forEach(function(p) { p.is_current = p.key === _currentPersonaKey; });
+                return data;
+            }
+
+            if (path === '/api/personas' && options.method === 'POST') {
+                var body = JSON.parse(options.body);
+                _currentPersonaKey = body.persona;
+                var found = MOCK_PERSONAS.personas.find(function(p) { return p.key === body.persona; });
+                return { display_name: found ? found.name : body.persona };
+            }
+
+            if (path === '/api/triggers' && (!options.method || options.method === 'GET')) {
+                return JSON.parse(JSON.stringify(MOCK_TRIGGERS));
+            }
+
+            if (path.match(/^\/api\/triggers\/\d+$/) && options.method === 'DELETE') {
+                var tId = parseInt(path.split('/').pop());
+                MOCK_TRIGGERS.triggers = MOCK_TRIGGERS.triggers.filter(function(t) { return t.id !== tId; });
+                return { ok: true };
+            }
+
+            if (path === '/api/notes' && (!options.method || options.method === 'GET')) {
+                return JSON.parse(JSON.stringify(MOCK_NOTES));
+            }
+
+            if (path.match(/^\/api\/notes\/\d+$/) && (!options.method || options.method === 'GET')) {
+                var nId = parseInt(path.split('/').pop());
+                var note = MOCK_NOTES.notes.find(function(n) { return n.id === nId; });
+                return note ? JSON.parse(JSON.stringify(note)) : null;
+            }
+
+            if (path.match(/^\/api\/notes\/\d+$/) && options.method === 'PUT') { return { ok: true }; }
+
+            if (path.match(/^\/api\/notes\/\d+$/) && options.method === 'DELETE') {
+                var delNId = parseInt(path.split('/').pop());
+                MOCK_NOTES.notes = MOCK_NOTES.notes.filter(function(n) { return n.id !== delNId; });
+                return { ok: true };
+            }
+
+            if (path === '/api/memory' && (!options.method || options.method === 'GET')) {
+                return JSON.parse(JSON.stringify(MOCK_MEMORY));
+            }
+
+            if (path.match(/^\/api\/memory\/\d+$/) && options.method === 'DELETE') {
+                var idx = parseInt(path.split('/').pop());
+                MOCK_MEMORY.facts.splice(idx, 1);
+                return { ok: true };
+            }
+
+            if (path === '/api/memory' && options.method === 'DELETE') {
+                MOCK_MEMORY.facts = [];
+                return { ok: true };
+            }
+
+            if (path === '/api/settings/timezone' && options.method === 'POST') {
+                var tzBody = JSON.parse(options.body);
+                MOCK_USER.timezone = tzBody.timezone;
+                return { timezone: tzBody.timezone };
+            }
+
+            console.warn('Mock API: unhandled path', path, options.method);
+            return {};
+        }
+
+        // ── App code (mirror of webapp.html) ─────────────
+
         var tg = window.Telegram.WebApp;
         var initData = tg.initData;
 
         var currentUser = null;
         var currentTab = 'home';
         var currentNoteId = null;
-        var triggersData = null;
-        var notesData = null;
         var openMenuId = null;
+        var expandedPersonaKey = null;
+        var expandedFactIndices = {};
+        var profileTimezoneExpanded = false;
+        var profilePersonaExpanded = false;
 
-        // ── Mock data ───────────────────────────────────
-
-        var MOCK_USER = {
-            user_id: 123456,
-            username: 'mortalius',
-            first_name: 'Алексей',
-            persona: 'marta',
-            timezone: 'Europe/Moscow',
-            total_messages: 1842,
+        var PERSONA_EMOJIS = {
+            marta: '🌸',
+            professional: '💼',
+            rebel: '🔥',
+            philosopher: '🦉',
+            chaos: '⚡',
+            marti: '🎩',
         };
 
-        var MOCK_PERSONAS = {
-            personas: [
-                { key: 'marta', name: 'Марта', description: 'Дружелюбная и заботливая ассистентка с чувством юмора, всегда готова помочь и поддержать.', is_current: true },
-                { key: 'professional', name: 'Профессионал', description: 'Строгий деловой стиль, чёткие формулировки, фокус на продуктивности и результатах.', is_current: false },
-                { key: 'rebel', name: 'Бунтарь', description: 'Дерзкая и провокационная натура, говорит как есть и не боится вызовов.', is_current: false },
-                { key: 'philosopher', name: 'Философ', description: 'Глубокомысленный и рефлексивный, каждый ответ — маленькое размышление о жизни.', is_current: false },
-                { key: 'chaos', name: 'Хаос', description: 'Непредсказуемый и креативный — никогда не знаешь, что скажет в следующий момент.', is_current: false },
-            ],
-            current: 'marta',
-        };
-
-        var now = new Date();
-        var MOCK_TRIGGERS = {
-            triggers: [
-                { id: 1, name: 'Утреннее приветствие', action_type: 'message', action_payload: 'Доброе утро! Расскажи план на день и мотивирующую цитату.', cron_expression: '0 8 * * *', next_fire_at: new Date(now.getTime() + 3600000 * 14).toISOString(), fire_count: 47, is_recurring: true },
-                { id: 2, name: 'Напоминание о воде', action_type: 'message', action_payload: 'Пора выпить стакан воды! Ты сегодня уже пил достаточно?', cron_expression: '0 */2 9-21 * *', next_fire_at: new Date(now.getTime() + 3600000 * 1.5).toISOString(), fire_count: 156, is_recurring: true },
-                { id: 3, name: 'Вечерний дайджест', action_type: 'message', action_payload: 'Подведи итоги дня: что сделано, что перенесено на завтра.', cron_expression: '0 21 * * *', next_fire_at: new Date(now.getTime() + 3600000 * 8).toISOString(), fire_count: 23, is_recurring: true },
-                { id: 4, name: 'Проверка PR', action_type: 'message', action_payload: 'Проверить открытые pull requests в репозитории и напомнить о review.', cron_expression: null, next_fire_at: new Date(now.getTime() + 3600000 * 26).toISOString(), fire_count: 0, is_recurring: false },
-            ],
-        };
-
-        var MOCK_NOTES = {
-            notes: [
-                { id: 1, title: 'Идеи для проекта MartaBot', preview: 'Добавить голосовые команды, интеграцию с календарём Google, умные напоминания на основе контекста разговора...', updated_at: new Date(now.getTime() - 86400000 * 1).toISOString() },
-                { id: 2, title: 'Рецепт: Том Ям', preview: 'Ингредиенты: кокосовое молоко, креветки, грибы шиитаке, лемонграсс, галангал, лайм, чили...', updated_at: new Date(now.getTime() - 86400000 * 3).toISOString() },
-                { id: 3, title: 'Книги на прочтение', preview: 'Designing Data-Intensive Applications, Atomic Habits, Thinking Fast and Slow, The Pragmatic Programmer...', updated_at: new Date(now.getTime() - 86400000 * 5).toISOString() },
-                { id: 4, title: 'Конфигурация сервера', preview: 'PostgreSQL: max_connections=200, shared_buffers=4GB, work_mem=64MB. Nginx: worker_processes auto...', updated_at: new Date(now.getTime() - 86400000 * 8).toISOString() },
-                { id: 5, title: 'План тренировок', preview: 'Пн: грудь+трицепс, Вт: спина+бицепс, Ср: отдых, Чт: ноги+плечи, Пт: кардио 40 мин...', updated_at: new Date(now.getTime() - 86400000 * 12).toISOString() },
-            ],
-        };
-
-        var MOCK_NOTE_DETAILS = {
-            1: { id: 1, title: 'Идеи для проекта MartaBot', content: 'Добавить голосовые команды, интеграцию с календарём Google, умные напоминания на основе контекста разговора.\n\nТакже стоит подумать о:\n- Мультимодальный ввод (фото + текст)\n- Интеграция с Notion для заметок\n- Автоматическое тегирование заметок по темам\n- Экспорт истории чата в PDF', created_at: new Date(now.getTime() - 86400000 * 14).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 1).toISOString() },
-            2: { id: 2, title: 'Рецепт: Том Ям', content: 'Ингредиенты:\n- Кокосовое молоко — 400 мл\n- Креветки — 300 г\n- Грибы шиитаке — 150 г\n- Лемонграсс — 2 стебля\n- Галангал — 3 см\n- Лайм — 2 шт\n- Чили — по вкусу\n- Рыбный соус — 2 ст.л.\n- Кинза — пучок\n\nГотовить 20 минут, подавать горячим.', created_at: new Date(now.getTime() - 86400000 * 10).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 3).toISOString() },
-            3: { id: 3, title: 'Книги на прочтение', content: '1. Designing Data-Intensive Applications — Kleppmann\n2. Atomic Habits — James Clear\n3. Thinking Fast and Slow — Kahneman\n4. The Pragmatic Programmer — Thomas & Hunt\n5. Staff Engineer — Larson\n6. System Design Interview — Alex Xu', created_at: new Date(now.getTime() - 86400000 * 20).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 5).toISOString() },
-            4: { id: 4, title: 'Конфигурация сервера', content: 'PostgreSQL:\n  max_connections = 200\n  shared_buffers = 4GB\n  work_mem = 64MB\n  effective_cache_size = 12GB\n\nNginx:\n  worker_processes auto\n  worker_connections 2048\n  keepalive_timeout 65', created_at: new Date(now.getTime() - 86400000 * 30).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 8).toISOString() },
-            5: { id: 5, title: 'План тренировок', content: 'Пн: грудь + трицепс\nВт: спина + бицепс\nСр: отдых / растяжка\nЧт: ноги + плечи\nПт: кардио 40 мин + пресс\nСб: активный отдых (плавание/велосипед)\nВс: полный отдых', created_at: new Date(now.getTime() - 86400000 * 25).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 12).toISOString() },
-        };
-
-        var MOCK_MEMORY = {
-            facts: [
-                'Работает разработчиком, Python и TypeScript — основные языки',
-                'Живёт в Москве, часовой пояс Europe/Moscow',
-                'Предпочитает uv вместо pip для управления зависимостями Python',
-                'Использует neovim как основной редактор, иногда VS Code',
-                'Есть кот по имени Байт, рыжий, 3 года',
-                'Любит японскую кухню, особенно рамен и суши',
-                'Бегает по утрам 3 раза в неделю, готовится к полумарафону',
-                'Читает книги по системному дизайну и психологии',
-                'Слушает lo-fi и пост-рок во время работы',
-                'Пьёт кофе только до обеда, после — зелёный чай',
-                'Играет в настольные игры по выходным с друзьями',
-                'Планирует переехать на удалёнку и путешествовать',
-            ],
-            count: 12,
-            updated_at: new Date(now.getTime() - 3600000 * 4).toISOString(),
-        };
-
-        // ── Mock API ────────────────────────────────────
-
-        async function api(path, options) {
-            options = options || {};
-            var method = options.method || 'GET';
-
-            // Simulate small network delay
-            await new Promise(function(r) { setTimeout(r, 80); });
-
-            if (path === '/api/me') return MOCK_USER;
-            if (path === '/api/personas' && method === 'GET') return MOCK_PERSONAS;
-            if (path === '/api/personas' && method === 'POST') {
-                var body = JSON.parse(options.body);
-                MOCK_PERSONAS.personas.forEach(function(p) {
-                    p.is_current = p.key === body.persona;
-                });
-                MOCK_PERSONAS.current = body.persona;
-                MOCK_USER.persona = body.persona;
-                var found = MOCK_PERSONAS.personas.find(function(p) { return p.key === body.persona; });
-                return { ok: true, old_persona: 'marta', new_persona: body.persona, display_name: found ? found.name : body.persona };
-            }
-            if (path === '/api/triggers' && method === 'GET') return MOCK_TRIGGERS;
-            if (path.match(/\/api\/triggers\/\d+/) && method === 'DELETE') {
-                var tId = parseInt(path.split('/').pop());
-                MOCK_TRIGGERS.triggers = MOCK_TRIGGERS.triggers.filter(function(t) { return t.id !== tId; });
-                return { ok: true, id: tId };
-            }
-            if (path === '/api/notes' && method === 'GET') return MOCK_NOTES;
-            if (path.match(/\/api\/notes\/\d+$/) && method === 'GET') {
-                var nId = parseInt(path.split('/').pop());
-                return MOCK_NOTE_DETAILS[nId] || { error: 'Not found' };
-            }
-            if (path.match(/\/api\/notes\/\d+$/) && method === 'PUT') {
-                return { ok: true };
-            }
-            if (path.match(/\/api\/notes\/\d+$/) && method === 'DELETE') {
-                var delId = parseInt(path.split('/').pop());
-                MOCK_NOTES.notes = MOCK_NOTES.notes.filter(function(n) { return n.id !== delId; });
-                delete MOCK_NOTE_DETAILS[delId];
-                return { ok: true };
-            }
-            if (path === '/api/memory' && method === 'GET') return MOCK_MEMORY;
-            if (path.match(/\/api\/memory\/\d+/) && method === 'DELETE') {
-                var fIdx = parseInt(path.split('/').pop());
-                MOCK_MEMORY.facts.splice(fIdx, 1);
-                MOCK_MEMORY.count = MOCK_MEMORY.facts.length;
-                return { ok: true, remaining: MOCK_MEMORY.facts.length };
-            }
-            if (path === '/api/memory' && method === 'DELETE') {
-                MOCK_MEMORY.facts = [];
-                MOCK_MEMORY.count = 0;
-                return { ok: true };
-            }
-            if (path === '/api/settings/timezone' && method === 'POST') {
-                var tzBody = JSON.parse(options.body);
-                MOCK_USER.timezone = tzBody.timezone;
-                return { ok: true, timezone: tzBody.timezone };
-            }
-            return {};
-        }
+        var TIMEZONE_DATA = [
+            { group: 'Популярные', zones: [
+                { id: 'Europe/Moscow', city: 'Москва', offset: 'UTC+3' },
+                { id: 'Europe/Kiev', city: 'Киев', offset: 'UTC+2' },
+                { id: 'Europe/London', city: 'Лондон', offset: 'UTC+0' },
+                { id: 'US/Eastern', city: 'Нью-Йорк', offset: 'UTC-5' },
+                { id: 'US/Pacific', city: 'Лос-Анджелес', offset: 'UTC-8' },
+            ]},
+            { group: 'Россия', zones: [
+                { id: 'Europe/Kaliningrad', city: 'Калининград', offset: 'UTC+2' },
+                { id: 'Europe/Moscow', city: 'Москва', offset: 'UTC+3' },
+                { id: 'Europe/Samara', city: 'Самара', offset: 'UTC+4' },
+                { id: 'Asia/Yekaterinburg', city: 'Екатеринбург', offset: 'UTC+5' },
+                { id: 'Asia/Omsk', city: 'Омск', offset: 'UTC+6' },
+                { id: 'Asia/Krasnoyarsk', city: 'Красноярск', offset: 'UTC+7' },
+                { id: 'Asia/Irkutsk', city: 'Иркутск', offset: 'UTC+8' },
+                { id: 'Asia/Yakutsk', city: 'Якутск', offset: 'UTC+9' },
+                { id: 'Asia/Vladivostok', city: 'Владивосток', offset: 'UTC+10' },
+                { id: 'Asia/Kamchatka', city: 'Камчатка', offset: 'UTC+12' },
+            ]},
+            { group: 'Европа', zones: [
+                { id: 'Europe/London', city: 'Лондон', offset: 'UTC+0' },
+                { id: 'Europe/Berlin', city: 'Берлин', offset: 'UTC+1' },
+                { id: 'Europe/Paris', city: 'Париж', offset: 'UTC+1' },
+                { id: 'Europe/Rome', city: 'Рим', offset: 'UTC+1' },
+                { id: 'Europe/Warsaw', city: 'Варшава', offset: 'UTC+1' },
+                { id: 'Europe/Helsinki', city: 'Хельсинки', offset: 'UTC+2' },
+                { id: 'Europe/Bucharest', city: 'Бухарест', offset: 'UTC+2' },
+                { id: 'Europe/Istanbul', city: 'Стамбул', offset: 'UTC+3' },
+            ]},
+            { group: 'Азия', zones: [
+                { id: 'Asia/Dubai', city: 'Дубай', offset: 'UTC+4' },
+                { id: 'Asia/Almaty', city: 'Алматы', offset: 'UTC+6' },
+                { id: 'Asia/Bangkok', city: 'Бангкок', offset: 'UTC+7' },
+                { id: 'Asia/Singapore', city: 'Сингапур', offset: 'UTC+8' },
+                { id: 'Asia/Tokyo', city: 'Токио', offset: 'UTC+9' },
+                { id: 'Asia/Seoul', city: 'Сеул', offset: 'UTC+9' },
+            ]},
+            { group: 'Америка', zones: [
+                { id: 'US/Eastern', city: 'Нью-Йорк', offset: 'UTC-5' },
+                { id: 'US/Central', city: 'Чикаго', offset: 'UTC-6' },
+                { id: 'US/Mountain', city: 'Денвер', offset: 'UTC-7' },
+                { id: 'US/Pacific', city: 'Лос-Анджелес', offset: 'UTC-8' },
+                { id: 'America/Sao_Paulo', city: 'Сан-Паулу', offset: 'UTC-3' },
+                { id: 'America/Argentina/Buenos_Aires', city: 'Буэнос-Айрес', offset: 'UTC-3' },
+            ]},
+        ];
 
         function showError(msg) { tg.showAlert(msg); }
 
@@ -314,27 +398,16 @@
             return '<div class="flex justify-center py-12"><div class="w-7 h-7 border-[3px] border-gray-700 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div></div>';
         }
 
-        // ── Preview toolbar ─────────────────────────────
-
-        function setFrame(mode, btn) {
-            var frame = document.getElementById('webapp-frame');
-            document.querySelectorAll('#preview-toolbar button').forEach(function(b) { b.classList.remove('active'); });
-            btn.classList.add('active');
-            if (mode === 'phone') {
-                frame.classList.add('phone-frame');
-            } else {
-                frame.classList.remove('phone-frame');
-            }
-        }
-
-        // ── Init ────────────────────────────────────────
-
         tg.ready();
         tg.expand();
 
-        currentUser = MOCK_USER;
+        async function init() {
+            currentUser = await api('/api/me');
+            switchTab('home');
+        }
 
-        // Close any open menus on body click
+        init();
+
         document.addEventListener('click', function() {
             if (openMenuId) {
                 var el = document.getElementById(openMenuId);
@@ -342,9 +415,6 @@
                 openMenuId = null;
             }
         });
-
-        // Start on home tab
-        switchTab('home');
 
         // ── Tab switching ───────────────────────────────
 
@@ -356,32 +426,37 @@
                 btn.classList.toggle('text-gray-500', !isActive);
                 btn.querySelector('.tab-indicator').style.opacity = isActive ? '1' : '0';
             });
-            document.querySelectorAll('.tab-screen').forEach(function(el) { el.classList.add('hidden'); });
-            document.getElementById('screen-' + tab).classList.remove('hidden');
+            document.querySelectorAll('.tab-screen').forEach(function(el) {
+                el.classList.add('hidden');
+            });
+            var screen = document.getElementById('screen-' + tab);
+            screen.classList.remove('hidden');
 
             if (tab === 'notes') {
                 currentNoteId = null;
                 document.getElementById('notes-list').style.display = '';
                 document.getElementById('note-detail').classList.add('hidden');
             }
+
             loadTab(tab);
         }
 
         function loadTab(tab) {
             switch (tab) {
                 case 'home': loadDashboard(); break;
-                case 'personas': loadPersonas(); break;
+                case 'profile': loadProfile(); break;
                 case 'triggers': loadTriggers(); break;
                 case 'notes': loadNotes(); break;
                 case 'memory': loadMemory(); break;
             }
         }
 
-        // ── Dashboard ───────────────────────────────────
+        // ── Dashboard (Home) ────────────────────────────
 
         async function loadDashboard() {
             var container = document.getElementById('screen-home');
             var firstName = (currentUser && currentUser.first_name) || 'User';
+
             container.innerHTML =
                 '<div class="mb-6">'
                 + '<h1 class="text-2xl font-bold mb-1">Привет, ' + escapeHtml(firstName) + '</h1>'
@@ -400,121 +475,120 @@
                 + '<div id="dash-notes-content">' + spinnerHtml() + '</div>'
                 + '</div>'
                 + '<div class="flex gap-2 flex-wrap">'
-                + '<button onclick="switchTab(\'triggers\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все триггеры</button>'
+                + '<button onclick="switchTab(\'triggers\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все напоминания</button>'
                 + '<button onclick="switchTab(\'notes\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все заметки</button>'
                 + '<button onclick="switchTab(\'memory\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Память</button>'
-                + '<button onclick="switchTab(\'personas\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Персоны</button>'
                 + '</div>';
+
             loadDashTriggers();
             loadDashNotes();
         }
 
         async function loadDashTriggers() {
             var el = document.getElementById('dash-triggers-content');
-            var data = await api('/api/triggers');
-            if (data.triggers.length === 0) { el.innerHTML = '<p class="text-gray-500 text-sm">Нет активных триггеров</p>'; return; }
-            var html = '';
-            data.triggers.slice(0, 2).forEach(function(t) {
-                html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 flex items-center gap-3">'
-                    + '<div class="w-8 h-8 rounded-md bg-accent/10 flex items-center justify-center flex-shrink-0">'
-                    + '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
-                    + '</div>'
-                    + '<div class="flex-1 min-w-0">'
-                    + '<div class="text-sm font-medium truncate">' + escapeHtml(t.name) + '</div>'
-                    + '<div class="text-xs text-gray-500">' + (t.next_fire_at ? formatDate(t.next_fire_at) : '') + '</div>'
-                    + '</div>'
-                    + (t.is_recurring ? '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>' : '')
-                    + '</div>';
-            });
-            el.innerHTML = html;
+            try {
+                var data = await api('/api/triggers');
+                if (!data) return;
+                if (data.triggers.length === 0) {
+                    el.innerHTML = '<p class="text-gray-500 text-sm">Нет активных напоминаний</p>';
+                    return;
+                }
+                var html = '';
+                var shown = data.triggers.slice(0, 2);
+                shown.forEach(function(t) {
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 flex items-center gap-3">'
+                        + '<div class="w-8 h-8 rounded-md bg-accent/10 flex items-center justify-center flex-shrink-0">'
+                        + '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
+                        + '</div>'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="text-sm font-medium truncate">' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-xs text-gray-500">' + (t.next_fire_at ? formatDate(t.next_fire_at) : '') + '</div>'
+                        + '</div>'
+                        + (t.is_recurring ? '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>' : '')
+                        + '</div>';
+                });
+                el.innerHTML = html;
+            } catch (e) {
+                el.innerHTML = '<p class="text-red-400 text-sm">' + escapeHtml(e.message) + '</p>';
+            }
         }
 
         async function loadDashNotes() {
             var el = document.getElementById('dash-notes-content');
-            var data = await api('/api/notes');
-            if (data.notes.length === 0) { el.innerHTML = '<p class="text-gray-500 text-sm">Нет заметок</p>'; return; }
-            var html = '';
-            data.notes.slice(0, 2).forEach(function(n) {
-                html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 cursor-pointer hover:border-accent/50 transition-colors duration-150" onclick="switchTab(\'notes\'); setTimeout(function(){ openNote(' + n.id + '); }, 100);">'
-                    + '<div class="text-sm font-medium mb-0.5">' + escapeHtml(n.title) + '</div>'
-                    + '<div class="text-xs text-gray-500 truncate">' + escapeHtml(n.preview) + '</div>'
-                    + '</div>';
-            });
-            el.innerHTML = html;
-        }
-
-        // ── Personas ────────────────────────────────────
-
-        function personaAvatar(key) {
-            return '../src/ai/personas/' + encodeURIComponent(key) + '_512.png';
-        }
-
-        async function loadPersonas() {
-            var container = document.getElementById('screen-personas');
-            container.innerHTML = spinnerHtml();
-            var data = await api('/api/personas');
-            var html = '';
-            data.personas.forEach(function(p) {
-                var isCurrent = p.is_current;
-                var avatarUrl = personaAvatar(p.key);
-                html += '<div class="bg-surface border ' + (isCurrent ? 'border-accent' : 'border-border') + ' rounded-md p-3 mb-3 flex items-center gap-3 cursor-pointer hover:border-accent/60 transition-all duration-150" onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
-                    + '<img src="' + avatarUrl + '" alt="" class="w-16 h-16 rounded-md object-cover flex-shrink-0">'
-                    + '<div class="flex-1 min-w-0">'
-                    + '<div class="text-sm font-semibold">' + escapeHtml(p.name) + '</div>'
-                    + '<div class="text-xs text-gray-400 mt-0.5 line-clamp-2">' + escapeHtml(p.description) + '</div>'
-                    + '</div>';
-                if (isCurrent) {
-                    html += '<svg class="w-5 h-5 text-accent flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+            try {
+                var data = await api('/api/notes');
+                if (!data) return;
+                if (data.notes.length === 0) {
+                    el.innerHTML = '<p class="text-gray-500 text-sm">Нет заметок</p>';
+                    return;
                 }
-                html += '</div>';
-            });
-            container.innerHTML = html;
+                var html = '';
+                var shown = data.notes.slice(0, 2);
+                shown.forEach(function(n) {
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 cursor-pointer hover:border-accent/50 transition-colors duration-150" onclick="switchTab(\'notes\'); setTimeout(function(){ openNote(' + n.id + '); }, 100);">'
+                        + '<div class="text-sm font-medium mb-0.5">' + escapeHtml(n.title) + '</div>'
+                        + '<div class="text-xs text-gray-500 truncate">' + escapeHtml(n.preview) + '</div>'
+                        + '</div>';
+                });
+                el.innerHTML = html;
+            } catch (e) {
+                el.innerHTML = '<p class="text-red-400 text-sm">' + escapeHtml(e.message) + '</p>';
+            }
         }
 
-        async function selectPersona(key, isCurrent) {
-            if (isCurrent) return;
-            var data = await api('/api/personas', { method: 'POST', body: JSON.stringify({ persona: key }) });
-            tg.showAlert('Персона изменена: ' + data.display_name);
-            loadPersonas();
-        }
-
-        // ── Triggers ────────────────────────────────────
+        // ── Triggers (Напоминания) ──────────────────────
 
         async function loadTriggers() {
             var container = document.getElementById('screen-triggers');
             container.innerHTML = spinnerHtml();
-            var data = await api('/api/triggers');
-            if (data.triggers.length === 0) {
-                container.innerHTML = '<div class="text-center py-16"><svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><p class="text-gray-500 text-sm">Нет активных триггеров.<br>Создайте через чат с Мартой!</p></div>';
-                return;
-            }
-            var html = '';
-            data.triggers.forEach(function(t) {
-                html += '<div class="bg-surface border border-border rounded-md p-3 mb-3">'
-                    + '<div class="flex items-start gap-3">'
-                    + '<div class="flex-1 min-w-0">'
-                    + '<div class="flex items-center gap-2 mb-1">'
-                    + '<span class="text-sm font-medium">' + escapeHtml(t.name) + '</span>';
-                if (t.is_recurring) html += '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>';
-                html += '</div><div class="text-xs text-gray-400 mb-1.5">' + escapeHtml(t.action_payload) + '</div>'
-                    + '<div class="flex items-center gap-3 text-[11px] text-gray-500">';
-                if (t.next_fire_at) {
-                    html += '<span class="flex items-center gap-1"><svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>' + formatDate(t.next_fire_at) + '</span>';
+            try {
+                var data = await api('/api/triggers');
+                if (!data) return;
+                if (data.triggers.length === 0) {
+                    container.innerHTML =
+                        '<div class="text-center py-16">'
+                        + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
+                        + '<p class="text-gray-500 text-sm">Нет активных напоминаний.<br>Создайте через чат с Мартой!</p>'
+                        + '</div>';
+                    return;
                 }
-                if (t.fire_count > 0) html += '<span>Сработал: ' + t.fire_count + '</span>';
-                html += '</div></div>'
-                    + '<div class="flex items-center gap-2 flex-shrink-0">'
-                    + '<div class="toggle-track active" onclick="event.stopPropagation(); toggleTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\', this)"><div class="toggle-thumb"></div></div>'
-                    + '<div class="relative">'
-                    + '<button class="p-1 text-gray-500 hover:text-white transition-colors duration-150" onclick="event.stopPropagation(); toggleMenu(\'menu-trigger-' + t.id + '\')">'
-                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>'
-                    + '</button>'
-                    + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
-                    + '<div class="menu-item danger" onclick="event.stopPropagation(); cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
-                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
-                    + 'Удалить</div></div></div></div></div></div>';
-            });
-            container.innerHTML = html;
+                var html = '';
+                data.triggers.forEach(function(t) {
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-3">'
+                        + '<div class="flex items-center gap-2 mb-1.5">'
+                        + '<span class="text-sm font-medium flex-1 truncate">' + escapeHtml(t.name) + '</span>';
+                    if (t.is_recurring) {
+                        html += '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded flex-shrink-0">повтор</span>';
+                    }
+                    html += '<div class="relative flex-shrink-0">'
+                        + '<button class="p-1 text-gray-500 hover:text-white transition-colors duration-150" onclick="event.stopPropagation(); toggleMenu(\'menu-trigger-' + t.id + '\')">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>'
+                        + '</button>'
+                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
+                        + '<div class="menu-item danger" onclick="event.stopPropagation(); cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>'
+                        + 'Выключить'
+                        + '</div></div>'
+                        + '</div>'
+                        + '</div>'
+                        + '<div class="flex items-center gap-3 text-[11px] text-gray-500 mb-1.5">';
+                    if (t.next_fire_at) {
+                        html += '<span class="flex items-center gap-1">'
+                            + '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'
+                            + formatDate(t.next_fire_at)
+                            + '</span>';
+                    }
+                    if (t.fire_count > 0) {
+                        html += '<span>Сработал: ' + t.fire_count + '</span>';
+                    }
+                    html += '</div>'
+                        + '<div class="text-xs text-gray-400">' + escapeHtml(t.action_payload) + '</div>'
+                        + '</div>';
+                });
+                container.innerHTML = html;
+            } catch (e) {
+                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
+            }
         }
 
         function toggleMenu(menuId) {
@@ -528,22 +602,19 @@
             event.stopPropagation();
         }
 
-        function toggleTrigger(id, name, el) {
-            tg.showConfirm('Отменить триггер "' + name + '"?', function(confirmed) {
-                if (confirmed) doCancelTrigger(id);
-            });
-        }
-
         function cancelTrigger(id, name) {
-            if (openMenuId) { var m = document.getElementById(openMenuId); if (m) m.classList.remove('open'); openMenuId = null; }
-            tg.showConfirm('Удалить триггер "' + name + '"?', function(confirmed) {
+            if (openMenuId) {
+                var menuEl = document.getElementById(openMenuId);
+                if (menuEl) menuEl.classList.remove('open');
+                openMenuId = null;
+            }
+            tg.showConfirm('Выключить напоминание "' + name + '"?', function(confirmed) {
                 if (confirmed) doCancelTrigger(id);
             });
         }
 
         async function doCancelTrigger(id) {
-            await api('/api/triggers/' + id, { method: 'DELETE' });
-            loadTriggers();
+            try { await api('/api/triggers/' + id, { method: 'DELETE' }); loadTriggers(); } catch (e) { showError(e.message); }
         }
 
         // ── Notes ───────────────────────────────────────
@@ -552,54 +623,71 @@
             var listContainer = document.getElementById('notes-list');
             if (currentNoteId) return;
             listContainer.innerHTML = spinnerHtml();
-            var data = await api('/api/notes');
-            if (data.notes.length === 0) {
-                listContainer.innerHTML = '<div class="text-center py-16"><svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><p class="text-gray-500 text-sm">Нет заметок.<br>Попросите Марту сохранить заметку в чате!</p></div>';
-                return;
+            try {
+                var data = await api('/api/notes');
+                if (!data) return;
+                if (data.notes.length === 0) {
+                    listContainer.innerHTML =
+                        '<div class="text-center py-16">'
+                        + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'
+                        + '<p class="text-gray-500 text-sm">Нет заметок.<br>Попросите Марту сохранить заметку в чате!</p>'
+                        + '</div>';
+                    return;
+                }
+                var html = '';
+                data.notes.forEach(function(n) {
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-3 cursor-pointer hover:border-accent/50 transition-colors duration-150 relative group" onclick="openNote(' + n.id + ')">'
+                        + '<button class="absolute top-2 right-2 p-1.5 text-gray-600 hover:text-accent transition-colors duration-150 opacity-70 hover:opacity-100" onclick="event.stopPropagation(); copyNotePreview(' + n.id + ', this)" title="Скопировать">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+                        + '</button>'
+                        + '<div class="text-sm font-medium mb-1 pr-8">' + escapeHtml(n.title) + '</div>'
+                        + '<div class="text-xs text-gray-400 truncate pr-8">' + escapeHtml(n.preview) + '</div>'
+                        + '<div class="text-[11px] text-gray-600 mt-2">' + formatDate(n.updated_at) + '</div>'
+                        + '</div>';
+                });
+                listContainer.innerHTML = html;
+            } catch (e) {
+                listContainer.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
             }
-            var html = '';
-            data.notes.forEach(function(n) {
-                html += '<div class="bg-surface border border-border rounded-md p-3 mb-3 cursor-pointer hover:border-accent/50 transition-colors duration-150 relative group" onclick="openNote(' + n.id + ')">'
-                    + '<button class="absolute top-2 right-2 p-1.5 text-gray-600 hover:text-accent transition-colors duration-150 opacity-70 hover:opacity-100" onclick="event.stopPropagation(); copyNotePreview(' + n.id + ', this)" title="Скопировать">'
-                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
-                    + '</button>'
-                    + '<div class="text-sm font-medium mb-1 pr-8">' + escapeHtml(n.title) + '</div>'
-                    + '<div class="text-xs text-gray-400 truncate pr-8">' + escapeHtml(n.preview) + '</div>'
-                    + '<div class="text-[11px] text-gray-600 mt-2">' + formatDate(n.updated_at) + '</div>'
-                    + '</div>';
-            });
-            listContainer.innerHTML = html;
         }
 
         async function copyNotePreview(id, btnEl) {
             try {
                 var note = await api('/api/notes/' + id);
+                if (!note) return;
                 await navigator.clipboard.writeText(note.content || '');
                 var origSvg = btnEl.innerHTML;
-                btnEl.innerHTML = '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>';
+                btnEl.innerHTML = '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
                 setTimeout(function() { btnEl.innerHTML = origSvg; }, 1500);
-            } catch (e) {
-                showError('Не удалось скопировать');
-            }
+            } catch (e) { showError('Не удалось скопировать'); }
         }
 
         async function openNote(id) {
             currentNoteId = id;
-            document.getElementById('notes-list').style.display = 'none';
+            var listContainer = document.getElementById('notes-list');
             var detailContainer = document.getElementById('note-detail');
+            listContainer.style.display = 'none';
             detailContainer.classList.remove('hidden');
             detailContainer.innerHTML = spinnerHtml();
-            var note = await api('/api/notes/' + id);
-            detailContainer.innerHTML =
-                '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
-                + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="15 18 9 12 15 6"/></svg>Назад</button>'
-                + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
-                + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150">' + escapeHtml(note.content) + '</textarea>'
-                + '<div class="text-[11px] text-gray-600 mt-2">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
-                + '<div class="flex gap-2 mt-4">'
-                + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveNote(' + id + ')">Сохранить</button>'
-                + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
-                + '</div>';
+            try {
+                var note = await api('/api/notes/' + id);
+                if (!note) return;
+                detailContainer.innerHTML =
+                    '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
+                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
+                    + 'Назад'
+                    + '</button>'
+                    + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
+                    + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150">'
+                    + escapeHtml(note.content) + '</textarea>'
+                    + '<div class="text-[11px] text-gray-600 mt-2">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+                    + '<div class="flex gap-2 mt-4">'
+                    + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveNote(' + id + ')">Сохранить</button>'
+                    + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
+                    + '</div>';
+            } catch (e) {
+                detailContainer.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
+            }
         }
 
         function closeNote() {
@@ -613,19 +701,18 @@
             var title = document.getElementById('note-edit-title').value.trim();
             var content = document.getElementById('note-edit-content').value.trim();
             if (!title) { showError('Заголовок не может быть пустым'); return; }
-            await api('/api/notes/' + id, { method: 'PUT', body: JSON.stringify({ title: title, content: content }) });
-            tg.showAlert('Заметка сохранена');
+            try {
+                await api('/api/notes/' + id, { method: 'PUT', body: JSON.stringify({ title: title, content: content }) });
+                tg.showAlert('Заметка сохранена');
+            } catch (e) { showError(e.message); }
         }
 
         function deleteNote(id, title) {
-            tg.showConfirm('Удалить заметку "' + title + '"?', function(confirmed) {
-                if (confirmed) doDeleteNote(id);
-            });
+            tg.showConfirm('Удалить заметку "' + title + '"?', function(confirmed) { if (confirmed) doDeleteNote(id); });
         }
 
         async function doDeleteNote(id) {
-            await api('/api/notes/' + id, { method: 'DELETE' });
-            closeNote();
+            try { await api('/api/notes/' + id, { method: 'DELETE' }); closeNote(); } catch (e) { showError(e.message); }
         }
 
         // ── Memory ──────────────────────────────────────
@@ -633,91 +720,279 @@
         async function loadMemory() {
             var container = document.getElementById('screen-memory');
             container.innerHTML = spinnerHtml();
-            var data = await api('/api/memory');
-            if (data.facts.length === 0) {
-                container.innerHTML = '<div class="text-center py-16"><svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/></svg><p class="text-gray-500 text-sm">Память пуста.<br>Марта запоминает факты из ваших разговоров.</p></div>';
-                return;
+            expandedFactIndices = {};
+            try {
+                var data = await api('/api/memory');
+                if (!data) return;
+                if (data.facts.length === 0) {
+                    container.innerHTML =
+                        '<div class="text-center py-16">'
+                        + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/></svg>'
+                        + '<p class="text-gray-500 text-sm">Память пуста.<br>Марта запоминает факты из ваших разговоров.</p>'
+                        + '</div>';
+                    return;
+                }
+                var html = '<div class="space-y-1">';
+                data.facts.forEach(function(fact, i) {
+                    var cleanFact = fact.replace(/^-\s*/, '');
+                    html += '<div class="flex items-start gap-2 py-2 px-3 rounded-md cursor-pointer transition-colors duration-150 active:bg-surface/60" style="background: #15151b;" onclick="toggleFact(' + i + ')">'
+                        + '<span class="text-accent font-sans text-xs mt-0.5 flex-shrink-0">&rsaquo;</span>'
+                        + '<span id="fact-' + i + '" class="flex-1 text-xs text-gray-300 font-sans leading-relaxed fact-clamped">' + escapeHtml(cleanFact) + '</span>'
+                        + '<button class="p-1 text-gray-700 hover:text-red-400 transition-colors duration-150 flex-shrink-0" onclick="event.stopPropagation(); deleteFact(' + i + ')" style="opacity: 0.3;"'
+                        + ' onmouseenter="this.style.opacity=1" onmouseleave="this.style.opacity=0.3">'
+                        + '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+                        + '</button>'
+                        + '</div>';
+                });
+                html += '</div>';
+                html += '<div class="text-center mt-6"><button class="text-xs text-gray-600 hover:text-red-400 transition-colors duration-150" onclick="clearAllMemory()">Очистить память</button></div>';
+                container.innerHTML = html;
+            } catch (e) {
+                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
             }
-            var html = '<div class="space-y-1">';
-            data.facts.forEach(function(fact, i) {
-                html += '<div class="flex items-start gap-2 py-2.5 px-3 rounded-md group hover:bg-surface/80 transition-colors duration-150" style="background: #15151b;">'
-                    + '<span class="text-accent font-mono text-sm mt-0.5 flex-shrink-0">&rsaquo;</span>'
-                    + '<span class="flex-1 text-sm text-gray-300 font-mono leading-relaxed">' + escapeHtml(fact) + '</span>'
-                    + '<button class="p-1 text-gray-700 hover:text-red-400 transition-colors duration-150 flex-shrink-0" onclick="deleteFact(' + i + ')" style="opacity: 0.3;" onmouseenter="this.style.opacity=1" onmouseleave="this.style.opacity=0.3">'
-                    + '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
-                    + '</button></div>';
+        }
+
+        function toggleFact(index) {
+            var el = document.getElementById('fact-' + index);
+            if (!el) return;
+            if (expandedFactIndices[index]) {
+                el.classList.remove('fact-expanded'); el.classList.add('fact-clamped'); delete expandedFactIndices[index];
+            } else {
+                el.classList.remove('fact-clamped'); el.classList.add('fact-expanded'); expandedFactIndices[index] = true;
+            }
+        }
+
+        function deleteFact(index) { tg.showConfirm('Удалить этот факт из памяти?', function(confirmed) { if (confirmed) doDeleteFact(index); }); }
+        async function doDeleteFact(index) { try { await api('/api/memory/' + index, { method: 'DELETE' }); loadMemory(); } catch (e) { showError(e.message); } }
+        function clearAllMemory() { tg.showConfirm('Очистить всю память? Это действие необратимо.', function(confirmed) { if (confirmed) doClearAllMemory(); }); }
+        async function doClearAllMemory() { try { await api('/api/memory', { method: 'DELETE' }); loadMemory(); } catch (e) { showError(e.message); } }
+
+        // ── Profile ─────────────────────────────────────
+
+        async function loadProfile() {
+            var container = document.getElementById('screen-profile');
+            container.innerHTML = spinnerHtml();
+
+            profileTimezoneExpanded = false;
+            profilePersonaExpanded = false;
+            expandedPersonaKey = null;
+
+            try {
+                var results = await Promise.all([
+                    api('/api/personas'),
+                    api('/api/triggers'),
+                    api('/api/memory'),
+                    api('/api/notes'),
+                ]);
+                var personasData = results[0];
+                var triggersData = results[1];
+                var memoryData = results[2];
+                var notesData = results[3];
+
+                if (!personasData) return;
+
+                var firstName = (currentUser && currentUser.first_name) || 'User';
+                var currentPersona = personasData.personas.find(function(p) { return p.is_current; });
+                var personaKey = currentPersona ? currentPersona.key : 'marta';
+                var personaEmoji = PERSONA_EMOJIS[personaKey] || '🌸';
+                var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
+
+                var msgCount = (currentUser && (currentUser.total_messages || currentUser.message_count)) || 0;
+                var factCount = memoryData ? memoryData.facts.length : 0;
+                var triggerCount = triggersData ? triggersData.triggers.length : 0;
+                var noteCount = notesData ? notesData.notes.length : 0;
+
+                var html = '';
+
+                html += '<div class="flex items-center gap-4 mb-6">'
+                    + '<img src="' + personaAvatar(personaKey) + '" alt="" class="w-16 h-16 rounded-full object-cover flex-shrink-0 border-2 border-border" onerror="this.style.background=\'#2a2a35\';this.alt=\'' + personaEmoji + '\'">'
+                    + '<div class="flex-1 min-w-0">'
+                    + '<div class="flex items-center gap-2">'
+                    + '<span class="text-xl font-bold truncate">' + escapeHtml(firstName) + '</span>'
+                    + '<span class="text-lg">' + personaEmoji + '</span>'
+                    + '</div>'
+                    + '<div class="text-xs text-gray-500 mt-0.5">' + msgCount + ' сообщений</div>'
+                    + '</div>'
+                    + '</div>';
+
+                html += '<div class="profile-section">'
+                    + '<div class="profile-section-title">Персона</div>'
+                    + '<div id="profile-persona-card" class="bg-surface border border-border rounded-md p-3 cursor-pointer transition-all duration-150 hover:border-accent/50" onclick="toggleProfilePersona()">'
+                    + buildPersonaCardContent(currentPersona, false)
+                    + '</div>'
+                    + '<div id="profile-persona-list" class="hidden mt-2 space-y-2"></div>'
+                    + '</div>';
+
+                html += '<div class="profile-section">'
+                    + '<div class="profile-section-title">Часовой пояс</div>'
+                    + '<div id="profile-tz-card" class="bg-surface border border-border rounded-md p-3 cursor-pointer transition-all duration-150 hover:border-accent/50" onclick="toggleProfileTimezone()">'
+                    + '<div class="flex items-center justify-between">'
+                    + '<div><div class="text-sm font-medium">' + escapeHtml(currentTz) + '</div></div>'
+                    + '<svg class="w-4 h-4 text-gray-500 transition-transform duration-150" id="tz-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
+                    + '</div>'
+                    + '</div>'
+                    + '<div id="profile-tz-picker" class="hidden mt-2 bg-surface border border-border rounded-md p-3">'
+                    + '<input id="tz-search" class="w-full py-2 px-3 text-sm bg-bg border border-border text-white rounded-md outline-none focus:border-accent transition-colors duration-150 mb-3" placeholder="Поиск города или UTC..." oninput="filterTimezones()">'
+                    + '<div id="tz-list-container" class="tz-list"></div>'
+                    + '</div>'
+                    + '</div>';
+
+                html += '<div class="profile-section">'
+                    + '<div class="profile-section-title">О боте</div>'
+                    + '<div class="bg-surface border border-border rounded-md p-3">'
+                    + '<div class="grid grid-cols-2 gap-3">'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + factCount + '</div><div class="text-[11px] text-gray-500">фактов</div></div>'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + triggerCount + '</div><div class="text-[11px] text-gray-500">напоминаний</div></div>'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + noteCount + '</div><div class="text-[11px] text-gray-500">заметок</div></div>'
+                    + '<div class="text-center"><div class="text-lg font-bold text-accent">' + msgCount + '</div><div class="text-[11px] text-gray-500">сообщений</div></div>'
+                    + '</div>'
+                    + '</div>'
+                    + '</div>';
+
+                container.innerHTML = html;
+                renderTimezoneList('');
+                container._personasData = personasData;
+
+            } catch (e) {
+                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        function buildPersonaCardContent(persona, expanded) {
+            if (!persona) return '';
+            var avatarSize = expanded ? 'w-20 h-20' : 'w-12 h-12';
+            var emoji = PERSONA_EMOJIS[persona.key] || '🌸';
+            var descClass = expanded ? '' : 'line-clamp-1';
+            return '<div class="flex items-center gap-3">'
+                + '<img src="' + personaAvatar(persona.key) + '" alt="" class="' + avatarSize + ' rounded-md object-cover flex-shrink-0 transition-all duration-200" onerror="this.style.display=\'none\'">'
+                + '<div class="flex-1 min-w-0">'
+                + '<div class="flex items-center gap-1.5">'
+                + '<span class="text-sm font-semibold">' + escapeHtml(persona.name) + '</span>'
+                + '<span>' + emoji + '</span>'
+                + '</div>'
+                + '<div class="text-xs text-gray-400 mt-0.5 ' + descClass + '">' + escapeHtml(persona.description) + '</div>'
+                + '</div>'
+                + '<svg class="w-4 h-4 text-gray-500 flex-shrink-0 transition-transform duration-150' + (expanded ? ' rotate-180' : '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>'
+                + '</div>';
+        }
+
+        function toggleProfilePersona() {
+            var container = document.getElementById('screen-profile');
+            var personasData = container._personasData;
+            if (!personasData) return;
+
+            profilePersonaExpanded = !profilePersonaExpanded;
+            var listEl = document.getElementById('profile-persona-list');
+            var cardEl = document.getElementById('profile-persona-card');
+            var currentPersona = personasData.personas.find(function(p) { return p.is_current; });
+
+            if (profilePersonaExpanded) {
+                cardEl.innerHTML = buildPersonaCardContent(currentPersona, true);
+                cardEl.classList.add('border-accent/50');
+                var html = '';
+                personasData.personas.forEach(function(p) {
+                    if (p.is_current) return;
+                    var emoji = PERSONA_EMOJIS[p.key] || '🌸';
+                    var isExpanded = expandedPersonaKey === p.key;
+                    var avatarSize = isExpanded ? 'w-16 h-16' : 'w-10 h-10';
+                    var descClass = isExpanded ? '' : 'line-clamp-1';
+
+                    html += '<div class="bg-surface border border-border rounded-md p-3 cursor-pointer hover:border-accent/50 transition-all duration-150" onclick="handlePersonaTap(\'' + p.key + '\')">'
+                        + '<div class="flex items-center gap-3">'
+                        + '<img src="' + personaAvatar(p.key) + '" alt="" class="' + avatarSize + ' rounded-md object-cover flex-shrink-0 transition-all duration-200" onerror="this.style.display=\'none\'">'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="flex items-center gap-1.5">'
+                        + '<span class="text-sm font-semibold">' + escapeHtml(p.name) + '</span>'
+                        + '<span>' + emoji + '</span>'
+                        + '</div>'
+                        + '<div class="text-xs text-gray-400 mt-0.5 ' + descClass + '">' + escapeHtml(p.description) + '</div>'
+                        + '</div></div></div>';
+                });
+                listEl.innerHTML = html;
+                listEl.classList.remove('hidden');
+            } else {
+                cardEl.innerHTML = buildPersonaCardContent(currentPersona, false);
+                cardEl.classList.remove('border-accent/50');
+                listEl.classList.add('hidden');
+                expandedPersonaKey = null;
+            }
+        }
+
+        function handlePersonaTap(key) {
+            if (expandedPersonaKey === key) {
+                doSwitchPersona(key);
+            } else {
+                expandedPersonaKey = key;
+                toggleProfilePersona();
+                profilePersonaExpanded = false;
+                toggleProfilePersona();
+            }
+        }
+
+        async function doSwitchPersona(key) {
+            try {
+                var data = await api('/api/personas', { method: 'POST', body: JSON.stringify({ persona: key }) });
+                if (!data) return;
+                tg.showAlert('Персона изменена: ' + data.display_name);
+                expandedPersonaKey = null;
+                profilePersonaExpanded = false;
+                loadProfile();
+            } catch (e) { showError(e.message); }
+        }
+
+        function toggleProfileTimezone() {
+            profileTimezoneExpanded = !profileTimezoneExpanded;
+            var pickerEl = document.getElementById('profile-tz-picker');
+            var chevronEl = document.getElementById('tz-chevron');
+            if (profileTimezoneExpanded) { pickerEl.classList.remove('hidden'); chevronEl.classList.add('rotate-180'); }
+            else { pickerEl.classList.add('hidden'); chevronEl.classList.remove('rotate-180'); }
+        }
+
+        function renderTimezoneList(filter) {
+            var container = document.getElementById('tz-list-container');
+            if (!container) return;
+            var currentTz = (currentUser && currentUser.timezone) || '';
+            var filterLower = (filter || '').toLowerCase();
+            var html = '';
+
+            TIMEZONE_DATA.forEach(function(group) {
+                var filteredZones = group.zones.filter(function(z) {
+                    if (!filterLower) return true;
+                    return z.city.toLowerCase().indexOf(filterLower) !== -1
+                        || z.offset.toLowerCase().indexOf(filterLower) !== -1
+                        || z.id.toLowerCase().indexOf(filterLower) !== -1;
+                });
+                if (filteredZones.length === 0) return;
+
+                html += '<div class="tz-group-title">' + escapeHtml(group.group) + '</div>';
+                filteredZones.forEach(function(z) {
+                    var isActive = z.id === currentTz;
+                    html += '<div class="tz-item' + (isActive ? ' active' : '') + '" onclick="selectTimezone(\'' + escapeAttr(z.id) + '\')">'
+                        + '<span>' + escapeHtml(z.city) + '</span>'
+                        + '<span class="tz-offset">' + z.offset + '</span>'
+                        + '</div>';
+                });
             });
-            html += '</div>';
-            html += '<div class="text-center mt-6"><button class="text-xs text-gray-600 hover:text-red-400 transition-colors duration-150" onclick="clearAllMemory()">Очистить память</button></div>';
+
+            if (!html) html = '<div class="text-gray-500 text-sm text-center py-4">Ничего не найдено</div>';
             container.innerHTML = html;
         }
 
-        function deleteFact(index) {
-            tg.showConfirm('Удалить этот факт из памяти?', function(confirmed) {
-                if (confirmed) doDeleteFact(index);
-            });
+        function filterTimezones() { renderTimezoneList(document.getElementById('tz-search').value); }
+
+        async function selectTimezone(tzId) {
+            try {
+                var data = await api('/api/settings/timezone', { method: 'POST', body: JSON.stringify({ timezone: tzId }) });
+                if (!data) return;
+                currentUser.timezone = data.timezone;
+                tg.showAlert('Часовой пояс: ' + data.timezone);
+                profileTimezoneExpanded = false;
+                loadProfile();
+            } catch (e) { showError(e.message); }
         }
 
-        async function doDeleteFact(index) {
-            await api('/api/memory/' + index, { method: 'DELETE' });
-            loadMemory();
-        }
-
-        function clearAllMemory() {
-            tg.showConfirm('Очистить всю память? Это действие необратимо.', function(confirmed) {
-                if (confirmed) doClearAllMemory();
-            });
-        }
-
-        async function doClearAllMemory() {
-            await api('/api/memory', { method: 'DELETE' });
-            loadMemory();
-        }
-
-        // ── Settings ────────────────────────────────────
-
-        function openSettings() {
-            var overlay = document.getElementById('settings-overlay');
-            overlay.classList.remove('hidden');
-            overlay.classList.add('flex');
-            loadSettingsContent();
-        }
-
-        function closeSettings() {
-            var overlay = document.getElementById('settings-overlay');
-            overlay.classList.add('hidden');
-            overlay.classList.remove('flex');
-        }
-
-        function closeSettingsOverlay(e) {
-            if (e.target === document.getElementById('settings-overlay')) closeSettings();
-        }
-
-        function loadSettingsContent() {
-            var container = document.getElementById('settings-content');
-            var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
-            container.innerHTML =
-                '<div class="mb-4"><div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Текущая таймзона</div>'
-                + '<div class="text-base font-medium" id="current-tz-display">' + escapeHtml(currentTz) + '</div></div>'
-                + '<input id="tz-input" class="w-full py-2.5 px-3 text-sm bg-bg border border-border text-white rounded-md outline-none focus:border-accent transition-colors duration-150" placeholder="Например: Europe/Moscow" value="' + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
-                + '<div class="flex flex-wrap gap-2 mt-3">'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
-                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
-                + '</div>'
-                + '<button class="w-full py-2.5 mt-4 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveTimezone()">Сохранить</button>';
-        }
-
-        function setTzInput(tz) { document.getElementById('tz-input').value = tz; }
-
-        async function saveTimezone() {
-            var tz = document.getElementById('tz-input').value.trim();
-            if (!tz) { showError('Введите таймзону'); return; }
-            var data = await api('/api/settings/timezone', { method: 'POST', body: JSON.stringify({ timezone: tz }) });
-            currentUser.timezone = data.timezone;
-            document.getElementById('current-tz-display').textContent = data.timezone;
-            tg.showAlert('Таймзона установлена: ' + data.timezone);
+        function personaAvatar(key) {
+            return 'img/persona/' + encodeURIComponent(key) + '.png';
         }
 
         // ── Utilities ───────────────────────────────────

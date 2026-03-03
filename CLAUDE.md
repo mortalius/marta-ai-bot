@@ -209,6 +209,8 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 | Command | Description | Output |
 | ------- | ----------- | ------ |
 | `/webapp-preview` | Generate standalone HTML mock of the Telegram Mini App with test data for visual evaluation in a browser | `scripts/webapp-preview.html` |
+| `/marta-deploy` | Deploy bot to Railway: check changes, sync env vars if needed, build+push+redeploy | — |
+| `/marta-changelog` | Сгенерировать краткий changelog для пользователей на русском из git-истории | — |
 
 ## Key Gotchas
 
