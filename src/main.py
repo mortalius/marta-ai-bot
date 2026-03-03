@@ -352,7 +352,7 @@ class TelegramAIBot:
                     self.config,
                     sync_session_factory=sync_session_factory,
                     bot=self.application.bot,
-                    event_loop=asyncio.get_event_loop(),
+                    event_loop=asyncio.get_running_loop(),
                 )
                 webapp_thread = threading.Thread(
                     target=webapp_app.run,

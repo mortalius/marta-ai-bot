@@ -8,7 +8,10 @@ from sqlalchemy import desc
 
 from ..ai.prompts import AVAILABLE_PERSONAS
 from ..database.models import User, UserMemory, ScheduledTrigger, UserNote
+from ..utils.logger import get_logger
 from .auth import validate_init_data
+
+logger = get_logger(__name__)
 
 webapp_bp = Blueprint("webapp", __name__, template_folder="templates")
 
@@ -170,21 +173,32 @@ def api_set_persona():
 
 
 def _update_menu_button_async(chat_id: int, persona: str) -> None:
-    """Fire-and-forget: update the Telegram menu button emoji from a sync Flask context."""
+    """Update the Telegram menu button emoji from a sync Flask context.
+
+    Schedules the async update on the bot's event loop and waits up to 5s for
+    the result so errors are not silently swallowed.
+    """
     import asyncio
     bot = current_app.config.get("TELEGRAM_BOT")
     loop = current_app.config.get("EVENT_LOOP")
     webapp_url = current_app.config.get("WEBAPP_URL")
     if not bot or not loop or not webapp_url:
+        logger.warning(
+            "Cannot update menu button: bot=%s, loop=%s, webapp_url=%s",
+            bool(bot), bool(loop), bool(webapp_url),
+        )
         return
     from ..utils.telegram import update_menu_button_emoji
     try:
-        asyncio.run_coroutine_threadsafe(
+        future = asyncio.run_coroutine_threadsafe(
             update_menu_button_emoji(bot, chat_id, persona, webapp_url),
             loop,
         )
-    except Exception:
-        pass
+        # Wait for the result to surface errors (up to 5 seconds)
+        future.result(timeout=5)
+        logger.debug("Menu button updated for chat %s → %s", chat_id, persona)
+    except Exception as e:
+        logger.error("Failed to update menu button for chat %s: %s", chat_id, e)
 
 
 # ── API: Triggers ────────────────────────────────────────────────
