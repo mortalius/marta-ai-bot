@@ -3,10 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Marta — Preview</title>
-
-    <!-- Mock Telegram WebApp SDK -->
+    <title>MmmmortAI — Preview</title>
     <script>
+        // Mock Telegram WebApp API
         window.Telegram = {
             WebApp: {
                 initData: 'mock_init_data',
@@ -18,1214 +17,730 @@
             }
         };
     </script>
-
-    <!-- Preview toolbar styles -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bg: '#0F0F13',
+                        surface: '#1A1A20',
+                        border: '#2a2a35',
+                        accent: '#818cf8',
+                        'accent-dim': '#6366f1',
+                        danger: '#ef4444',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                },
+            },
+        }
+    </script>
     <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        /* Preview toolbar */
         #preview-toolbar {
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            z-index: 9999;
-            background: #1a1a2e;
-            color: #fff;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 8px 16px;
-            font-family: -apple-system, sans-serif;
-            font-size: 13px;
-            border-bottom: 2px solid #3390ec;
+            position: fixed; top: 0; left: 0; right: 0; z-index: 9999;
+            background: #1a1a2e; color: #ccc; padding: 8px 16px;
+            display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+            font-family: 'Inter', sans-serif; font-size: 13px;
+            border-bottom: 1px solid #2a2a40;
         }
+        #preview-toolbar label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
         #preview-toolbar button {
-            padding: 5px 14px;
-            border-radius: 6px;
-            border: 1px solid #555;
-            background: #2a2a4a;
-            color: #fff;
-            cursor: pointer;
-            font-size: 12px;
-            font-family: inherit;
+            padding: 4px 12px; border-radius: 4px; border: 1px solid #333;
+            background: transparent; color: #ccc; cursor: pointer; font-size: 12px;
+            transition: all 150ms;
         }
-        #preview-toolbar button:hover { background: #3390ec; border-color: #3390ec; }
-        #preview-toolbar button.active-theme { background: #3390ec; border-color: #3390ec; }
-        #preview-toolbar .toolbar-label { font-weight: 600; margin-right: 4px; }
-        #preview-toolbar .separator { width: 1px; height: 20px; background: #555; }
-        body { padding-top: 44px !important; }
-        #device-frame {
-            max-width: 390px;
-            margin: 16px auto;
-            border: 2px solid #ccc;
-            border-radius: 24px;
+        #preview-toolbar button:hover { border-color: #818cf8; color: #fff; }
+        #preview-toolbar button.active { background: #818cf8; color: #fff; border-color: #818cf8; }
+
+        #webapp-frame {
+            margin-top: 50px;
+            transition: all 200ms;
+        }
+        #webapp-frame.phone-frame {
+            max-width: 390px; margin-left: auto; margin-right: auto;
+            border: 2px solid #2a2a35; border-radius: 16px;
+            box-shadow: 0 0 40px rgba(0,0,0,0.5);
             overflow: hidden;
-            box-shadow: 0 8px 32px rgba(0,0,0,0.15);
         }
-        #device-frame.no-frame {
-            max-width: 100%;
-            margin: 0;
-            border: none;
-            border-radius: 0;
-            box-shadow: none;
-        }
-    </style>
-
-    <!-- Original webapp styles (copied exactly from src/webapp/templates/webapp.html) -->
-    <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        #webapp-root {
-            background: var(--tg-theme-bg-color, #ffffff);
-            color: var(--tg-theme-text-color, #000000);
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            min-height: 100vh;
-            overflow-x: hidden;
-        }
-
-        /* ── Loading screen ──────────────────────────── */
-
-        #loading-screen {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            gap: 16px;
-        }
-
-        .spinner {
-            width: 36px;
-            height: 36px;
-            border: 3px solid var(--tg-theme-hint-color, #999);
-            border-top-color: var(--tg-theme-button-color, #3390ec);
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-        }
-
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-
-        .loading-text {
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 14px;
-        }
-
-        /* ── Access denied screen ────────────────────── */
-
-        #access-denied {
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            gap: 12px;
-            padding: 32px;
-            text-align: center;
-        }
-
-        .denied-icon {
-            font-size: 48px;
-            margin-bottom: 8px;
-        }
-
-        .denied-title {
-            font-size: 20px;
-            font-weight: 600;
-        }
-
-        .denied-text {
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 14px;
-            line-height: 1.5;
-        }
-
-        /* ── Main app ────────────────────────────────── */
-
-        #app {
-            display: none;
-        }
-
-        /* ── Tab bar ─────────────────────────────────── */
-
-        .tab-bar {
-            display: flex;
-            position: sticky;
-            top: 0;
-            z-index: 100;
-            background: var(--tg-theme-bg-color, #ffffff);
-            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-            scrollbar-width: none;
-        }
-
-        .tab-bar::-webkit-scrollbar {
-            display: none;
-        }
-
-        .tab-btn {
-            flex: 1;
-            min-width: 0;
-            padding: 10px 4px 8px;
-            border: none;
-            background: none;
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 11px;
-            font-family: inherit;
-            cursor: pointer;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2px;
-            border-bottom: 2px solid transparent;
-            transition: all 0.2s ease;
-            white-space: nowrap;
-        }
-
-        .tab-btn.active {
-            color: var(--tg-theme-button-color, #3390ec);
-            border-bottom-color: var(--tg-theme-button-color, #3390ec);
-        }
-
-        .tab-icon {
-            font-size: 20px;
-            line-height: 1;
-        }
-
-        /* ── Content area ────────────────────────────── */
-
-        .tab-content {
-            padding: 16px;
-            display: none;
-            animation: fadeIn 0.2s ease;
-        }
-
-        .tab-content.active {
-            display: block;
-        }
-
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        /* ── Section spinner ─────────────────────────── */
-
-        .section-loading {
-            display: flex;
-            justify-content: center;
-            padding: 40px 0;
-        }
-
-        /* ── Empty state ─────────────────────────────── */
-
-        .empty-state {
-            text-align: center;
-            padding: 40px 16px;
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 14px;
-            line-height: 1.6;
-        }
-
-        .empty-state-icon {
-            font-size: 40px;
-            margin-bottom: 12px;
-        }
-
-        /* ── Cards ───────────────────────────────────── */
-
-        .card {
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border-radius: 12px;
-            padding: 12px;
-            margin-bottom: 10px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-            transition: all 0.2s ease;
-        }
-
-        .card-title {
-            font-size: 15px;
-            font-weight: 600;
-            margin-bottom: 4px;
-        }
-
-        .card-subtitle {
-            font-size: 13px;
-            color: var(--tg-theme-hint-color, #999);
-            line-height: 1.4;
-        }
-
-        .card-meta {
-            font-size: 12px;
-            color: var(--tg-theme-hint-color, #999);
-            margin-top: 6px;
-        }
-
-        .card-actions {
-            display: flex;
-            justify-content: flex-end;
-            margin-top: 8px;
-            gap: 8px;
-        }
-
-        /* ── Persona card ────────────────────────────── */
-
-        .persona-card {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .persona-card.current {
-            border: 2px solid var(--tg-theme-button-color, #3390ec);
-        }
-
-        .persona-info {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .persona-check {
-            color: var(--tg-theme-button-color, #3390ec);
-            font-size: 20px;
-            flex-shrink: 0;
-        }
-
-        /* ── Buttons ─────────────────────────────────── */
-
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 8px 16px;
-            border-radius: 8px;
-            border: none;
-            font-size: 14px;
-            font-family: inherit;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
 
-        .btn-primary {
-            background: var(--tg-theme-button-color, #3390ec);
-            color: var(--tg-theme-button-text-color, #ffffff);
-        }
-
-        .btn-primary:active {
-            opacity: 0.8;
-        }
-
-        .btn-danger {
-            background: #e53935;
-            color: #ffffff;
-        }
-
-        .btn-danger:active {
-            opacity: 0.8;
-        }
-
-        .btn-secondary {
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            color: var(--tg-theme-text-color, #000);
-        }
-
-        .btn-secondary:active {
-            opacity: 0.7;
-        }
-
-        .btn-small {
-            padding: 6px 12px;
-            font-size: 13px;
-        }
-
-        .btn-block {
-            display: flex;
-            width: 100%;
-            margin-top: 16px;
-        }
-
-        .btn:disabled {
-            opacity: 0.5;
-            cursor: default;
-        }
-
-        /* ── Delete button (x) ───────────────────────── */
-
-        .btn-delete-inline {
-            background: none;
-            border: none;
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 18px;
-            cursor: pointer;
-            padding: 4px 8px;
-            border-radius: 8px;
-            transition: all 0.2s ease;
-            flex-shrink: 0;
-        }
-
-        .btn-delete-inline:active {
-            color: #e53935;
-            background: rgba(229,57,53,0.1);
-        }
-
-        /* ── Memory fact row ─────────────────────────── */
-
-        .fact-row {
-            display: flex;
-            align-items: flex-start;
-            gap: 8px;
-            padding: 10px 12px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border-radius: 12px;
-            margin-bottom: 8px;
-        }
-
-        .fact-text {
-            flex: 1;
-            font-size: 14px;
-            line-height: 1.5;
-            word-break: break-word;
-        }
-
-        /* ── Notes detail view ───────────────────────── */
-
-        .note-detail {
-            display: none;
-        }
-
-        .note-detail.active {
-            display: block;
-            animation: fadeIn 0.2s ease;
-        }
-
-        .note-back {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            background: none;
-            border: none;
-            color: var(--tg-theme-link-color, #3390ec);
-            font-size: 14px;
-            font-family: inherit;
-            cursor: pointer;
-            padding: 4px 0;
-            margin-bottom: 12px;
-        }
-
-        .note-title-input {
-            width: 100%;
-            font-size: 18px;
-            font-weight: 600;
-            background: none;
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            padding: 8px 0;
-            outline: none;
-            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
-        }
-
-        .note-content-textarea {
-            width: 100%;
-            min-height: 200px;
-            font-size: 14px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            padding: 12px;
-            border-radius: 12px;
-            margin-top: 12px;
-            resize: vertical;
-            outline: none;
-            line-height: 1.6;
-        }
-
-        .note-detail-actions {
-            display: flex;
-            gap: 8px;
-            margin-top: 16px;
-        }
-
-        .note-detail-actions .btn {
-            flex: 1;
-        }
-
-        .note-date {
-            font-size: 12px;
-            color: var(--tg-theme-hint-color, #999);
-            margin-top: 8px;
-        }
-
-        /* ── Trigger row ─────────────────────────────── */
-
-        .trigger-row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .trigger-info {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .trigger-badge {
-            display: inline-block;
-            font-size: 11px;
-            padding: 2px 6px;
-            border-radius: 4px;
-            background: var(--tg-theme-button-color, #3390ec);
-            color: var(--tg-theme-button-text-color, #fff);
-            margin-left: 6px;
-            vertical-align: middle;
-        }
-
-        /* ── Settings ────────────────────────────────── */
-
-        .settings-section {
-            margin-bottom: 24px;
-        }
-
-        .settings-label {
-            font-size: 13px;
-            color: var(--tg-theme-hint-color, #999);
-            margin-bottom: 8px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        .settings-value {
-            font-size: 16px;
-            font-weight: 500;
-            margin-bottom: 12px;
-        }
-
-        .settings-input {
-            width: 100%;
-            padding: 12px;
-            font-size: 15px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            border-radius: 12px;
-            outline: none;
-        }
-
-        .settings-input:focus {
-            box-shadow: 0 0 0 2px var(--tg-theme-button-color, #3390ec);
-        }
-
-        .tz-shortcuts {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-top: 12px;
-        }
-
-        .tz-chip {
-            padding: 6px 12px;
-            font-size: 13px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .tz-chip:active {
-            background: var(--tg-theme-button-color, #3390ec);
-            color: var(--tg-theme-button-text-color, #fff);
-        }
-
-        /* ── Note card clickable ─────────────────────── */
-
-        .note-card {
-            cursor: pointer;
-        }
-
-        .note-card:active {
-            opacity: 0.8;
-        }
-
-        /* ── Error message ───────────────────────────── */
-
-        .error-msg {
-            text-align: center;
-            padding: 16px;
-            color: #e53935;
-            font-size: 14px;
-        }
+        /* App styles */
+        body { background: #0F0F13; color: #fff; font-family: 'Inter', sans-serif; min-height: 100vh; overflow-x: hidden; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        .fade-in { animation: fadeIn 200ms ease-out; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { scrollbar-width: none; }
+        .toggle-track { width: 44px; height: 24px; border-radius: 12px; background: #2a2a35; position: relative; cursor: pointer; transition: background 150ms; flex-shrink: 0; }
+        .toggle-track.active { background: #818cf8; }
+        .toggle-thumb { width: 18px; height: 18px; border-radius: 9px; background: #fff; position: absolute; top: 3px; left: 3px; transition: transform 150ms; }
+        .toggle-track.active .toggle-thumb { transform: translateX(20px); }
+        .menu-popup { display: none; position: absolute; right: 0; top: 100%; background: #1A1A20; border: 1px solid #2a2a35; border-radius: 6px; z-index: 50; min-width: 140px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+        .menu-popup.open { display: block; }
+        .menu-item { padding: 10px 14px; font-size: 14px; cursor: pointer; transition: background 150ms; display: flex; align-items: center; gap: 8px; }
+        .menu-item:hover { background: #2a2a35; }
+        .menu-item.danger { color: #ef4444; }
     </style>
 </head>
 <body>
-
-<!-- Preview toolbar -->
-<div id="preview-toolbar">
-    <span class="toolbar-label">Theme:</span>
-    <button class="active-theme" onclick="applyTheme('light', this)">Light</button>
-    <button onclick="applyTheme('dark', this)">Dark</button>
-    <button onclick="applyTheme('telegram-dark', this)">TG Dark</button>
-    <button onclick="applyTheme('telegram-ios', this)">TG iOS</button>
-    <div class="separator"></div>
-    <span class="toolbar-label">View:</span>
-    <button class="active-theme" onclick="toggleFrame(true, this)">Phone</button>
-    <button onclick="toggleFrame(false, this)">Full</button>
-</div>
-
-<!-- Device frame -->
-<div id="device-frame">
-<div id="webapp-root">
-
-    <!-- Main app (shown immediately in preview) -->
-    <div id="app" style="display: block;">
-        <nav class="tab-bar">
-            <button class="tab-btn active" data-tab="personas" onclick="switchTab('personas')">
-                <span class="tab-icon">🎭</span>
-                Персоны
-            </button>
-            <button class="tab-btn" data-tab="triggers" onclick="switchTab('triggers')">
-                <span class="tab-icon">👁</span>
-                Триггеры
-            </button>
-            <button class="tab-btn" data-tab="notes" onclick="switchTab('notes')">
-                <span class="tab-icon">📝</span>
-                Заметки
-            </button>
-            <button class="tab-btn" data-tab="memory" onclick="switchTab('memory')">
-                <span class="tab-icon">🧠</span>
-                Память
-            </button>
-            <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">
-                <span class="tab-icon">⚙️</span>
-                Настройки
-            </button>
-        </nav>
-
-        <div id="tab-personas" class="tab-content active"></div>
-        <div id="tab-triggers" class="tab-content"></div>
-        <div id="tab-notes" class="tab-content">
-            <div id="notes-list"></div>
-            <div id="note-detail" class="note-detail"></div>
-        </div>
-        <div id="tab-memory" class="tab-content"></div>
-        <div id="tab-settings" class="tab-content"></div>
+    <!-- Preview toolbar -->
+    <div id="preview-toolbar">
+        <label>Frame:</label>
+        <button class="active" onclick="setFrame('phone', this)">Phone 390px</button>
+        <button onclick="setFrame('full', this)">Full width</button>
+        <span style="color:#333;">|</span>
+        <label>Preview Mode</label>
+        <span style="font-size:11px; color:#666;">Dark theme is hardcoded in Cyber Flat design</span>
     </div>
 
-</div>
-</div>
+    <div id="webapp-frame" class="phone-frame">
+        <!-- Main app (shown immediately, skip loading) -->
+        <div id="app" class="flex flex-col" style="min-height: calc(100vh - 50px);">
+            <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
+                <!-- Header bar -->
+                <div class="flex items-center justify-between px-4 py-3 border-b border-border sticky top-0 bg-bg z-40">
+                    <div class="text-lg font-bold tracking-tight">MmmmortAI</div>
+                    <button onclick="openSettings()" class="p-2 -mr-2 text-gray-400 hover:text-white transition-colors duration-150">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    </button>
+                </div>
 
-<script>
-    // ── Theme definitions ──────────────────────────────────
-    var THEMES = {
-        light: {
-            '--tg-theme-bg-color': '#ffffff',
-            '--tg-theme-text-color': '#000000',
-            '--tg-theme-hint-color': '#999999',
-            '--tg-theme-link-color': '#3390ec',
-            '--tg-theme-button-color': '#3390ec',
-            '--tg-theme-button-text-color': '#ffffff',
-            '--tg-theme-secondary-bg-color': '#f0f0f0',
-        },
-        dark: {
-            '--tg-theme-bg-color': '#1c1c1e',
-            '--tg-theme-text-color': '#f5f5f5',
-            '--tg-theme-hint-color': '#8e8e93',
-            '--tg-theme-link-color': '#64b5f6',
-            '--tg-theme-button-color': '#64b5f6',
-            '--tg-theme-button-text-color': '#000000',
-            '--tg-theme-secondary-bg-color': '#2c2c2e',
-        },
-        'telegram-dark': {
-            '--tg-theme-bg-color': '#18222d',
-            '--tg-theme-text-color': '#f5f5f5',
-            '--tg-theme-hint-color': '#708499',
-            '--tg-theme-link-color': '#6ab2f2',
-            '--tg-theme-button-color': '#5288c1',
-            '--tg-theme-button-text-color': '#ffffff',
-            '--tg-theme-secondary-bg-color': '#232e3c',
-        },
-        'telegram-ios': {
-            '--tg-theme-bg-color': '#ffffff',
-            '--tg-theme-text-color': '#000000',
-            '--tg-theme-hint-color': '#8e8e93',
-            '--tg-theme-link-color': '#007aff',
-            '--tg-theme-button-color': '#007aff',
-            '--tg-theme-button-text-color': '#ffffff',
-            '--tg-theme-secondary-bg-color': '#efeff4',
-        },
-    };
+                <div id="screen-home" class="tab-screen p-4 fade-in"></div>
+                <div id="screen-triggers" class="tab-screen p-4 fade-in hidden"></div>
+                <div id="screen-notes" class="tab-screen p-4 fade-in hidden">
+                    <div id="notes-list"></div>
+                    <div id="note-detail" class="hidden"></div>
+                </div>
+                <div id="screen-memory" class="tab-screen p-4 fade-in hidden"></div>
+                <div id="screen-personas" class="tab-screen p-4 fade-in hidden"></div>
+            </div>
 
-    function applyTheme(name, btn) {
-        var root = document.getElementById('webapp-root');
-        var vars = THEMES[name];
-        for (var k in vars) {
-            root.style.setProperty(k, vars[k]);
-        }
-        // Update active state on theme buttons only
-        var buttons = document.querySelectorAll('#preview-toolbar button');
-        for (var i = 0; i < 4; i++) buttons[i].classList.remove('active-theme');
-        btn.classList.add('active-theme');
-    }
+            <!-- Bottom tab bar -->
+            <nav class="fixed bottom-0 left-0 right-0 bg-bg border-t border-border flex z-50" style="padding-bottom: env(safe-area-inset-bottom, 0px);">
+                <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="home" onclick="switchTab('home')">
+                    <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                    <span class="text-[10px]">Главная</span>
+                </button>
+                <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="triggers" onclick="switchTab('triggers')">
+                    <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    <span class="text-[10px]">Триггеры</span>
+                </button>
+                <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="notes" onclick="switchTab('notes')">
+                    <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                    <span class="text-[10px]">Заметки</span>
+                </button>
+                <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="memory" onclick="switchTab('memory')">
+                    <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/><path d="M19 10c1.1 0 2 .9 2 2s-.9 2-2 2"/><path d="M5 10c-1.1 0-2 .9-2 2s.9 2 2 2"/></svg>
+                    <span class="text-[10px]">Память</span>
+                </button>
+                <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="personas" onclick="switchTab('personas')">
+                    <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span class="text-[10px]">Персоны</span>
+                </button>
+            </nav>
+        </div>
 
-    function toggleFrame(phone, btn) {
-        var frame = document.getElementById('device-frame');
-        if (phone) {
-            frame.classList.remove('no-frame');
-        } else {
-            frame.classList.add('no-frame');
-        }
-        // Update active state on view buttons only
-        var buttons = document.querySelectorAll('#preview-toolbar button');
-        buttons[5].classList.toggle('active-theme', phone);
-        buttons[6].classList.toggle('active-theme', !phone);
-    }
+        <!-- Settings overlay -->
+        <div id="settings-overlay" class="fixed inset-0 bg-black/60 z-[100] hidden items-center justify-center p-4" onclick="closeSettingsOverlay(event)">
+            <div class="bg-surface border border-border rounded-md w-full max-w-sm p-5 relative fade-in" onclick="event.stopPropagation()">
+                <div class="flex items-center justify-between mb-5">
+                    <div class="text-lg font-semibold">Настройки</div>
+                    <button onclick="closeSettings()" class="text-gray-400 hover:text-white transition-colors duration-150 p-1 -mr-1">
+                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <div id="settings-content"></div>
+            </div>
+        </div>
+    </div>
 
-    // Apply default light theme
-    applyTheme('light', document.querySelector('#preview-toolbar button'));
+    <script>
+        var tg = window.Telegram.WebApp;
+        var initData = tg.initData;
 
-    // ── Mock test data ─────────────────────────────────────
+        var currentUser = null;
+        var currentTab = 'home';
+        var currentNoteId = null;
+        var triggersData = null;
+        var notesData = null;
+        var openMenuId = null;
 
-    var MOCK = {
-        me: {
-            user_id: 12345678,
-            username: 'testuser',
+        // ── Mock data ───────────────────────────────────
+
+        var MOCK_USER = {
+            user_id: 123456,
+            username: 'mortalius',
+            first_name: 'Алексей',
             persona: 'marta',
             timezone: 'Europe/Moscow',
-            stats: { messages: 342, tools_used: 87, days_active: 45 },
-        },
-        personas: {
+            total_messages: 1842,
+        };
+
+        var MOCK_PERSONAS = {
             personas: [
-                { key: 'marta', name: 'Марта', description: 'Дружелюбная и заботливая помощница. Общается тепло, с юмором и эмпатией. Основная персона.', is_current: true },
-                { key: 'professional', name: 'Профессионал', description: 'Деловой и структурированный подход. Чёткие ответы, фокус на продуктивности и результатах.', is_current: false },
-                { key: 'rebel', name: 'Бунтарь', description: 'Дерзкий и провокационный стиль. Прямолинейные ответы, сарказм и вызов общепринятому мнению.', is_current: false },
-                { key: 'philosopher', name: 'Философ', description: 'Глубокомысленный и рефлексивный. Исследует вопросы с разных сторон, любит метафоры и аналогии.', is_current: false },
-                { key: 'chaos', name: 'Хаос', description: 'Непредсказуемый и креативный. Неожиданные повороты мысли, абсурдный юмор, эксперименты с формой.', is_current: false },
+                { key: 'marta', name: 'Марта', description: 'Дружелюбная и заботливая ассистентка с чувством юмора, всегда готова помочь и поддержать.', is_current: true },
+                { key: 'professional', name: 'Профессионал', description: 'Строгий деловой стиль, чёткие формулировки, фокус на продуктивности и результатах.', is_current: false },
+                { key: 'rebel', name: 'Бунтарь', description: 'Дерзкая и провокационная натура, говорит как есть и не боится вызовов.', is_current: false },
+                { key: 'philosopher', name: 'Философ', description: 'Глубокомысленный и рефлексивный, каждый ответ — маленькое размышление о жизни.', is_current: false },
+                { key: 'chaos', name: 'Хаос', description: 'Непредсказуемый и креативный — никогда не знаешь, что скажет в следующий момент.', is_current: false },
             ],
-        },
-        triggers: {
+            current: 'marta',
+        };
+
+        var now = new Date();
+        var MOCK_TRIGGERS = {
             triggers: [
-                { id: 1, name: 'Утреннее приветствие', action_payload: 'Поприветствуй пользователя, расскажи о погоде и предложи план на день. Будь позитивной и энергичной.', is_recurring: true, next_fire_at: '2026-03-04T08:00:00+03:00', fire_count: 12 },
-                { id: 2, name: 'Напоминание о воде', action_payload: 'Напомни выпить стакан воды. Придумай забавный способ это сказать.', is_recurring: true, next_fire_at: '2026-03-03T14:30:00+03:00', fire_count: 45 },
-                { id: 3, name: 'Вечерний дайджест', action_payload: 'Подведи итоги дня: что обсуждали, какие задачи выполнили, что запланировано на завтра.', is_recurring: true, next_fire_at: '2026-03-03T21:00:00+03:00', fire_count: 8 },
-                { id: 4, name: 'Проверка PR', action_payload: 'Проверь статус open PR в репозитории mortalius/marta-ai-bot и сообщи, если есть обновления.', is_recurring: false, next_fire_at: '2026-03-05T10:00:00+03:00', fire_count: 0 },
+                { id: 1, name: 'Утреннее приветствие', action_type: 'message', action_payload: 'Доброе утро! Расскажи план на день и мотивирующую цитату.', cron_expression: '0 8 * * *', next_fire_at: new Date(now.getTime() + 3600000 * 14).toISOString(), fire_count: 47, is_recurring: true },
+                { id: 2, name: 'Напоминание о воде', action_type: 'message', action_payload: 'Пора выпить стакан воды! Ты сегодня уже пил достаточно?', cron_expression: '0 */2 9-21 * *', next_fire_at: new Date(now.getTime() + 3600000 * 1.5).toISOString(), fire_count: 156, is_recurring: true },
+                { id: 3, name: 'Вечерний дайджест', action_type: 'message', action_payload: 'Подведи итоги дня: что сделано, что перенесено на завтра.', cron_expression: '0 21 * * *', next_fire_at: new Date(now.getTime() + 3600000 * 8).toISOString(), fire_count: 23, is_recurring: true },
+                { id: 4, name: 'Проверка PR', action_type: 'message', action_payload: 'Проверить открытые pull requests в репозитории и напомнить о review.', cron_expression: null, next_fire_at: new Date(now.getTime() + 3600000 * 26).toISOString(), fire_count: 0, is_recurring: false },
             ],
-        },
-        notes: {
+        };
+
+        var MOCK_NOTES = {
             notes: [
-                { id: 1, title: 'Идеи для проекта', preview: 'Добавить голосовые команды, интеграцию с календарём, систему напоминаний с гибкими повторами...', updated_at: '2026-03-02T18:30:00+03:00' },
-                { id: 2, title: 'Рецепт пасты карбонара', preview: 'Гуанчиале 150г, пекорино романо 100г, 4 желтка, чёрный перец. Спагетти 400г. Не добавлять сливки!', updated_at: '2026-03-01T12:15:00+03:00' },
-                { id: 3, title: 'Книги к прочтению', preview: 'Thinking Fast and Slow — Канеман, Designing Data-Intensive Applications — Клеппманн, Мастер и Маргарита', updated_at: '2026-02-28T20:00:00+03:00' },
-                { id: 4, title: 'Настройки сервера', preview: 'SSH: ssh user@192.168.1.50 -p 2222. Docker compose up -d. Бэкапы в /mnt/backup каждые 6 часов...', updated_at: '2026-02-25T09:45:00+03:00' },
-                { id: 5, title: 'Фитнес план на март', preview: 'Пн/Ср/Пт — силовые, Вт/Чт — кардио 30 мин, Сб — йога, Вс — отдых. Цель: 4 тренировки в неделю.', updated_at: '2026-02-27T14:20:00+03:00' },
+                { id: 1, title: 'Идеи для проекта MartaBot', preview: 'Добавить голосовые команды, интеграцию с календарём Google, умные напоминания на основе контекста разговора...', updated_at: new Date(now.getTime() - 86400000 * 1).toISOString() },
+                { id: 2, title: 'Рецепт: Том Ям', preview: 'Ингредиенты: кокосовое молоко, креветки, грибы шиитаке, лемонграсс, галангал, лайм, чили...', updated_at: new Date(now.getTime() - 86400000 * 3).toISOString() },
+                { id: 3, title: 'Книги на прочтение', preview: 'Designing Data-Intensive Applications, Atomic Habits, Thinking Fast and Slow, The Pragmatic Programmer...', updated_at: new Date(now.getTime() - 86400000 * 5).toISOString() },
+                { id: 4, title: 'Конфигурация сервера', preview: 'PostgreSQL: max_connections=200, shared_buffers=4GB, work_mem=64MB. Nginx: worker_processes auto...', updated_at: new Date(now.getTime() - 86400000 * 8).toISOString() },
+                { id: 5, title: 'План тренировок', preview: 'Пн: грудь+трицепс, Вт: спина+бицепс, Ср: отдых, Чт: ноги+плечи, Пт: кардио 40 мин...', updated_at: new Date(now.getTime() - 86400000 * 12).toISOString() },
             ],
-        },
-        note_details: {
-            1: { id: 1, title: 'Идеи для проекта', content: '## Функции\n- Голосовые команды (speech-to-text уже есть, нужно intent parsing)\n- Интеграция с Google Calendar\n- Гибкие повторяющиеся напоминания (каждый будний день, каждую 2-ю среду)\n- Экспорт заметок в Notion\n\n## Технический долг\n- Миграция на PostgreSQL ✅\n- Рефакторинг memory системы\n- Добавить метрики (Prometheus)\n- Rate limiting на API', created_at: '2026-02-15T10:00:00+03:00', updated_at: '2026-03-02T18:30:00+03:00' },
-            2: { id: 2, title: 'Рецепт пасты карбонара', content: 'Ингредиенты:\n- Гуанчиале 150г (или панчетта)\n- Пекорино романо 100г, мелко натёртый\n- 4 желтка + 1 целое яйцо\n- Чёрный перец свежемолотый\n- Спагетти 400г\n- Соль для воды\n\nПриготовление:\n1. Гуанчиале нарезать полосками, обжарить на среднем огне без масла\n2. Смешать желтки, яйцо и 2/3 пекорино\n3. Спагетти варить al dente, сохранить стакан воды\n4. Снять сковороду с огня, добавить пасту\n5. Влить яичную смесь, быстро перемешать\n6. Добавлять воду от пасты для кремовой текстуры\n\n⚠️ НЕ добавлять сливки! Это не карбонара.', created_at: '2026-02-20T15:00:00+03:00', updated_at: '2026-03-01T12:15:00+03:00' },
-            3: { id: 3, title: 'Книги к прочтению', content: 'Нон-фикшн:\n- Thinking, Fast and Slow — Даниэль Канеман\n- Designing Data-Intensive Applications — Мартин Клеппманн\n- The Pragmatic Programmer — Хант, Томас\n\nХудожественная:\n- Мастер и Маргарита — Булгаков\n- Солярис — Лем\n- Цветы для Элджернона — Киз\n\nВ процессе:\n✅ Atomic Habits — прочитана\n📖 DDIA — глава 7', created_at: '2026-02-10T09:00:00+03:00', updated_at: '2026-02-28T20:00:00+03:00' },
-            4: { id: 4, title: 'Настройки сервера', content: 'SSH: ssh user@192.168.1.50 -p 2222\nSudo: требует пароль\n\nDocker:\n  docker compose up -d\n  docker compose logs -f marta-bot\n\nБэкапы:\n  /mnt/backup — каждые 6 часов (cron)\n  pg_dump marta_db > backup.sql\n\nМониторинг:\n  Grafana: http://192.168.1.50:3000\n  Prometheus: http://192.168.1.50:9090', created_at: '2026-01-15T11:00:00+03:00', updated_at: '2026-02-25T09:45:00+03:00' },
-            5: { id: 5, title: 'Фитнес план на март', content: 'Расписание:\n  Пн — верхняя часть тела (жим, тяга, плечи)\n  Вт — кардио 30 мин (бег или велосипед)\n  Ср — ноги (приседания, выпады, становая)\n  Чт — кардио 30 мин\n  Пт — фулбоди\n  Сб — йога / растяжка\n  Вс — отдых\n\nЦели:\n  - Минимум 4 тренировки в неделю\n  - Увеличить жим лёжа до 80 кг\n  - Пробежать 5 км без остановки', created_at: '2026-02-26T08:00:00+03:00', updated_at: '2026-02-27T14:20:00+03:00' },
-        },
-        memory: {
+        };
+
+        var MOCK_NOTE_DETAILS = {
+            1: { id: 1, title: 'Идеи для проекта MartaBot', content: 'Добавить голосовые команды, интеграцию с календарём Google, умные напоминания на основе контекста разговора.\n\nТакже стоит подумать о:\n- Мультимодальный ввод (фото + текст)\n- Интеграция с Notion для заметок\n- Автоматическое тегирование заметок по темам\n- Экспорт истории чата в PDF', created_at: new Date(now.getTime() - 86400000 * 14).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 1).toISOString() },
+            2: { id: 2, title: 'Рецепт: Том Ям', content: 'Ингредиенты:\n- Кокосовое молоко — 400 мл\n- Креветки — 300 г\n- Грибы шиитаке — 150 г\n- Лемонграсс — 2 стебля\n- Галангал — 3 см\n- Лайм — 2 шт\n- Чили — по вкусу\n- Рыбный соус — 2 ст.л.\n- Кинза — пучок\n\nГотовить 20 минут, подавать горячим.', created_at: new Date(now.getTime() - 86400000 * 10).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 3).toISOString() },
+            3: { id: 3, title: 'Книги на прочтение', content: '1. Designing Data-Intensive Applications — Kleppmann\n2. Atomic Habits — James Clear\n3. Thinking Fast and Slow — Kahneman\n4. The Pragmatic Programmer — Thomas & Hunt\n5. Staff Engineer — Larson\n6. System Design Interview — Alex Xu', created_at: new Date(now.getTime() - 86400000 * 20).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 5).toISOString() },
+            4: { id: 4, title: 'Конфигурация сервера', content: 'PostgreSQL:\n  max_connections = 200\n  shared_buffers = 4GB\n  work_mem = 64MB\n  effective_cache_size = 12GB\n\nNginx:\n  worker_processes auto\n  worker_connections 2048\n  keepalive_timeout 65', created_at: new Date(now.getTime() - 86400000 * 30).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 8).toISOString() },
+            5: { id: 5, title: 'План тренировок', content: 'Пн: грудь + трицепс\nВт: спина + бицепс\nСр: отдых / растяжка\nЧт: ноги + плечи\nПт: кардио 40 мин + пресс\nСб: активный отдых (плавание/велосипед)\nВс: полный отдых', created_at: new Date(now.getTime() - 86400000 * 25).toISOString(), updated_at: new Date(now.getTime() - 86400000 * 12).toISOString() },
+        };
+
+        var MOCK_MEMORY = {
             facts: [
-                'Пользователь — разработчик, работает с Python и TypeScript',
-                'Любимый редактор — VS Code с vim-mode',
-                'Часовой пояс — Europe/Moscow (GMT+3)',
-                'Предпочитает краткие ответы без лишних деталей',
-                'Аллергия на арахис, не употребляет молочные продукты',
-                'Работает над проектом marta-ai-bot — Telegram бот с AI',
-                'Использует Docker и systemd для деплоя',
-                'Любит настольные игры, особенно Wingspan и Terraforming Mars',
-                'Изучает японский язык, уровень N4',
-                'Слушает lo-fi hip hop во время работы',
-                'Предпочитает чай (зелёный) кофе',
-                'Есть кот по имени Байт',
+                'Работает разработчиком, Python и TypeScript — основные языки',
+                'Живёт в Москве, часовой пояс Europe/Moscow',
+                'Предпочитает uv вместо pip для управления зависимостями Python',
+                'Использует neovim как основной редактор, иногда VS Code',
+                'Есть кот по имени Байт, рыжий, 3 года',
+                'Любит японскую кухню, особенно рамен и суши',
+                'Бегает по утрам 3 раза в неделю, готовится к полумарафону',
+                'Читает книги по системному дизайну и психологии',
+                'Слушает lo-fi и пост-рок во время работы',
+                'Пьёт кофе только до обеда, после — зелёный чай',
+                'Играет в настольные игры по выходным с друзьями',
+                'Планирует переехать на удалёнку и путешествовать',
             ],
-        },
-    };
+            count: 12,
+            updated_at: new Date(now.getTime() - 3600000 * 4).toISOString(),
+        };
 
-    // ── Globals ────────────────────────────────────────────
+        // ── Mock API ────────────────────────────────────
 
-    var tg = window.Telegram.WebApp;
-    var initData = tg.initData;
+        async function api(path, options) {
+            options = options || {};
+            var method = options.method || 'GET';
 
-    var currentUser = MOCK.me;
-    var currentTab = 'personas';
-    var currentNoteId = null;
+            // Simulate small network delay
+            await new Promise(function(r) { setTimeout(r, 80); });
 
-    // ── Mock API ───────────────────────────────────────────
-
-    async function api(path, options) {
-        options = options || {};
-        await new Promise(function(r) { setTimeout(r, 30); });
-
-        var method = (options.method || 'GET').toUpperCase();
-
-        // POST /api/personas — switch persona
-        if (path === '/api/personas' && method === 'POST') {
-            var body = JSON.parse(options.body);
-            MOCK.personas.personas.forEach(function(p) { p.is_current = (p.key === body.persona); });
-            var selected = MOCK.personas.personas.find(function(p) { return p.is_current; });
-            return { persona: selected.key, display_name: selected.name };
+            if (path === '/api/me') return MOCK_USER;
+            if (path === '/api/personas' && method === 'GET') return MOCK_PERSONAS;
+            if (path === '/api/personas' && method === 'POST') {
+                var body = JSON.parse(options.body);
+                MOCK_PERSONAS.personas.forEach(function(p) {
+                    p.is_current = p.key === body.persona;
+                });
+                MOCK_PERSONAS.current = body.persona;
+                MOCK_USER.persona = body.persona;
+                var found = MOCK_PERSONAS.personas.find(function(p) { return p.key === body.persona; });
+                return { ok: true, old_persona: 'marta', new_persona: body.persona, display_name: found ? found.name : body.persona };
+            }
+            if (path === '/api/triggers' && method === 'GET') return MOCK_TRIGGERS;
+            if (path.match(/\/api\/triggers\/\d+/) && method === 'DELETE') {
+                var tId = parseInt(path.split('/').pop());
+                MOCK_TRIGGERS.triggers = MOCK_TRIGGERS.triggers.filter(function(t) { return t.id !== tId; });
+                return { ok: true, id: tId };
+            }
+            if (path === '/api/notes' && method === 'GET') return MOCK_NOTES;
+            if (path.match(/\/api\/notes\/\d+$/) && method === 'GET') {
+                var nId = parseInt(path.split('/').pop());
+                return MOCK_NOTE_DETAILS[nId] || { error: 'Not found' };
+            }
+            if (path.match(/\/api\/notes\/\d+$/) && method === 'PUT') {
+                return { ok: true };
+            }
+            if (path.match(/\/api\/notes\/\d+$/) && method === 'DELETE') {
+                var delId = parseInt(path.split('/').pop());
+                MOCK_NOTES.notes = MOCK_NOTES.notes.filter(function(n) { return n.id !== delId; });
+                delete MOCK_NOTE_DETAILS[delId];
+                return { ok: true };
+            }
+            if (path === '/api/memory' && method === 'GET') return MOCK_MEMORY;
+            if (path.match(/\/api\/memory\/\d+/) && method === 'DELETE') {
+                var fIdx = parseInt(path.split('/').pop());
+                MOCK_MEMORY.facts.splice(fIdx, 1);
+                MOCK_MEMORY.count = MOCK_MEMORY.facts.length;
+                return { ok: true, remaining: MOCK_MEMORY.facts.length };
+            }
+            if (path === '/api/memory' && method === 'DELETE') {
+                MOCK_MEMORY.facts = [];
+                MOCK_MEMORY.count = 0;
+                return { ok: true };
+            }
+            if (path === '/api/settings/timezone' && method === 'POST') {
+                var tzBody = JSON.parse(options.body);
+                MOCK_USER.timezone = tzBody.timezone;
+                return { ok: true, timezone: tzBody.timezone };
+            }
+            return {};
         }
 
-        // DELETE /api/triggers/:id
-        var triggerMatch = path.match(/^\/api\/triggers\/(\d+)$/);
-        if (triggerMatch && method === 'DELETE') {
-            var tid = parseInt(triggerMatch[1]);
-            MOCK.triggers.triggers = MOCK.triggers.triggers.filter(function(t) { return t.id !== tid; });
-            return { ok: true };
+        function showError(msg) { tg.showAlert(msg); }
+
+        function spinnerHtml() {
+            return '<div class="flex justify-center py-12"><div class="w-7 h-7 border-[3px] border-gray-700 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div></div>';
         }
 
-        // PUT /api/notes/:id
-        var noteMatchPut = path.match(/^\/api\/notes\/(\d+)$/);
-        if (noteMatchPut && method === 'PUT') {
-            return { ok: true };
+        // ── Preview toolbar ─────────────────────────────
+
+        function setFrame(mode, btn) {
+            var frame = document.getElementById('webapp-frame');
+            document.querySelectorAll('#preview-toolbar button').forEach(function(b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            if (mode === 'phone') {
+                frame.classList.add('phone-frame');
+            } else {
+                frame.classList.remove('phone-frame');
+            }
         }
 
-        // DELETE /api/notes/:id
-        var noteMatchDel = path.match(/^\/api\/notes\/(\d+)$/);
-        if (noteMatchDel && method === 'DELETE') {
-            var nid = parseInt(noteMatchDel[1]);
-            MOCK.notes.notes = MOCK.notes.notes.filter(function(n) { return n.id !== nid; });
-            return { ok: true };
-        }
+        // ── Init ────────────────────────────────────────
 
-        // DELETE /api/memory/:index
-        var memMatch = path.match(/^\/api\/memory\/(\d+)$/);
-        if (memMatch && method === 'DELETE') {
-            MOCK.memory.facts.splice(parseInt(memMatch[1]), 1);
-            return { ok: true };
-        }
+        tg.ready();
+        tg.expand();
 
-        // DELETE /api/memory
-        if (path === '/api/memory' && method === 'DELETE') {
-            MOCK.memory.facts = [];
-            return { ok: true };
-        }
+        currentUser = MOCK_USER;
 
-        // POST /api/settings/timezone
-        if (path === '/api/settings/timezone' && method === 'POST') {
-            var tzBody = JSON.parse(options.body);
-            currentUser.timezone = tzBody.timezone;
-            return { timezone: tzBody.timezone };
-        }
-
-        // GET endpoints
-        if (path === '/api/me') return MOCK.me;
-        if (path === '/api/personas') return MOCK.personas;
-        if (path === '/api/triggers') return MOCK.triggers;
-        if (path === '/api/notes') return MOCK.notes;
-        if (path === '/api/memory') return MOCK.memory;
-
-        // GET /api/notes/:id
-        var noteMatchGet = path.match(/^\/api\/notes\/(\d+)$/);
-        if (noteMatchGet) {
-            var noteId = parseInt(noteMatchGet[1]);
-            return MOCK.note_details[noteId] || MOCK.note_details[1];
-        }
-
-        return {};
-    }
-
-    function showError(msg) {
-        tg.showAlert(msg);
-    }
-
-    function sectionLoading() {
-        return '<div class="section-loading"><div class="spinner"></div></div>';
-    }
-
-    // ── Init ──────────────────────────────────────────────
-
-    tg.ready();
-    tg.expand();
-
-    // ── Tab switching (copied from original) ──────────────
-
-    function switchTab(tab) {
-        currentTab = tab;
-        document.querySelectorAll('.tab-btn').forEach(function(btn) {
-            btn.classList.toggle('active', btn.dataset.tab === tab);
+        // Close any open menus on body click
+        document.addEventListener('click', function() {
+            if (openMenuId) {
+                var el = document.getElementById(openMenuId);
+                if (el) el.classList.remove('open');
+                openMenuId = null;
+            }
         });
-        document.querySelectorAll('.tab-content').forEach(function(el) {
-            el.classList.remove('active');
-        });
-        document.getElementById('tab-' + tab).classList.add('active');
 
-        // Reset note detail view when switching to notes tab
-        if (tab === 'notes') {
-            currentNoteId = null;
-            document.getElementById('notes-list').style.display = '';
-            document.getElementById('note-detail').classList.remove('active');
+        // Start on home tab
+        switchTab('home');
+
+        // ── Tab switching ───────────────────────────────
+
+        function switchTab(tab) {
+            currentTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(function(btn) {
+                var isActive = btn.dataset.tab === tab;
+                btn.classList.toggle('text-accent', isActive);
+                btn.classList.toggle('text-gray-500', !isActive);
+                btn.querySelector('.tab-indicator').style.opacity = isActive ? '1' : '0';
+            });
+            document.querySelectorAll('.tab-screen').forEach(function(el) { el.classList.add('hidden'); });
+            document.getElementById('screen-' + tab).classList.remove('hidden');
+
+            if (tab === 'notes') {
+                currentNoteId = null;
+                document.getElementById('notes-list').style.display = '';
+                document.getElementById('note-detail').classList.add('hidden');
+            }
+            loadTab(tab);
         }
 
-        loadTab(tab);
-    }
-
-    function loadTab(tab) {
-        switch (tab) {
-            case 'personas': loadPersonas(); break;
-            case 'triggers': loadTriggers(); break;
-            case 'notes': loadNotes(); break;
-            case 'memory': loadMemory(); break;
-            case 'settings': loadSettings(); break;
+        function loadTab(tab) {
+            switch (tab) {
+                case 'home': loadDashboard(); break;
+                case 'personas': loadPersonas(); break;
+                case 'triggers': loadTriggers(); break;
+                case 'notes': loadNotes(); break;
+                case 'memory': loadMemory(); break;
+            }
         }
-    }
 
-    // ── Personas (copied from original) ───────────────────
+        // ── Dashboard ───────────────────────────────────
 
-    async function loadPersonas() {
-        var container = document.getElementById('tab-personas');
-        container.innerHTML = sectionLoading();
-        try {
+        async function loadDashboard() {
+            var container = document.getElementById('screen-home');
+            var firstName = (currentUser && currentUser.first_name) || 'User';
+            container.innerHTML =
+                '<div class="mb-6">'
+                + '<h1 class="text-2xl font-bold mb-1">Привет, ' + escapeHtml(firstName) + '</h1>'
+                + '<p class="text-gray-400 text-sm">Ваш AI-ассистент готов к работе</p>'
+                + '</div>'
+                + '<div id="dash-triggers" class="mb-6">'
+                + '<div class="flex items-center justify-between mb-3">'
+                + '<h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider">Ближайшие события</h2>'
+                + '</div>'
+                + '<div id="dash-triggers-content">' + spinnerHtml() + '</div>'
+                + '</div>'
+                + '<div id="dash-notes" class="mb-6">'
+                + '<div class="flex items-center justify-between mb-3">'
+                + '<h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider">Последние заметки</h2>'
+                + '</div>'
+                + '<div id="dash-notes-content">' + spinnerHtml() + '</div>'
+                + '</div>'
+                + '<div class="flex gap-2 flex-wrap">'
+                + '<button onclick="switchTab(\'triggers\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все триггеры</button>'
+                + '<button onclick="switchTab(\'notes\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все заметки</button>'
+                + '<button onclick="switchTab(\'memory\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Память</button>'
+                + '<button onclick="switchTab(\'personas\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Персоны</button>'
+                + '</div>';
+            loadDashTriggers();
+            loadDashNotes();
+        }
+
+        async function loadDashTriggers() {
+            var el = document.getElementById('dash-triggers-content');
+            var data = await api('/api/triggers');
+            if (data.triggers.length === 0) { el.innerHTML = '<p class="text-gray-500 text-sm">Нет активных триггеров</p>'; return; }
+            var html = '';
+            data.triggers.slice(0, 2).forEach(function(t) {
+                html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 flex items-center gap-3">'
+                    + '<div class="w-8 h-8 rounded-md bg-accent/10 flex items-center justify-center flex-shrink-0">'
+                    + '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
+                    + '</div>'
+                    + '<div class="flex-1 min-w-0">'
+                    + '<div class="text-sm font-medium truncate">' + escapeHtml(t.name) + '</div>'
+                    + '<div class="text-xs text-gray-500">' + (t.next_fire_at ? formatDate(t.next_fire_at) : '') + '</div>'
+                    + '</div>'
+                    + (t.is_recurring ? '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>' : '')
+                    + '</div>';
+            });
+            el.innerHTML = html;
+        }
+
+        async function loadDashNotes() {
+            var el = document.getElementById('dash-notes-content');
+            var data = await api('/api/notes');
+            if (data.notes.length === 0) { el.innerHTML = '<p class="text-gray-500 text-sm">Нет заметок</p>'; return; }
+            var html = '';
+            data.notes.slice(0, 2).forEach(function(n) {
+                html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 cursor-pointer hover:border-accent/50 transition-colors duration-150" onclick="switchTab(\'notes\'); setTimeout(function(){ openNote(' + n.id + '); }, 100);">'
+                    + '<div class="text-sm font-medium mb-0.5">' + escapeHtml(n.title) + '</div>'
+                    + '<div class="text-xs text-gray-500 truncate">' + escapeHtml(n.preview) + '</div>'
+                    + '</div>';
+            });
+            el.innerHTML = html;
+        }
+
+        // ── Personas ────────────────────────────────────
+
+        function personaAvatar(key) {
+            return '../src/ai/personas/' + encodeURIComponent(key) + '_512.png';
+        }
+
+        async function loadPersonas() {
+            var container = document.getElementById('screen-personas');
+            container.innerHTML = spinnerHtml();
             var data = await api('/api/personas');
-            if (!data) return;
             var html = '';
             data.personas.forEach(function(p) {
                 var isCurrent = p.is_current;
-                html += '<div class="card persona-card' + (isCurrent ? ' current' : '') + '"'
-                    + ' onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
-                    + '<div class="persona-info">'
-                    + '<div class="card-title">' + escapeHtml(p.name) + '</div>'
-                    + '<div class="card-subtitle">' + escapeHtml(p.description) + '</div>'
+                var avatarUrl = personaAvatar(p.key);
+                html += '<div class="bg-surface border ' + (isCurrent ? 'border-accent' : 'border-border') + ' rounded-md p-3 mb-3 flex items-center gap-3 cursor-pointer hover:border-accent/60 transition-all duration-150" onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
+                    + '<img src="' + avatarUrl + '" alt="" class="w-16 h-16 rounded-md object-cover flex-shrink-0">'
+                    + '<div class="flex-1 min-w-0">'
+                    + '<div class="text-sm font-semibold">' + escapeHtml(p.name) + '</div>'
+                    + '<div class="text-xs text-gray-400 mt-0.5 line-clamp-2">' + escapeHtml(p.description) + '</div>'
                     + '</div>';
                 if (isCurrent) {
-                    html += '<div class="persona-check">&#10003;</div>';
+                    html += '<svg class="w-5 h-5 text-accent flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
                 }
                 html += '</div>';
             });
             container.innerHTML = html;
-        } catch (e) {
-            container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
         }
-    }
 
-    async function selectPersona(key, isCurrent) {
-        if (isCurrent) return;
-        try {
-            var data = await api('/api/personas', {
-                method: 'POST',
-                body: JSON.stringify({ persona: key }),
-            });
-            if (!data) return;
+        async function selectPersona(key, isCurrent) {
+            if (isCurrent) return;
+            var data = await api('/api/personas', { method: 'POST', body: JSON.stringify({ persona: key }) });
             tg.showAlert('Персона изменена: ' + data.display_name);
             loadPersonas();
-        } catch (e) {
-            showError(e.message);
         }
-    }
 
-    // ── Triggers (copied from original) ───────────────────
+        // ── Triggers ────────────────────────────────────
 
-    async function loadTriggers() {
-        var container = document.getElementById('tab-triggers');
-        container.innerHTML = sectionLoading();
-        try {
+        async function loadTriggers() {
+            var container = document.getElementById('screen-triggers');
+            container.innerHTML = spinnerHtml();
             var data = await api('/api/triggers');
-            if (!data) return;
             if (data.triggers.length === 0) {
-                container.innerHTML =
-                    '<div class="empty-state">'
-                    + '<div class="empty-state-icon">👁</div>'
-                    + 'Нет активных триггеров.<br>Создайте через чат с Мартой!'
-                    + '</div>';
+                container.innerHTML = '<div class="text-center py-16"><svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><p class="text-gray-500 text-sm">Нет активных триггеров.<br>Создайте через чат с Мартой!</p></div>';
                 return;
             }
             var html = '';
             data.triggers.forEach(function(t) {
-                html += '<div class="card">'
-                    + '<div class="trigger-row">'
-                    + '<div class="trigger-info">'
-                    + '<div class="card-title">' + escapeHtml(t.name)
-                    + (t.is_recurring ? '<span class="trigger-badge">повтор</span>' : '')
-                    + '</div>'
-                    + '<div class="card-subtitle">' + escapeHtml(t.action_payload) + '</div>'
-                    + '<div class="card-meta">';
+                html += '<div class="bg-surface border border-border rounded-md p-3 mb-3">'
+                    + '<div class="flex items-start gap-3">'
+                    + '<div class="flex-1 min-w-0">'
+                    + '<div class="flex items-center gap-2 mb-1">'
+                    + '<span class="text-sm font-medium">' + escapeHtml(t.name) + '</span>';
+                if (t.is_recurring) html += '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>';
+                html += '</div><div class="text-xs text-gray-400 mb-1.5">' + escapeHtml(t.action_payload) + '</div>'
+                    + '<div class="flex items-center gap-3 text-[11px] text-gray-500">';
                 if (t.next_fire_at) {
-                    html += 'Следующий: ' + formatDate(t.next_fire_at);
+                    html += '<span class="flex items-center gap-1"><svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>' + formatDate(t.next_fire_at) + '</span>';
                 }
-                if (t.fire_count > 0) {
-                    html += ' &middot; Сработал: ' + t.fire_count + ' раз';
-                }
+                if (t.fire_count > 0) html += '<span>Сработал: ' + t.fire_count + '</span>';
                 html += '</div></div>'
-                    + '<button class="btn btn-danger btn-small" onclick="cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
-                    + 'Отменить</button>'
-                    + '</div></div>';
+                    + '<div class="flex items-center gap-2 flex-shrink-0">'
+                    + '<div class="toggle-track active" onclick="event.stopPropagation(); toggleTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\', this)"><div class="toggle-thumb"></div></div>'
+                    + '<div class="relative">'
+                    + '<button class="p-1 text-gray-500 hover:text-white transition-colors duration-150" onclick="event.stopPropagation(); toggleMenu(\'menu-trigger-' + t.id + '\')">'
+                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>'
+                    + '</button>'
+                    + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
+                    + '<div class="menu-item danger" onclick="event.stopPropagation(); cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
+                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>'
+                    + 'Удалить</div></div></div></div></div></div>';
             });
             container.innerHTML = html;
-        } catch (e) {
-            container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
         }
-    }
 
-    function cancelTrigger(id, name) {
-        tg.showConfirm('Отменить триггер "' + name + '"?', function(confirmed) {
-            if (confirmed) {
-                doCancelTrigger(id);
+        function toggleMenu(menuId) {
+            if (openMenuId && openMenuId !== menuId) {
+                var prev = document.getElementById(openMenuId);
+                if (prev) prev.classList.remove('open');
             }
-        });
-    }
+            var el = document.getElementById(menuId);
+            el.classList.toggle('open');
+            openMenuId = el.classList.contains('open') ? menuId : null;
+            event.stopPropagation();
+        }
 
-    async function doCancelTrigger(id) {
-        try {
+        function toggleTrigger(id, name, el) {
+            tg.showConfirm('Отменить триггер "' + name + '"?', function(confirmed) {
+                if (confirmed) doCancelTrigger(id);
+            });
+        }
+
+        function cancelTrigger(id, name) {
+            if (openMenuId) { var m = document.getElementById(openMenuId); if (m) m.classList.remove('open'); openMenuId = null; }
+            tg.showConfirm('Удалить триггер "' + name + '"?', function(confirmed) {
+                if (confirmed) doCancelTrigger(id);
+            });
+        }
+
+        async function doCancelTrigger(id) {
             await api('/api/triggers/' + id, { method: 'DELETE' });
             loadTriggers();
-        } catch (e) {
-            showError(e.message);
         }
-    }
 
-    // ── Notes (copied from original) ──────────────────────
+        // ── Notes ───────────────────────────────────────
 
-    async function loadNotes() {
-        var listContainer = document.getElementById('notes-list');
-        if (currentNoteId) return; // Don't reload if viewing detail
-        listContainer.innerHTML = sectionLoading();
-        try {
+        async function loadNotes() {
+            var listContainer = document.getElementById('notes-list');
+            if (currentNoteId) return;
+            listContainer.innerHTML = spinnerHtml();
             var data = await api('/api/notes');
-            if (!data) return;
             if (data.notes.length === 0) {
-                listContainer.innerHTML =
-                    '<div class="empty-state">'
-                    + '<div class="empty-state-icon">📝</div>'
-                    + 'Нет заметок.<br>Попросите Марту сохранить заметку в чате!'
-                    + '</div>';
+                listContainer.innerHTML = '<div class="text-center py-16"><svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg><p class="text-gray-500 text-sm">Нет заметок.<br>Попросите Марту сохранить заметку в чате!</p></div>';
                 return;
             }
             var html = '';
             data.notes.forEach(function(n) {
-                html += '<div class="card note-card" onclick="openNote(' + n.id + ')">'
-                    + '<div class="card-title">' + escapeHtml(n.title) + '</div>'
-                    + '<div class="card-subtitle">' + escapeHtml(n.preview) + '</div>'
-                    + '<div class="card-meta">' + formatDate(n.updated_at) + '</div>'
+                html += '<div class="bg-surface border border-border rounded-md p-3 mb-3 cursor-pointer hover:border-accent/50 transition-colors duration-150 relative group" onclick="openNote(' + n.id + ')">'
+                    + '<button class="absolute top-2 right-2 p-1.5 text-gray-600 hover:text-accent transition-colors duration-150 opacity-70 hover:opacity-100" onclick="event.stopPropagation(); copyNotePreview(' + n.id + ', this)" title="Скопировать">'
+                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+                    + '</button>'
+                    + '<div class="text-sm font-medium mb-1 pr-8">' + escapeHtml(n.title) + '</div>'
+                    + '<div class="text-xs text-gray-400 truncate pr-8">' + escapeHtml(n.preview) + '</div>'
+                    + '<div class="text-[11px] text-gray-600 mt-2">' + formatDate(n.updated_at) + '</div>'
                     + '</div>';
             });
             listContainer.innerHTML = html;
-        } catch (e) {
-            listContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
         }
-    }
 
-    async function openNote(id) {
-        currentNoteId = id;
-        var listContainer = document.getElementById('notes-list');
-        var detailContainer = document.getElementById('note-detail');
-        listContainer.style.display = 'none';
-        detailContainer.classList.add('active');
-        detailContainer.innerHTML = sectionLoading();
-        try {
-            var note = await api('/api/notes/' + id);
-            if (!note) return;
-            detailContainer.innerHTML =
-                '<button class="note-back" onclick="closeNote()">&larr; Назад</button>'
-                + '<input class="note-title-input" id="note-edit-title" value="' + escapeAttr(note.title) + '">'
-                + '<textarea class="note-content-textarea" id="note-edit-content">'
-                + escapeHtml(note.content) + '</textarea>'
-                + '<div class="note-date">Создана: ' + formatDate(note.created_at)
-                + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
-                + '<div class="note-detail-actions">'
-                + '<button class="btn btn-primary" onclick="saveNote(' + id + ')">Сохранить</button>'
-                + '<button class="btn btn-danger" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
-                + '</div>';
-        } catch (e) {
-            detailContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
-        }
-    }
-
-    function closeNote() {
-        currentNoteId = null;
-        var listContainer = document.getElementById('notes-list');
-        var detailContainer = document.getElementById('note-detail');
-        detailContainer.classList.remove('active');
-        listContainer.style.display = '';
-        loadNotes();
-    }
-
-    async function saveNote(id) {
-        var title = document.getElementById('note-edit-title').value.trim();
-        var content = document.getElementById('note-edit-content').value.trim();
-        if (!title) {
-            showError('Заголовок не может быть пустым');
-            return;
-        }
-        try {
-            await api('/api/notes/' + id, {
-                method: 'PUT',
-                body: JSON.stringify({ title: title, content: content }),
-            });
-            tg.showAlert('Заметка сохранена');
-        } catch (e) {
-            showError(e.message);
-        }
-    }
-
-    function deleteNote(id, title) {
-        tg.showConfirm('Удалить заметку "' + title + '"?', function(confirmed) {
-            if (confirmed) {
-                doDeleteNote(id);
+        async function copyNotePreview(id, btnEl) {
+            try {
+                var note = await api('/api/notes/' + id);
+                await navigator.clipboard.writeText(note.content || '');
+                var origSvg = btnEl.innerHTML;
+                btnEl.innerHTML = '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>';
+                setTimeout(function() { btnEl.innerHTML = origSvg; }, 1500);
+            } catch (e) {
+                showError('Не удалось скопировать');
             }
-        });
-    }
+        }
 
-    async function doDeleteNote(id) {
-        try {
+        async function openNote(id) {
+            currentNoteId = id;
+            document.getElementById('notes-list').style.display = 'none';
+            var detailContainer = document.getElementById('note-detail');
+            detailContainer.classList.remove('hidden');
+            detailContainer.innerHTML = spinnerHtml();
+            var note = await api('/api/notes/' + id);
+            detailContainer.innerHTML =
+                '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
+                + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><polyline points="15 18 9 12 15 6"/></svg>Назад</button>'
+                + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
+                + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150">' + escapeHtml(note.content) + '</textarea>'
+                + '<div class="text-[11px] text-gray-600 mt-2">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+                + '<div class="flex gap-2 mt-4">'
+                + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveNote(' + id + ')">Сохранить</button>'
+                + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
+                + '</div>';
+        }
+
+        function closeNote() {
+            currentNoteId = null;
+            document.getElementById('note-detail').classList.add('hidden');
+            document.getElementById('notes-list').style.display = '';
+            loadNotes();
+        }
+
+        async function saveNote(id) {
+            var title = document.getElementById('note-edit-title').value.trim();
+            var content = document.getElementById('note-edit-content').value.trim();
+            if (!title) { showError('Заголовок не может быть пустым'); return; }
+            await api('/api/notes/' + id, { method: 'PUT', body: JSON.stringify({ title: title, content: content }) });
+            tg.showAlert('Заметка сохранена');
+        }
+
+        function deleteNote(id, title) {
+            tg.showConfirm('Удалить заметку "' + title + '"?', function(confirmed) {
+                if (confirmed) doDeleteNote(id);
+            });
+        }
+
+        async function doDeleteNote(id) {
             await api('/api/notes/' + id, { method: 'DELETE' });
             closeNote();
-        } catch (e) {
-            showError(e.message);
         }
-    }
 
-    // ── Memory (copied from original) ─────────────────────
+        // ── Memory ──────────────────────────────────────
 
-    async function loadMemory() {
-        var container = document.getElementById('tab-memory');
-        container.innerHTML = sectionLoading();
-        try {
+        async function loadMemory() {
+            var container = document.getElementById('screen-memory');
+            container.innerHTML = spinnerHtml();
             var data = await api('/api/memory');
-            if (!data) return;
             if (data.facts.length === 0) {
-                container.innerHTML =
-                    '<div class="empty-state">'
-                    + '<div class="empty-state-icon">🧠</div>'
-                    + 'Память пуста.<br>Марта запоминает факты из ваших разговоров.'
-                    + '</div>';
+                container.innerHTML = '<div class="text-center py-16"><svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/></svg><p class="text-gray-500 text-sm">Память пуста.<br>Марта запоминает факты из ваших разговоров.</p></div>';
                 return;
             }
-            var html = '';
+            var html = '<div class="space-y-1">';
             data.facts.forEach(function(fact, i) {
-                html += '<div class="fact-row">'
-                    + '<div class="fact-text">' + escapeHtml(fact) + '</div>'
-                    + '<button class="btn-delete-inline" onclick="deleteFact(' + i + ')">&times;</button>'
-                    + '</div>';
+                html += '<div class="flex items-start gap-2 py-2.5 px-3 rounded-md group hover:bg-surface/80 transition-colors duration-150" style="background: #15151b;">'
+                    + '<span class="text-accent font-mono text-sm mt-0.5 flex-shrink-0">&rsaquo;</span>'
+                    + '<span class="flex-1 text-sm text-gray-300 font-mono leading-relaxed">' + escapeHtml(fact) + '</span>'
+                    + '<button class="p-1 text-gray-700 hover:text-red-400 transition-colors duration-150 flex-shrink-0" onclick="deleteFact(' + i + ')" style="opacity: 0.3;" onmouseenter="this.style.opacity=1" onmouseleave="this.style.opacity=0.3">'
+                    + '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+                    + '</button></div>';
             });
-            html += '<button class="btn btn-danger btn-block" onclick="clearAllMemory()">Очистить всё</button>';
+            html += '</div>';
+            html += '<div class="text-center mt-6"><button class="text-xs text-gray-600 hover:text-red-400 transition-colors duration-150" onclick="clearAllMemory()">Очистить память</button></div>';
             container.innerHTML = html;
-        } catch (e) {
-            container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
         }
-    }
 
-    function deleteFact(index) {
-        tg.showConfirm('Удалить этот факт из памяти?', function(confirmed) {
-            if (confirmed) {
-                doDeleteFact(index);
-            }
-        });
-    }
+        function deleteFact(index) {
+            tg.showConfirm('Удалить этот факт из памяти?', function(confirmed) {
+                if (confirmed) doDeleteFact(index);
+            });
+        }
 
-    async function doDeleteFact(index) {
-        try {
+        async function doDeleteFact(index) {
             await api('/api/memory/' + index, { method: 'DELETE' });
             loadMemory();
-        } catch (e) {
-            showError(e.message);
         }
-    }
 
-    function clearAllMemory() {
-        tg.showConfirm('Очистить всю память? Это действие необратимо.', function(confirmed) {
-            if (confirmed) {
-                doClearAllMemory();
-            }
-        });
-    }
+        function clearAllMemory() {
+            tg.showConfirm('Очистить всю память? Это действие необратимо.', function(confirmed) {
+                if (confirmed) doClearAllMemory();
+            });
+        }
 
-    async function doClearAllMemory() {
-        try {
+        async function doClearAllMemory() {
             await api('/api/memory', { method: 'DELETE' });
             loadMemory();
-        } catch (e) {
-            showError(e.message);
         }
-    }
 
-    // ── Settings (copied from original) ───────────────────
+        // ── Settings ────────────────────────────────────
 
-    async function loadSettings() {
-        var container = document.getElementById('tab-settings');
-        var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
-        container.innerHTML =
-            '<div class="settings-section">'
-            + '<div class="settings-label">Текущая таймзона</div>'
-            + '<div class="settings-value" id="current-tz-display">' + escapeHtml(currentTz) + '</div>'
-            + '<input class="settings-input" id="tz-input" placeholder="Например: Europe/Moscow" value="'
-            + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
-            + '<div class="tz-shortcuts">'
-            + '<button class="tz-chip" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
-            + '<button class="tz-chip" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
-            + '<button class="tz-chip" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
-            + '<button class="tz-chip" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
-            + '</div>'
-            + '<button class="btn btn-primary btn-block" onclick="saveTimezone()">Сохранить</button>'
-            + '</div>';
-    }
-
-    function setTzInput(tz) {
-        document.getElementById('tz-input').value = tz;
-    }
-
-    async function saveTimezone() {
-        var tz = document.getElementById('tz-input').value.trim();
-        if (!tz) {
-            showError('Введите таймзону');
-            return;
+        function openSettings() {
+            var overlay = document.getElementById('settings-overlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            loadSettingsContent();
         }
-        try {
-            var data = await api('/api/settings/timezone', {
-                method: 'POST',
-                body: JSON.stringify({ timezone: tz }),
-            });
-            if (!data) return;
+
+        function closeSettings() {
+            var overlay = document.getElementById('settings-overlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+
+        function closeSettingsOverlay(e) {
+            if (e.target === document.getElementById('settings-overlay')) closeSettings();
+        }
+
+        function loadSettingsContent() {
+            var container = document.getElementById('settings-content');
+            var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
+            container.innerHTML =
+                '<div class="mb-4"><div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Текущая таймзона</div>'
+                + '<div class="text-base font-medium" id="current-tz-display">' + escapeHtml(currentTz) + '</div></div>'
+                + '<input id="tz-input" class="w-full py-2.5 px-3 text-sm bg-bg border border-border text-white rounded-md outline-none focus:border-accent transition-colors duration-150" placeholder="Например: Europe/Moscow" value="' + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
+                + '<div class="flex flex-wrap gap-2 mt-3">'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
+                + '</div>'
+                + '<button class="w-full py-2.5 mt-4 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveTimezone()">Сохранить</button>';
+        }
+
+        function setTzInput(tz) { document.getElementById('tz-input').value = tz; }
+
+        async function saveTimezone() {
+            var tz = document.getElementById('tz-input').value.trim();
+            if (!tz) { showError('Введите таймзону'); return; }
+            var data = await api('/api/settings/timezone', { method: 'POST', body: JSON.stringify({ timezone: tz }) });
             currentUser.timezone = data.timezone;
             document.getElementById('current-tz-display').textContent = data.timezone;
             tg.showAlert('Таймзона установлена: ' + data.timezone);
-        } catch (e) {
-            showError(e.message);
         }
-    }
 
-    // ── Utilities (copied from original) ──────────────────
+        // ── Utilities ───────────────────────────────────
 
-    function escapeHtml(str) {
-        if (!str) return '';
-        var div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
-    }
-
-    function escapeAttr(str) {
-        if (!str) return '';
-        return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    }
-
-    function formatDate(isoStr) {
-        if (!isoStr) return '';
-        try {
-            var d = new Date(isoStr);
-            return d.toLocaleDateString('ru-RU', {
-                day: 'numeric',
-                month: 'short',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-            });
-        } catch (e) {
-            return isoStr;
+        function escapeHtml(str) {
+            if (!str) return '';
+            var div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
         }
-    }
 
-    // ── Load first tab ────────────────────────────────────
-    loadTab('personas');
-</script>
+        function escapeAttr(str) {
+            if (!str) return '';
+            return str.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function formatDate(isoStr) {
+            if (!isoStr) return '';
+            try {
+                var d = new Date(isoStr);
+                return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+            } catch (e) { return isoStr; }
+        }
+    </script>
 </body>
 </html>

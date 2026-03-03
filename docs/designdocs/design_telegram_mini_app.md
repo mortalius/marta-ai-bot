@@ -1,6 +1,6 @@
 # Design Doc: Telegram Mini App
 
-> **Status**: Draft
+> **Status**: Implemented
 > **Date**: 2026-02-28
 > **Related spec**: [docs/backlog/ideas/telegram-mini-app.md](backlog/ideas/telegram-mini-app.md)
 
@@ -763,82 +763,85 @@ def api_set_timezone():
 
 **File(s)**: `src/webapp/templates/webapp.html` (NEW)
 
-Single-page app с табами: Персоны, Триггеры, Заметки, Память, Настройки. Использует Telegram WebApp JS SDK для темы и `initData`.
+Single-page app с «Cyber Flat» дизайном. Использует Telegram WebApp JS SDK для `initData`, собственную тёмную тему вместо Telegram Theme vars.
 
-Файл будет содержать:
-- Подключение `telegram-web-app.js` SDK
-- CSS, адаптированный под Telegram Theme params (`var(--tg-theme-bg-color)`, `var(--tg-theme-text-color)`, etc.)
-- Tab navigation (5 табов)
-- Fetch-обёртку с `X-Init-Data` header
-- Рендер-функции для каждой секции
-- Подтверждения через `Telegram.WebApp.showConfirm()`
+#### Visual Concept: Cyber Flat
 
-Ключевая структура HTML:
+Тёмный минималистичный UI с фиксированной цветовой схемой:
+- Background: `#0F0F13`
+- Cards/Surfaces: `#1A1A20` с `1px border #2a2a35`
+- Accent: Indigo/Purple `#818cf8`
+- Text: white, secondary `text-gray-400`
+- Rounded corners: `rounded-sm` / `rounded-md` (sharp look)
+- Transitions: 150-200ms
 
-```html
-<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Marta</title>
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
-    <style>
-        /* CSS vars from Telegram theme */
-        body {
-            background: var(--tg-theme-bg-color, #fff);
-            color: var(--tg-theme-text-color, #000);
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            margin: 0; padding: 0;
-        }
-        /* ... tab styles, cards, lists, buttons ... */
-    </style>
-</head>
-<body>
-    <div id="app">
-        <nav id="tabs"><!-- tab buttons --></nav>
-        <div id="content"><!-- dynamic content --></div>
-    </div>
-    <script>
-        const tg = window.Telegram.WebApp;
-        tg.ready();
-        tg.expand();
+#### CDN Dependencies
 
-        const initData = tg.initData;
+- **Tailwind CSS** via CDN play script: `<script src="https://cdn.tailwindcss.com"></script>`
+- **Google Fonts**: Inter (UI text) + JetBrains Mono (memory terminal) via `<link>`
+- **Icons**: inline SVGs (Lucide-style, `stroke-width="1.5"`)
+- **Telegram WebApp SDK**: `telegram-web-app.js`
 
-        async function api(path, options = {}) {
-            const resp = await fetch('/webapp' + path, {
-                ...options,
-                headers: {
-                    'X-Init-Data': initData,
-                    'Content-Type': 'application/json',
-                    ...(options.headers || {}),
-                },
-            });
-            if (!resp.ok) {
-                const err = await resp.json().catch(() => ({}));
-                throw new Error(err.error || `HTTP ${resp.status}`);
-            }
-            return resp.json();
-        }
+#### Navigation
 
-        // ... tab switching, render functions, event handlers
-    </script>
-</body>
-</html>
-```
+Fixed **bottom** tab bar with icons + labels (5 tabs):
+1. **Главная** (Home) — default tab, dashboard view
+2. **Триггеры** (Clock) — trigger management
+3. **Заметки** (FileText) — notes CRUD
+4. **Память** (Brain) — memory facts
+5. **Персоны** (Users) — persona switcher
 
-Полная реализация HTML (~300-400 строк) будет создана при имплементации. Каждая секция:
+Active tab: accent colored icon + text + subtle top highlight bar. Header bar at top: "MmmmortAI" bold left, gear icon right (opens settings overlay).
 
-**Персоны** — карточки с именем, описанием и кнопкой «Выбрать». Текущая персона выделена.
+#### Screens
 
-**Триггеры** — список с названием, типом, следующим срабатыванием, кнопкой «Отменить». Без создания (создание через чат — проще для cron/time input).
+**Главная (Dashboard)**:
+- Greeting: "Привет, {first_name}" + subtitle
+- "Ближайшие события" section: next 1-2 triggers as compact cards with bell icon
+- "Последние заметки" section: latest 2 note previews (clickable → opens note)
+- Quick action chips to navigate to other tabs
+- Loads triggers + notes data in parallel on mount
 
-**Заметки** — список заметок (title + preview). Тап → полный контент с возможностью редактирования. Кнопка удаления.
+**Триггеры**:
+- Vertical card list with title, description, colored badges (повтор), calendar date
+- Toggle switch on right (visual — clicking calls cancel with confirmation)
+- Three-dot menu (MoreVertical) for delete action via `tg.showConfirm`
 
-**Память** — список фактов с кнопкой удаления у каждого. Кнопка «Очистить всё» с подтверждением.
+**Заметки**:
+- List view with flat dark cards: title, preview text, date (muted)
+- Copy button (clipboard SVG) top-right — copies full note content, shows checkmark feedback
+- Click card → detail view: back button (ChevronLeft), title input, content textarea, save/delete buttons
 
-**Настройки** — выбор таймзоны (текстовое поле + частые варианты).
+**Память**:
+- Terminal/log style: entries with `›` prefix in JetBrains Mono font
+- Background `#15151b` (slightly different from card bg)
+- X icon appears on hover/tap for individual fact deletion
+- "Очистить память" subtle text link at bottom (not a big button)
+
+**Персоны**:
+- Vertical card list with square avatar image (80x80, `object-cover`) left, name + description right
+- Placeholder avatars from `https://i.pravatar.cc/200?img=N`
+- Active persona: accent border + checkmark icon
+- Click to switch (no confirmation needed)
+
+**Настройки** (overlay modal from gear icon):
+- Dark modal overlay (`bg-black/60`)
+- Current timezone display + input + chip shortcuts (Moscow, Kiev, Almaty, US/Eastern)
+- Save button, X close button top-right
+
+#### Key Implementation Details
+
+Файл содержит:
+- `<script src="https://cdn.tailwindcss.com">` + custom `tailwind.config` with project colors
+- Google Fonts link for Inter + JetBrains Mono
+- Minimal `<style>` block for animations, toggle switches, and menu popups
+- `api()` wrapper function (fetch with `X-Init-Data` header)
+- `tg.ready()`, `tg.expand()`
+- Loading screen + access denied screen (restyled in Cyber Flat)
+- All render functions: `loadDashboard`, `loadPersonas`, `loadTriggers`, `loadNotes`, `loadMemory`
+- Settings as overlay modal (not a tab)
+- Utilities: `escapeHtml`, `escapeAttr`, `formatDate`
+- Confirmation dialogs via `tg.showConfirm` and `tg.showAlert`
 
 ### Step 5: Register WebApp blueprint in Flask app
 
@@ -1038,11 +1041,11 @@ if self.config.webapp_url:
 
 - **[Security]** Memory deletion by index has a TOCTOU (time-of-check-to-time-of-use) race condition. If two DELETE requests arrive concurrently, the second may delete the wrong fact because indices shift after the first deletion. While unlikely (single user, sequential UI), it's architecturally fragile. Consider using fact content hash or adding stable IDs to memory facts.
 
-- **[Security]** No Content-Security-Policy (CSP) headers. The SPA loads `telegram-web-app.js` from an external CDN (`telegram.org`). A CSP header should whitelist only `telegram.org` for scripts, preventing XSS via injected scripts. Add `Content-Security-Policy: script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'`.
+- **[Security]** ~~No Content-Security-Policy (CSP) headers.~~ **RESOLVED**: CSP headers added in `routes.py`. Current policy: `script-src 'self' https://telegram.org https://cdn.tailwindcss.com 'unsafe-inline'; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' https://i.pravatar.cc data:; connect-src 'self'`.
 
-- **[UX]** No empty states designed. When a user has 0 triggers, 0 notes, or 0 memory facts, they'll see blank tabs. Design should specify empty state messages (e.g., "No triggers yet. Create one by chatting with Marta!" with an illustrative hint). This is critical for first-time users who open the Mini App to explore.
+- **[UX]** ~~No empty states designed.~~ **RESOLVED**: All tabs now show SVG icon + descriptive text in Russian for empty states (e.g., "Нет активных триггеров. Создайте через чат с Мартой!").
 
-- **[UX]** No loading/spinner states described. API calls take time, especially on mobile networks. Each tab should show a spinner while loading data, and actions (delete, switch persona) should show immediate feedback (optimistic UI or spinner on the button).
+- **[UX]** ~~No loading/spinner states described.~~ **RESOLVED**: All tabs show an accent-colored spinner while loading data. Actions use `tg.showAlert` / `tg.showConfirm` for feedback.
 
 - **[UX]** No success feedback after actions. After switching persona, canceling a trigger, or deleting a note — what does the user see? Design should specify toast/snackbar notifications (e.g., "Persona switched to Professional") or use `Telegram.WebApp.showAlert()`.
 

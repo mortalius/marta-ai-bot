@@ -3,573 +3,158 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Marta</title>
+    <title>MmmmortAI</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bg: '#0F0F13',
+                        surface: '#1A1A20',
+                        border: '#2a2a35',
+                        accent: '#818cf8',
+                        'accent-dim': '#6366f1',
+                        danger: '#ef4444',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                },
+            },
+        }
+    </script>
     <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-        }
-
-        body {
-            background: var(--tg-theme-bg-color, #ffffff);
-            color: var(--tg-theme-text-color, #000000);
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            min-height: 100vh;
-            overflow-x: hidden;
-        }
-
-        /* ── Loading screen ──────────────────────────── */
-
-        #loading-screen {
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            gap: 16px;
-        }
-
-        .spinner {
-            width: 36px;
-            height: 36px;
-            border: 3px solid var(--tg-theme-hint-color, #999);
-            border-top-color: var(--tg-theme-button-color, #3390ec);
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-        }
-
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-
-        .loading-text {
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 14px;
-        }
-
-        /* ── Access denied screen ────────────────────── */
-
-        #access-denied {
-            display: none;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            gap: 12px;
-            padding: 32px;
-            text-align: center;
-        }
-
-        .denied-icon {
-            font-size: 48px;
-            margin-bottom: 8px;
-        }
-
-        .denied-title {
-            font-size: 20px;
-            font-weight: 600;
-        }
-
-        .denied-text {
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 14px;
-            line-height: 1.5;
-        }
-
-        /* ── Main app ────────────────────────────────── */
-
-        #app {
-            display: none;
-        }
-
-        /* ── Tab bar ─────────────────────────────────── */
-
-        .tab-bar {
-            display: flex;
-            position: sticky;
-            top: 0;
-            z-index: 100;
-            background: var(--tg-theme-bg-color, #ffffff);
-            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-            scrollbar-width: none;
-        }
-
-        .tab-bar::-webkit-scrollbar {
-            display: none;
-        }
-
-        .tab-btn {
-            flex: 1;
-            min-width: 0;
-            padding: 10px 4px 8px;
-            border: none;
-            background: none;
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 11px;
-            font-family: inherit;
-            cursor: pointer;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            gap: 2px;
-            border-bottom: 2px solid transparent;
-            transition: all 0.2s ease;
-            white-space: nowrap;
-        }
-
-        .tab-btn.active {
-            color: var(--tg-theme-button-color, #3390ec);
-            border-bottom-color: var(--tg-theme-button-color, #3390ec);
-        }
-
-        .tab-icon {
-            font-size: 20px;
-            line-height: 1;
-        }
-
-        /* ── Content area ────────────────────────────── */
-
-        .tab-content {
-            padding: 16px;
-            display: none;
-            animation: fadeIn 0.2s ease;
-        }
-
-        .tab-content.active {
-            display: block;
-        }
-
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(4px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        /* ── Section spinner ─────────────────────────── */
-
-        .section-loading {
-            display: flex;
-            justify-content: center;
-            padding: 40px 0;
-        }
-
-        /* ── Empty state ─────────────────────────────── */
-
-        .empty-state {
-            text-align: center;
-            padding: 40px 16px;
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 14px;
-            line-height: 1.6;
-        }
-
-        .empty-state-icon {
-            font-size: 40px;
-            margin-bottom: 12px;
-        }
-
-        /* ── Cards ───────────────────────────────────── */
-
-        .card {
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border-radius: 12px;
-            padding: 12px;
-            margin-bottom: 10px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-            transition: all 0.2s ease;
-        }
-
-        .card-title {
-            font-size: 15px;
-            font-weight: 600;
-            margin-bottom: 4px;
-        }
-
-        .card-subtitle {
-            font-size: 13px;
-            color: var(--tg-theme-hint-color, #999);
-            line-height: 1.4;
-        }
-
-        .card-meta {
-            font-size: 12px;
-            color: var(--tg-theme-hint-color, #999);
-            margin-top: 6px;
-        }
-
-        .card-actions {
-            display: flex;
-            justify-content: flex-end;
-            margin-top: 8px;
-            gap: 8px;
-        }
-
-        /* ── Persona card ────────────────────────────── */
-
-        .persona-card {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .persona-card.current {
-            border: 2px solid var(--tg-theme-button-color, #3390ec);
-        }
-
-        .persona-info {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .persona-check {
-            color: var(--tg-theme-button-color, #3390ec);
-            font-size: 20px;
-            flex-shrink: 0;
-        }
-
-        /* ── Buttons ─────────────────────────────────── */
-
-        .btn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            padding: 8px 16px;
-            border-radius: 8px;
-            border: none;
-            font-size: 14px;
-            font-family: inherit;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .btn-primary {
-            background: var(--tg-theme-button-color, #3390ec);
-            color: var(--tg-theme-button-text-color, #ffffff);
-        }
-
-        .btn-primary:active {
-            opacity: 0.8;
-        }
-
-        .btn-danger {
-            background: #e53935;
-            color: #ffffff;
-        }
-
-        .btn-danger:active {
-            opacity: 0.8;
-        }
-
-        .btn-secondary {
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            color: var(--tg-theme-text-color, #000);
-        }
-
-        .btn-secondary:active {
-            opacity: 0.7;
-        }
-
-        .btn-small {
-            padding: 6px 12px;
-            font-size: 13px;
-        }
-
-        .btn-block {
-            display: flex;
-            width: 100%;
-            margin-top: 16px;
-        }
-
-        .btn:disabled {
-            opacity: 0.5;
-            cursor: default;
-        }
-
-        /* ── Delete button (x) ───────────────────────── */
-
-        .btn-delete-inline {
-            background: none;
-            border: none;
-            color: var(--tg-theme-hint-color, #999);
-            font-size: 18px;
-            cursor: pointer;
-            padding: 4px 8px;
-            border-radius: 8px;
-            transition: all 0.2s ease;
-            flex-shrink: 0;
-        }
-
-        .btn-delete-inline:active {
-            color: #e53935;
-            background: rgba(229,57,53,0.1);
-        }
-
-        /* ── Memory fact row ─────────────────────────── */
-
-        .fact-row {
-            display: flex;
-            align-items: flex-start;
-            gap: 8px;
-            padding: 10px 12px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border-radius: 12px;
-            margin-bottom: 8px;
-        }
-
-        .fact-text {
-            flex: 1;
-            font-size: 14px;
-            line-height: 1.5;
-            word-break: break-word;
-        }
-
-        /* ── Notes detail view ───────────────────────── */
-
-        .note-detail {
-            display: none;
-        }
-
-        .note-detail.active {
-            display: block;
-            animation: fadeIn 0.2s ease;
-        }
-
-        .note-back {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            background: none;
-            border: none;
-            color: var(--tg-theme-link-color, #3390ec);
-            font-size: 14px;
-            font-family: inherit;
-            cursor: pointer;
-            padding: 4px 0;
-            margin-bottom: 12px;
-        }
-
-        .note-title-input {
-            width: 100%;
-            font-size: 18px;
-            font-weight: 600;
-            background: none;
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            padding: 8px 0;
-            outline: none;
-            border-bottom: 1px solid var(--tg-theme-hint-color, #ccc);
-        }
-
-        .note-content-textarea {
-            width: 100%;
-            min-height: 200px;
-            font-size: 14px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            padding: 12px;
-            border-radius: 12px;
-            margin-top: 12px;
-            resize: vertical;
-            outline: none;
-            line-height: 1.6;
-        }
-
-        .note-detail-actions {
-            display: flex;
-            gap: 8px;
-            margin-top: 16px;
-        }
-
-        .note-detail-actions .btn {
-            flex: 1;
-        }
-
-        .note-date {
-            font-size: 12px;
-            color: var(--tg-theme-hint-color, #999);
-            margin-top: 8px;
-        }
-
-        /* ── Trigger row ─────────────────────────────── */
-
-        .trigger-row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .trigger-info {
-            flex: 1;
-            min-width: 0;
-        }
-
-        .trigger-badge {
-            display: inline-block;
-            font-size: 11px;
-            padding: 2px 6px;
-            border-radius: 4px;
-            background: var(--tg-theme-button-color, #3390ec);
-            color: var(--tg-theme-button-text-color, #fff);
-            margin-left: 6px;
-            vertical-align: middle;
-        }
-
-        /* ── Settings ────────────────────────────────── */
-
-        .settings-section {
-            margin-bottom: 24px;
-        }
-
-        .settings-label {
-            font-size: 13px;
-            color: var(--tg-theme-hint-color, #999);
-            margin-bottom: 8px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-
-        .settings-value {
-            font-size: 16px;
-            font-weight: 500;
-            margin-bottom: 12px;
-        }
-
-        .settings-input {
-            width: 100%;
-            padding: 12px;
-            font-size: 15px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            border-radius: 12px;
-            outline: none;
-        }
-
-        .settings-input:focus {
-            box-shadow: 0 0 0 2px var(--tg-theme-button-color, #3390ec);
-        }
-
-        .tz-shortcuts {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-top: 12px;
-        }
-
-        .tz-chip {
-            padding: 6px 12px;
-            font-size: 13px;
-            background: var(--tg-theme-secondary-bg-color, #f0f0f0);
-            border: none;
-            color: var(--tg-theme-text-color, #000);
-            font-family: inherit;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-
-        .tz-chip:active {
-            background: var(--tg-theme-button-color, #3390ec);
-            color: var(--tg-theme-button-text-color, #fff);
-        }
-
-        /* ── Note card clickable ─────────────────────── */
-
-        .note-card {
-            cursor: pointer;
-        }
-
-        .note-card:active {
-            opacity: 0.8;
-        }
-
-        /* ── Error message ───────────────────────────── */
-
-        .error-msg {
-            text-align: center;
-            padding: 16px;
-            color: #e53935;
-            font-size: 14px;
-        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { background: #0F0F13; color: #fff; font-family: 'Inter', sans-serif; min-height: 100vh; overflow-x: hidden; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        .fade-in { animation: fadeIn 200ms ease-out; }
+        /* Hide scrollbar for tab content */
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { scrollbar-width: none; }
+        /* Toggle switch */
+        .toggle-track { width: 44px; height: 24px; border-radius: 12px; background: #2a2a35; position: relative; cursor: pointer; transition: background 150ms; flex-shrink: 0; }
+        .toggle-track.active { background: #818cf8; }
+        .toggle-thumb { width: 18px; height: 18px; border-radius: 9px; background: #fff; position: absolute; top: 3px; left: 3px; transition: transform 150ms; }
+        .toggle-track.active .toggle-thumb { transform: translateX(20px); }
+        /* Three-dot menu */
+        .menu-popup { display: none; position: absolute; right: 0; top: 100%; background: #1A1A20; border: 1px solid #2a2a35; border-radius: 6px; z-index: 50; min-width: 140px; box-shadow: 0 8px 24px rgba(0,0,0,0.4); }
+        .menu-popup.open { display: block; }
+        .menu-item { padding: 10px 14px; font-size: 14px; cursor: pointer; transition: background 150ms; display: flex; align-items: center; gap: 8px; }
+        .menu-item:hover { background: #2a2a35; }
+        .menu-item.danger { color: #ef4444; }
     </style>
 </head>
 <body>
     <!-- Loading screen -->
-    <div id="loading-screen">
-        <div class="spinner"></div>
-        <div class="loading-text">Загрузка...</div>
+    <div id="loading-screen" class="flex flex-col items-center justify-center min-h-screen gap-4">
+        <div class="w-9 h-9 border-[3px] border-gray-600 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div>
+        <div class="text-gray-400 text-sm">Загрузка...</div>
     </div>
 
     <!-- Access denied screen -->
-    <div id="access-denied">
-        <div class="denied-icon">🔒</div>
-        <div class="denied-title">Доступ закрыт</div>
-        <div class="denied-text">Ваш аккаунт не активирован. Обратитесь к администратору для получения доступа.</div>
+    <div id="access-denied" class="hidden flex-col items-center justify-center min-h-screen gap-3 px-8 text-center">
+        <svg class="w-12 h-12 text-gray-500 mb-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <div class="text-xl font-semibold">Доступ закрыт</div>
+        <div class="text-gray-400 text-sm leading-relaxed">Ваш аккаунт не активирован. Обратитесь к администратору для получения доступа.</div>
     </div>
 
     <!-- Main app -->
-    <div id="app">
-        <nav class="tab-bar">
-            <button class="tab-btn active" data-tab="personas" onclick="switchTab('personas')">
-                <span class="tab-icon">🎭</span>
-                Персоны
+    <div id="app" class="hidden flex flex-col min-h-screen">
+        <!-- Content area (scrollable, padded for bottom nav) -->
+        <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
+            <!-- Header bar -->
+            <div class="flex items-center justify-between px-4 py-3 border-b border-border sticky top-0 bg-bg z-40">
+                <div class="text-lg font-bold tracking-tight">MmmmortAI</div>
+                <button onclick="openSettings()" class="p-2 -mr-2 text-gray-400 hover:text-white transition-colors duration-150">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
+            </div>
+
+            <!-- Tab screens -->
+            <div id="screen-home" class="tab-screen p-4 fade-in"></div>
+            <div id="screen-triggers" class="tab-screen p-4 fade-in hidden"></div>
+            <div id="screen-notes" class="tab-screen p-4 fade-in hidden">
+                <div id="notes-list"></div>
+                <div id="note-detail" class="hidden"></div>
+            </div>
+            <div id="screen-memory" class="tab-screen p-4 fade-in hidden"></div>
+            <div id="screen-personas" class="tab-screen p-4 fade-in hidden"></div>
+        </div>
+
+        <!-- Bottom tab bar -->
+        <nav class="fixed bottom-0 left-0 right-0 bg-bg border-t border-border flex z-50" style="padding-bottom: env(safe-area-inset-bottom, 0px);">
+            <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="home" onclick="switchTab('home')">
+                <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                <span class="text-[10px]">Главная</span>
             </button>
-            <button class="tab-btn" data-tab="triggers" onclick="switchTab('triggers')">
-                <span class="tab-icon">👁</span>
-                Триггеры
+            <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="triggers" onclick="switchTab('triggers')">
+                <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span class="text-[10px]">Триггеры</span>
             </button>
-            <button class="tab-btn" data-tab="notes" onclick="switchTab('notes')">
-                <span class="tab-icon">📝</span>
-                Заметки
+            <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="notes" onclick="switchTab('notes')">
+                <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                <span class="text-[10px]">Заметки</span>
             </button>
-            <button class="tab-btn" data-tab="memory" onclick="switchTab('memory')">
-                <span class="tab-icon">🧠</span>
-                Память
+            <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="memory" onclick="switchTab('memory')">
+                <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/><path d="M19 10c1.1 0 2 .9 2 2s-.9 2-2 2"/><path d="M5 10c-1.1 0-2 .9-2 2s.9 2 2 2"/></svg>
+                <span class="text-[10px]">Память</span>
             </button>
-            <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">
-                <span class="tab-icon">⚙️</span>
-                Настройки
+            <button class="tab-btn flex-1 flex flex-col items-center py-2 pt-2.5 gap-0.5 text-gray-500 transition-colors duration-150 relative" data-tab="personas" onclick="switchTab('personas')">
+                <div class="tab-indicator absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 bg-accent rounded-b-full opacity-0 transition-opacity duration-150"></div>
+                <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span class="text-[10px]">Персоны</span>
             </button>
         </nav>
+    </div>
 
-        <div id="tab-personas" class="tab-content active"></div>
-        <div id="tab-triggers" class="tab-content"></div>
-        <div id="tab-notes" class="tab-content">
-            <div id="notes-list"></div>
-            <div id="note-detail" class="note-detail"></div>
+    <!-- Settings overlay -->
+    <div id="settings-overlay" class="fixed inset-0 bg-black/60 z-[100] hidden items-center justify-center p-4" onclick="closeSettingsOverlay(event)">
+        <div class="bg-surface border border-border rounded-md w-full max-w-sm p-5 relative fade-in" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between mb-5">
+                <div class="text-lg font-semibold">Настройки</div>
+                <button onclick="closeSettings()" class="text-gray-400 hover:text-white transition-colors duration-150 p-1 -mr-1">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div id="settings-content"></div>
         </div>
-        <div id="tab-memory" class="tab-content"></div>
-        <div id="tab-settings" class="tab-content"></div>
     </div>
 
     <script>
-        const tg = window.Telegram.WebApp;
-        const initData = tg.initData;
+        var tg = window.Telegram.WebApp;
+        var initData = tg.initData;
 
-        let currentUser = null;
-        let currentTab = 'personas';
-        let currentNoteId = null;
+        var currentUser = null;
+        var currentTab = 'home';
+        var currentNoteId = null;
+        var openMenuId = null;
 
         // ── API wrapper ─────────────────────────────────
 
-        async function api(path, options = {}) {
-            const resp = await fetch('/webapp' + path, {
-                ...options,
+        async function api(path, options) {
+            options = options || {};
+            var resp = await fetch('/webapp' + path, {
+                method: options.method || 'GET',
                 headers: {
                     'X-Init-Data': initData,
                     'Content-Type': 'application/json',
-                    ...(options.headers || {}),
                 },
+                body: options.body || undefined,
             });
             if (!resp.ok) {
-                const err = await resp.json().catch(() => ({}));
+                var err = {};
+                try { err = await resp.json(); } catch (e) {}
                 if (resp.status === 401) {
                     showError('Сессия истекла. Переоткройте Mini App.');
                     return null;
@@ -583,8 +168,8 @@
             tg.showAlert(msg);
         }
 
-        function sectionLoading() {
-            return '<div class="section-loading"><div class="spinner"></div></div>';
+        function spinnerHtml() {
+            return '<div class="flex justify-center py-12"><div class="w-7 h-7 border-[3px] border-gray-700 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div></div>';
         }
 
         // ── Init ────────────────────────────────────────
@@ -597,14 +182,18 @@
                 currentUser = await api('/api/me');
                 if (!currentUser) return;
                 document.getElementById('loading-screen').style.display = 'none';
-                document.getElementById('app').style.display = 'block';
-                loadTab('personas');
+                var appEl = document.getElementById('app');
+                appEl.classList.remove('hidden');
+                appEl.classList.add('flex');
+                switchTab('home');
             } catch (e) {
                 if (e.message && (e.message.includes('403') || e.message.includes('not authorized'))) {
                     document.getElementById('loading-screen').style.display = 'none';
-                    document.getElementById('access-denied').style.display = 'flex';
+                    var denied = document.getElementById('access-denied');
+                    denied.classList.remove('hidden');
+                    denied.classList.add('flex');
                 } else {
-                    document.getElementById('loading-screen').querySelector('.loading-text').textContent =
+                    document.getElementById('loading-screen').querySelector('.text-gray-400').textContent =
                         'Ошибка загрузки: ' + e.message;
                 }
             }
@@ -612,23 +201,38 @@
 
         init();
 
+        // Close any open menus on body click
+        document.addEventListener('click', function() {
+            if (openMenuId) {
+                var el = document.getElementById(openMenuId);
+                if (el) el.classList.remove('open');
+                openMenuId = null;
+            }
+        });
+
         // ── Tab switching ───────────────────────────────
 
         function switchTab(tab) {
             currentTab = tab;
+            // Update tab buttons
             document.querySelectorAll('.tab-btn').forEach(function(btn) {
-                btn.classList.toggle('active', btn.dataset.tab === tab);
+                var isActive = btn.dataset.tab === tab;
+                btn.classList.toggle('text-accent', isActive);
+                btn.classList.toggle('text-gray-500', !isActive);
+                btn.querySelector('.tab-indicator').style.opacity = isActive ? '1' : '0';
             });
-            document.querySelectorAll('.tab-content').forEach(function(el) {
-                el.classList.remove('active');
+            // Show/hide screens
+            document.querySelectorAll('.tab-screen').forEach(function(el) {
+                el.classList.add('hidden');
             });
-            document.getElementById('tab-' + tab).classList.add('active');
+            var screen = document.getElementById('screen-' + tab);
+            screen.classList.remove('hidden');
 
-            // Reset note detail view when switching to notes tab
+            // Reset note detail
             if (tab === 'notes') {
                 currentNoteId = null;
                 document.getElementById('notes-list').style.display = '';
-                document.getElementById('note-detail').classList.remove('active');
+                document.getElementById('note-detail').classList.add('hidden');
             }
 
             loadTab(tab);
@@ -636,39 +240,130 @@
 
         function loadTab(tab) {
             switch (tab) {
+                case 'home': loadDashboard(); break;
                 case 'personas': loadPersonas(); break;
                 case 'triggers': loadTriggers(); break;
                 case 'notes': loadNotes(); break;
                 case 'memory': loadMemory(); break;
-                case 'settings': loadSettings(); break;
+            }
+        }
+
+        // ── Dashboard (Home) ────────────────────────────
+
+        async function loadDashboard() {
+            var container = document.getElementById('screen-home');
+            var firstName = (currentUser && currentUser.first_name) || 'User';
+
+            container.innerHTML =
+                '<div class="mb-6">'
+                + '<h1 class="text-2xl font-bold mb-1">Привет, ' + escapeHtml(firstName) + '</h1>'
+                + '<p class="text-gray-400 text-sm">Ваш AI-ассистент готов к работе</p>'
+                + '</div>'
+                + '<div id="dash-triggers" class="mb-6">'
+                + '<div class="flex items-center justify-between mb-3">'
+                + '<h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider">Ближайшие события</h2>'
+                + '</div>'
+                + '<div id="dash-triggers-content">' + spinnerHtml() + '</div>'
+                + '</div>'
+                + '<div id="dash-notes" class="mb-6">'
+                + '<div class="flex items-center justify-between mb-3">'
+                + '<h2 class="text-sm font-semibold text-gray-400 uppercase tracking-wider">Последние заметки</h2>'
+                + '</div>'
+                + '<div id="dash-notes-content">' + spinnerHtml() + '</div>'
+                + '</div>'
+                + '<div class="flex gap-2 flex-wrap">'
+                + '<button onclick="switchTab(\'triggers\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все триггеры</button>'
+                + '<button onclick="switchTab(\'notes\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Все заметки</button>'
+                + '<button onclick="switchTab(\'memory\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Память</button>'
+                + '<button onclick="switchTab(\'personas\')" class="px-4 py-2 bg-surface border border-border rounded-md text-sm text-gray-300 hover:text-white hover:border-accent transition-all duration-150">Персоны</button>'
+                + '</div>';
+
+            // Load triggers and notes in parallel
+            loadDashTriggers();
+            loadDashNotes();
+        }
+
+        async function loadDashTriggers() {
+            var el = document.getElementById('dash-triggers-content');
+            try {
+                var data = await api('/api/triggers');
+                if (!data) return;
+                if (data.triggers.length === 0) {
+                    el.innerHTML = '<p class="text-gray-500 text-sm">Нет активных триггеров</p>';
+                    return;
+                }
+                var html = '';
+                var shown = data.triggers.slice(0, 2);
+                shown.forEach(function(t) {
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 flex items-center gap-3">'
+                        + '<div class="w-8 h-8 rounded-md bg-accent/10 flex items-center justify-center flex-shrink-0">'
+                        + '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>'
+                        + '</div>'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="text-sm font-medium truncate">' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-xs text-gray-500">' + (t.next_fire_at ? formatDate(t.next_fire_at) : '') + '</div>'
+                        + '</div>'
+                        + (t.is_recurring ? '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>' : '')
+                        + '</div>';
+                });
+                el.innerHTML = html;
+            } catch (e) {
+                el.innerHTML = '<p class="text-red-400 text-sm">' + escapeHtml(e.message) + '</p>';
+            }
+        }
+
+        async function loadDashNotes() {
+            var el = document.getElementById('dash-notes-content');
+            try {
+                var data = await api('/api/notes');
+                if (!data) return;
+                if (data.notes.length === 0) {
+                    el.innerHTML = '<p class="text-gray-500 text-sm">Нет заметок</p>';
+                    return;
+                }
+                var html = '';
+                var shown = data.notes.slice(0, 2);
+                shown.forEach(function(n) {
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-2 cursor-pointer hover:border-accent/50 transition-colors duration-150" onclick="switchTab(\'notes\'); setTimeout(function(){ openNote(' + n.id + '); }, 100);">'
+                        + '<div class="text-sm font-medium mb-0.5">' + escapeHtml(n.title) + '</div>'
+                        + '<div class="text-xs text-gray-500 truncate">' + escapeHtml(n.preview) + '</div>'
+                        + '</div>';
+                });
+                el.innerHTML = html;
+            } catch (e) {
+                el.innerHTML = '<p class="text-red-400 text-sm">' + escapeHtml(e.message) + '</p>';
             }
         }
 
         // ── Personas ────────────────────────────────────
 
+        function personaAvatar(key) {
+            return 'img/persona/' + encodeURIComponent(key) + '.png';
+        }
         async function loadPersonas() {
-            var container = document.getElementById('tab-personas');
-            container.innerHTML = sectionLoading();
+            var container = document.getElementById('screen-personas');
+            container.innerHTML = spinnerHtml();
             try {
                 var data = await api('/api/personas');
                 if (!data) return;
                 var html = '';
                 data.personas.forEach(function(p) {
                     var isCurrent = p.is_current;
-                    html += '<div class="card persona-card' + (isCurrent ? ' current' : '') + '"'
-                        + ' onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
-                        + '<div class="persona-info">'
-                        + '<div class="card-title">' + escapeHtml(p.name) + '</div>'
-                        + '<div class="card-subtitle">' + escapeHtml(p.description) + '</div>'
+                    var avatarUrl = personaAvatar(p.key);
+                    html += '<div class="bg-surface border ' + (isCurrent ? 'border-accent' : 'border-border') + ' rounded-md p-3 mb-3 flex items-center gap-3 cursor-pointer hover:border-accent/60 transition-all duration-150" onclick="selectPersona(\'' + p.key + '\', ' + isCurrent + ')">'
+                        + '<img src="' + avatarUrl + '" alt="" class="w-16 h-16 rounded-md object-cover flex-shrink-0">'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="text-sm font-semibold">' + escapeHtml(p.name) + '</div>'
+                        + '<div class="text-xs text-gray-400 mt-0.5 line-clamp-2">' + escapeHtml(p.description) + '</div>'
                         + '</div>';
                     if (isCurrent) {
-                        html += '<div class="persona-check">&#10003;</div>';
+                        html += '<svg class="w-5 h-5 text-accent flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
                     }
                     html += '</div>';
                 });
                 container.innerHTML = html;
             } catch (e) {
-                container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
             }
         }
 
@@ -690,48 +385,89 @@
         // ── Triggers ────────────────────────────────────
 
         async function loadTriggers() {
-            var container = document.getElementById('tab-triggers');
-            container.innerHTML = sectionLoading();
+            var container = document.getElementById('screen-triggers');
+            container.innerHTML = spinnerHtml();
             try {
                 var data = await api('/api/triggers');
                 if (!data) return;
                 if (data.triggers.length === 0) {
                     container.innerHTML =
-                        '<div class="empty-state">'
-                        + '<div class="empty-state-icon">👁</div>'
-                        + 'Нет активных триггеров.<br>Создайте через чат с Мартой!'
+                        '<div class="text-center py-16">'
+                        + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
+                        + '<p class="text-gray-500 text-sm">Нет активных триггеров.<br>Создайте через чат с Мартой!</p>'
                         + '</div>';
                     return;
                 }
                 var html = '';
                 data.triggers.forEach(function(t) {
-                    html += '<div class="card">'
-                        + '<div class="trigger-row">'
-                        + '<div class="trigger-info">'
-                        + '<div class="card-title">' + escapeHtml(t.name)
-                        + (t.is_recurring ? '<span class="trigger-badge">повтор</span>' : '')
-                        + '</div>'
-                        + '<div class="card-subtitle">' + escapeHtml(t.action_payload) + '</div>'
-                        + '<div class="card-meta">';
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-3">'
+                        + '<div class="flex items-start gap-3">'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="flex items-center gap-2 mb-1">'
+                        + '<span class="text-sm font-medium">' + escapeHtml(t.name) + '</span>';
+                    if (t.is_recurring) {
+                        html += '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">повтор</span>';
+                    }
+                    html += '</div>'
+                        + '<div class="text-xs text-gray-400 mb-1.5">' + escapeHtml(t.action_payload) + '</div>'
+                        + '<div class="flex items-center gap-3 text-[11px] text-gray-500">';
                     if (t.next_fire_at) {
-                        html += 'Следующий: ' + formatDate(t.next_fire_at);
+                        html += '<span class="flex items-center gap-1">'
+                            + '<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'
+                            + formatDate(t.next_fire_at)
+                            + '</span>';
                     }
                     if (t.fire_count > 0) {
-                        html += ' &middot; Сработал: ' + t.fire_count + ' раз';
+                        html += '<span>Сработал: ' + t.fire_count + '</span>';
                     }
                     html += '</div></div>'
-                        + '<button class="btn btn-danger btn-small" onclick="cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
-                        + 'Отменить</button>'
-                        + '</div></div>';
+                        + '<div class="flex items-center gap-2 flex-shrink-0">'
+                        + '<div class="toggle-track active" onclick="event.stopPropagation(); toggleTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\', this)"><div class="toggle-thumb"></div></div>'
+                        + '<div class="relative">'
+                        + '<button class="p-1 text-gray-500 hover:text-white transition-colors duration-150" onclick="event.stopPropagation(); toggleMenu(\'menu-trigger-' + t.id + '\')">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg>'
+                        + '</button>'
+                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
+                        + '<div class="menu-item danger" onclick="event.stopPropagation(); cancelTrigger(' + t.id + ', \'' + escapeAttr(t.name) + '\')">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>'
+                        + 'Удалить'
+                        + '</div></div>'
+                        + '</div></div></div></div>';
                 });
                 container.innerHTML = html;
             } catch (e) {
-                container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
             }
         }
 
-        function cancelTrigger(id, name) {
+        function toggleMenu(menuId) {
+            // Close other menus
+            if (openMenuId && openMenuId !== menuId) {
+                var prev = document.getElementById(openMenuId);
+                if (prev) prev.classList.remove('open');
+            }
+            var el = document.getElementById(menuId);
+            el.classList.toggle('open');
+            openMenuId = el.classList.contains('open') ? menuId : null;
+            event.stopPropagation();
+        }
+
+        function toggleTrigger(id, name, el) {
+            // Clicking toggle deactivates
             tg.showConfirm('Отменить триггер "' + name + '"?', function(confirmed) {
+                if (confirmed) {
+                    doCancelTrigger(id);
+                }
+            });
+        }
+
+        function cancelTrigger(id, name) {
+            if (openMenuId) {
+                var menuEl = document.getElementById(openMenuId);
+                if (menuEl) menuEl.classList.remove('open');
+                openMenuId = null;
+            }
+            tg.showConfirm('Удалить триггер "' + name + '"?', function(confirmed) {
                 if (confirmed) {
                     doCancelTrigger(id);
                 }
@@ -751,30 +487,48 @@
 
         async function loadNotes() {
             var listContainer = document.getElementById('notes-list');
-            if (currentNoteId) return; // Don't reload if viewing detail
-            listContainer.innerHTML = sectionLoading();
+            if (currentNoteId) return;
+            listContainer.innerHTML = spinnerHtml();
             try {
                 var data = await api('/api/notes');
                 if (!data) return;
                 if (data.notes.length === 0) {
                     listContainer.innerHTML =
-                        '<div class="empty-state">'
-                        + '<div class="empty-state-icon">📝</div>'
-                        + 'Нет заметок.<br>Попросите Марту сохранить заметку в чате!'
+                        '<div class="text-center py-16">'
+                        + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'
+                        + '<p class="text-gray-500 text-sm">Нет заметок.<br>Попросите Марту сохранить заметку в чате!</p>'
                         + '</div>';
                     return;
                 }
                 var html = '';
                 data.notes.forEach(function(n) {
-                    html += '<div class="card note-card" onclick="openNote(' + n.id + ')">'
-                        + '<div class="card-title">' + escapeHtml(n.title) + '</div>'
-                        + '<div class="card-subtitle">' + escapeHtml(n.preview) + '</div>'
-                        + '<div class="card-meta">' + formatDate(n.updated_at) + '</div>'
+                    html += '<div class="bg-surface border border-border rounded-md p-3 mb-3 cursor-pointer hover:border-accent/50 transition-colors duration-150 relative group" onclick="openNote(' + n.id + ')">'
+                        + '<button class="absolute top-2 right-2 p-1.5 text-gray-600 hover:text-accent transition-colors duration-150 opacity-70 hover:opacity-100" onclick="event.stopPropagation(); copyNotePreview(' + n.id + ', this)" title="Скопировать">'
+                        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+                        + '</button>'
+                        + '<div class="text-sm font-medium mb-1 pr-8">' + escapeHtml(n.title) + '</div>'
+                        + '<div class="text-xs text-gray-400 truncate pr-8">' + escapeHtml(n.preview) + '</div>'
+                        + '<div class="text-[11px] text-gray-600 mt-2">' + formatDate(n.updated_at) + '</div>'
                         + '</div>';
                 });
                 listContainer.innerHTML = html;
             } catch (e) {
-                listContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+                listContainer.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
+            }
+        }
+
+        async function copyNotePreview(id, btnEl) {
+            try {
+                var note = await api('/api/notes/' + id);
+                if (!note) return;
+                await navigator.clipboard.writeText(note.content || '');
+                // Show feedback
+                var origSvg = btnEl.innerHTML;
+                btnEl.innerHTML = '<svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+                setTimeout(function() { btnEl.innerHTML = origSvg; }, 1500);
+            } catch (e) {
+                // Fallback: try to copy preview text
+                showError('Не удалось скопировать');
             }
         }
 
@@ -783,24 +537,26 @@
             var listContainer = document.getElementById('notes-list');
             var detailContainer = document.getElementById('note-detail');
             listContainer.style.display = 'none';
-            detailContainer.classList.add('active');
-            detailContainer.innerHTML = sectionLoading();
+            detailContainer.classList.remove('hidden');
+            detailContainer.innerHTML = spinnerHtml();
             try {
                 var note = await api('/api/notes/' + id);
                 if (!note) return;
                 detailContainer.innerHTML =
-                    '<button class="note-back" onclick="closeNote()">&larr; Назад</button>'
-                    + '<input class="note-title-input" id="note-edit-title" value="' + escapeAttr(note.title) + '">'
-                    + '<textarea class="note-content-textarea" id="note-edit-content">'
+                    '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
+                    + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
+                    + 'Назад'
+                    + '</button>'
+                    + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
+                    + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150">'
                     + escapeHtml(note.content) + '</textarea>'
-                    + '<div class="note-date">Создана: ' + formatDate(note.created_at)
-                    + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
-                    + '<div class="note-detail-actions">'
-                    + '<button class="btn btn-primary" onclick="saveNote(' + id + ')">Сохранить</button>'
-                    + '<button class="btn btn-danger" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
+                    + '<div class="text-[11px] text-gray-600 mt-2">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+                    + '<div class="flex gap-2 mt-4">'
+                    + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveNote(' + id + ')">Сохранить</button>'
+                    + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
                     + '</div>';
             } catch (e) {
-                detailContainer.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+                detailContainer.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
             }
         }
 
@@ -808,7 +564,7 @@
             currentNoteId = null;
             var listContainer = document.getElementById('notes-list');
             var detailContainer = document.getElementById('note-detail');
-            detailContainer.classList.remove('active');
+            detailContainer.classList.add('hidden');
             listContainer.style.display = '';
             loadNotes();
         }
@@ -851,30 +607,35 @@
         // ── Memory ──────────────────────────────────────
 
         async function loadMemory() {
-            var container = document.getElementById('tab-memory');
-            container.innerHTML = sectionLoading();
+            var container = document.getElementById('screen-memory');
+            container.innerHTML = spinnerHtml();
             try {
                 var data = await api('/api/memory');
                 if (!data) return;
                 if (data.facts.length === 0) {
                     container.innerHTML =
-                        '<div class="empty-state">'
-                        + '<div class="empty-state-icon">🧠</div>'
-                        + 'Память пуста.<br>Марта запоминает факты из ваших разговоров.'
+                        '<div class="text-center py-16">'
+                        + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 1.95-1.4 3.58-3.25 3.93L12 22"/><path d="M12 2a4 4 0 0 0-4 4c0 1.95 1.4 3.58 3.25 3.93"/><path d="M16 16c0-2.21-1.79-4-4-4s-4 1.79-4 4"/></svg>'
+                        + '<p class="text-gray-500 text-sm">Память пуста.<br>Марта запоминает факты из ваших разговоров.</p>'
                         + '</div>';
                     return;
                 }
-                var html = '';
+                var html = '<div class="space-y-1">';
                 data.facts.forEach(function(fact, i) {
-                    html += '<div class="fact-row">'
-                        + '<div class="fact-text">' + escapeHtml(fact) + '</div>'
-                        + '<button class="btn-delete-inline" onclick="deleteFact(' + i + ')">&times;</button>'
+                    html += '<div class="flex items-start gap-2 py-2.5 px-3 rounded-md group hover:bg-surface/80 transition-colors duration-150" style="background: #15151b;">'
+                        + '<span class="text-accent font-mono text-sm mt-0.5 flex-shrink-0">&rsaquo;</span>'
+                        + '<span class="flex-1 text-sm text-gray-300 font-mono leading-relaxed">' + escapeHtml(fact) + '</span>'
+                        + '<button class="p-1 text-gray-700 hover:text-red-400 transition-colors duration-150 flex-shrink-0 opacity-0 group-hover:opacity-100" onclick="deleteFact(' + i + ')" style="opacity: 0.3;"'
+                        + ' onmouseenter="this.style.opacity=1" onmouseleave="this.style.opacity=0.3">'
+                        + '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>'
+                        + '</button>'
                         + '</div>';
                 });
-                html += '<button class="btn btn-danger btn-block" onclick="clearAllMemory()">Очистить всё</button>';
+                html += '</div>';
+                html += '<div class="text-center mt-6"><button class="text-xs text-gray-600 hover:text-red-400 transition-colors duration-150" onclick="clearAllMemory()">Очистить память</button></div>';
                 container.innerHTML = html;
             } catch (e) {
-                container.innerHTML = '<div class="error-msg">' + escapeHtml(e.message) + '</div>';
+                container.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
             }
         }
 
@@ -914,23 +675,41 @@
 
         // ── Settings ────────────────────────────────────
 
-        async function loadSettings() {
-            var container = document.getElementById('tab-settings');
+        function openSettings() {
+            var overlay = document.getElementById('settings-overlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            loadSettingsContent();
+        }
+
+        function closeSettings() {
+            var overlay = document.getElementById('settings-overlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+
+        function closeSettingsOverlay(e) {
+            if (e.target === document.getElementById('settings-overlay')) {
+                closeSettings();
+            }
+        }
+
+        function loadSettingsContent() {
+            var container = document.getElementById('settings-content');
             var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
             container.innerHTML =
-                '<div class="settings-section">'
-                + '<div class="settings-label">Текущая таймзона</div>'
-                + '<div class="settings-value" id="current-tz-display">' + escapeHtml(currentTz) + '</div>'
-                + '<input class="settings-input" id="tz-input" placeholder="Например: Europe/Moscow" value="'
-                + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
-                + '<div class="tz-shortcuts">'
-                + '<button class="tz-chip" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
-                + '<button class="tz-chip" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
-                + '<button class="tz-chip" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
-                + '<button class="tz-chip" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
+                '<div class="mb-4">'
+                + '<div class="text-xs text-gray-500 uppercase tracking-wider mb-1">Текущая таймзона</div>'
+                + '<div class="text-base font-medium" id="current-tz-display">' + escapeHtml(currentTz) + '</div>'
                 + '</div>'
-                + '<button class="btn btn-primary btn-block" onclick="saveTimezone()">Сохранить</button>'
-                + '</div>';
+                + '<input id="tz-input" class="w-full py-2.5 px-3 text-sm bg-bg border border-border text-white rounded-md outline-none focus:border-accent transition-colors duration-150" placeholder="Например: Europe/Moscow" value="' + escapeAttr((currentUser && currentUser.timezone) || '') + '">'
+                + '<div class="flex flex-wrap gap-2 mt-3">'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Moscow\')">Europe/Moscow</button>'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Europe/Kiev\')">Europe/Kiev</button>'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'Asia/Almaty\')">Asia/Almaty</button>'
+                + '<button class="px-3 py-1.5 text-xs bg-bg border border-border text-gray-400 rounded-md hover:border-accent hover:text-white transition-all duration-150" onclick="setTzInput(\'US/Eastern\')">US/Eastern</button>'
+                + '</div>'
+                + '<button class="w-full py-2.5 mt-4 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveTimezone()">Сохранить</button>';
         }
 
         function setTzInput(tz) {

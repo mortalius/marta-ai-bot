@@ -1,6 +1,8 @@
 """Telegram Mini App WebApp API routes."""
 
-from flask import Blueprint, g, jsonify, request, current_app, render_template
+import os
+
+from flask import Blueprint, g, jsonify, request, current_app, render_template, send_from_directory
 from sqlalchemy import desc
 
 from ..ai.prompts import AVAILABLE_PERSONAS
@@ -8,6 +10,9 @@ from ..database.models import User, UserMemory, ScheduledTrigger, UserNote
 from .auth import validate_init_data
 
 webapp_bp = Blueprint("webapp", __name__, template_folder="templates")
+
+# Directory containing persona avatar images (_512.png files).
+_PERSONAS_DIR = os.path.join(os.path.dirname(__file__), "..", "ai", "personas")
 
 
 def _get_db():
@@ -31,7 +36,7 @@ def authenticate_and_check_approval():
     Stores the DB user object in g.db_user so endpoints can reuse it
     without a redundant query.
     """
-    if request.endpoint == "webapp.index":
+    if request.endpoint in ("webapp.index", "webapp.persona_image"):
         return None
 
     # 1. Validate initData from header
@@ -74,8 +79,11 @@ def close_db_session(exc):
 def add_security_headers(response):
     """Add Content Security Policy headers."""
     response.headers["Content-Security-Policy"] = (
-        "script-src 'self' https://telegram.org 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline'"
+        "script-src 'self' https://telegram.org https://cdn.tailwindcss.com 'unsafe-inline'; "
+        "style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self'"
     )
     return response
 
@@ -87,6 +95,17 @@ def add_security_headers(response):
 def index():
     """Serve the Mini App single-page application."""
     return render_template("webapp.html")
+
+
+@webapp_bp.route("/img/persona/<persona_key>.png")
+def persona_image(persona_key):
+    """Serve persona avatar image (no auth required)."""
+    if persona_key not in AVAILABLE_PERSONAS:
+        return jsonify({"error": "Unknown persona"}), 404
+    filename = f"{persona_key}_512.png"
+    return send_from_directory(
+        os.path.normpath(_PERSONAS_DIR), filename, mimetype="image/png"
+    )
 
 
 # ── API: User info ───────────────────────────────────────────────
