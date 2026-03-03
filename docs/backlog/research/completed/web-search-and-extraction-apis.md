@@ -1,5 +1,5 @@
 # Web Search & Content Extraction APIs Research
-> Status: open
+> Status: done
 
 ## Context
 

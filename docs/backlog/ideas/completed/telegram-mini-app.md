@@ -1,5 +1,5 @@
 # Telegram Mini App для управления ботом
-> Status: in-progress
+> Status: done
 
 ## Description
 

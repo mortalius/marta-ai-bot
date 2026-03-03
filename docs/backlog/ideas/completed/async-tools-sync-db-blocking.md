@@ -1,5 +1,5 @@
 # Async Tools Calling Synchronous DB — Event Loop Blocking
-> Status: in-progress (superseded by [design_postgresql_migration.md](../../designdocs/design_postgresql_migration.md))
+> Status: done (resolved by PostgreSQL migration — all repos now use async SQLAlchemy with asyncpg)
 
 ## Description
 
