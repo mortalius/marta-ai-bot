@@ -535,9 +535,65 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         return f"Note #{note.id} '{title}' {action}.{label_info}"
 
     @agent.tool
+    async def edit_note(
+        ctx: RunContext[BotDeps], note_id: int,
+        title: str | None = None, content: str | None = None,
+        labels: list[str] | None = None,
+    ) -> str:
+        """Edit an existing note by ID. Only provided fields are updated.
+        Use when the user asks to change a note's title, content, or labels.
+        Call get_notes first to find the note ID, then get_note to read current content before editing.
+
+        Args:
+            note_id: The ID of the note to edit.
+            title: New title (max 100 chars). Omit to keep unchanged.
+            content: New content (max 2000 chars). Omit to keep unchanged.
+            labels: New full list of labels (max 5). Omit to keep unchanged.
+        """
+        cfg = ctx.deps.config
+        note_repo = ctx.deps.note_repo
+        user_id = ctx.deps.user_id
+
+        if title is not None:
+            title = title.strip()
+            if not title:
+                raise ModelRetry("Title cannot be empty.")
+            if len(title) > cfg.note_max_title_length:
+                raise ModelRetry(f"Title too long (max {cfg.note_max_title_length} chars).")
+
+        if content is not None:
+            content = content.strip()
+            if not content:
+                raise ModelRetry("Content cannot be empty.")
+            if len(content) > cfg.note_max_content_length:
+                raise ModelRetry(f"Content too long (max {cfg.note_max_content_length} chars).")
+
+        if labels is not None:
+            labels = [l.strip().lower() for l in labels if l.strip()]
+            labels = list(dict.fromkeys(labels))
+            if len(labels) > cfg.note_max_labels_per_note:
+                raise ModelRetry(f"Too many labels (max {cfg.note_max_labels_per_note}).")
+            existing_labels = await note_repo.get_user_labels(user_id)
+            note_obj = await note_repo.get_note_by_id(note_id, user_id)
+            current_note_labels = set(note_obj.labels) if note_obj else set()
+            new_labels = [l for l in labels if l not in existing_labels and l not in current_note_labels]
+            if len(existing_labels) + len(new_labels) > cfg.note_max_labels_per_user:
+                raise ModelRetry(
+                    f"Label limit reached ({cfg.note_max_labels_per_user} unique labels). "
+                    f"Existing labels: {', '.join(existing_labels)}"
+                )
+
+        note = await note_repo.update_note_by_id(note_id, user_id, title, content, labels)
+        if not note:
+            raise ModelRetry(f"Note #{note_id} not found.")
+
+        label_info = f" Labels: {', '.join(note.labels)}" if note.labels else ""
+        return f"Note #{note.id} '{note.title}' updated.{label_info}"
+
+    @agent.tool
     async def get_notes(ctx: RunContext[BotDeps]) -> str:
         """Get the list of all user's note titles with IDs and labels.
-        ALWAYS call this FIRST before get_note, show_note, delete_note, or label operations.
+        ALWAYS call this FIRST before get_note, show_note, delete_note, edit_note, or label operations.
         """
         notes = await ctx.deps.note_repo.get_user_notes(ctx.deps.user_id)
         if not notes:
@@ -716,8 +772,8 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 
-        # Deep link: append startapp parameter
-        link_url = f"{webapp_url}?startapp=note_{note_id}"
+        # Deep link: use URL hash (start_param only works via t.me links)
+        link_url = f"{webapp_url}#note_{note_id}"
         keyboard = InlineKeyboardMarkup([[
             InlineKeyboardButton(
                 f"📝 {note.title}",

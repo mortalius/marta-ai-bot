@@ -241,9 +241,11 @@
                 appEl.classList.remove('hidden');
                 appEl.classList.add('flex');
 
-                // Deep link support: ?startapp=note_42
-                var startParam = tg.initDataUnsafe && tg.initDataUnsafe.start_param;
-                if (startParam && startParam.startsWith('note_')) {
+                // Deep link support: #note_42 (WebAppInfo) or ?startapp=note_42 (t.me link)
+                var startParam = (window.location.hash && window.location.hash.substring(1))
+                    || (tg.initDataUnsafe && tg.initDataUnsafe.start_param)
+                    || '';
+                if (startParam.startsWith('note_')) {
                     var noteId = parseInt(startParam.replace('note_', ''), 10);
                     if (noteId) {
                         switchTab('notes');

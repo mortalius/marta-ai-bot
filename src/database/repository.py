@@ -699,6 +699,30 @@ class NoteRepository:
             )
             return result.scalar_one_or_none()
 
+    async def update_note_by_id(
+        self, note_id: int, user_id: int,
+        title: str | None = None, content: str | None = None,
+        labels: list[str] | None = None,
+    ) -> UserNote | None:
+        """Update note fields by ID. Only non-None fields are changed."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(UserNote).where(
+                    UserNote.id == note_id, UserNote.user_id == user_id
+                )
+            )
+            note = result.scalar_one_or_none()
+            if not note:
+                return None
+            if title is not None:
+                note.title = title
+            if content is not None:
+                note.content = content
+            if labels is not None:
+                note.labels = labels
+            await session.commit()
+            return note
+
     async def delete_note(self, note_id: int, user_id: int) -> bool:
         """Delete a note by ID. Returns True if deleted."""
         async with self._session_factory() as session:

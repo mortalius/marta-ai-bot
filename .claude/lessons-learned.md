@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### WebAppInfo deep links: start_param не работает
+- **Ошибка:** `WebAppInfo(url="...?startapp=note_42")` — ожидали что `tg.initDataUnsafe.start_param` будет заполнен. На деле `start_param` заполняется **только** при открытии через `t.me/bot?startapp=xxx`, а `WebAppInfo` открывает URL напрямую — параметр игнорируется.
+- **Правильный подход:** Для deep link через `WebAppInfo` использовать URL hash (`#note_42`) и читать `window.location.hash` в JS. Проверять оба варианта: hash (для кнопок) и `start_param` (для t.me ссылок).
+- **Контекст:** `src/tools/mcp_tools.py` (`generate_note_link`), `src/webapp/templates/webapp.html` (`init()`)
+
 ### При переименовании tool — обновить progress_tracker.py
 - **Ошибка:** Переименовали `save_note` → `add_note` в `mcp_tools.py`, но забыли обновить ключ в `TOOL_EMOJI_MAP` в `progress_tracker.py`. Новый тул показывал дефолтный emoji 🔧 вместо 📝.
 - **Правильный подход:** При переименовании или добавлении новых tools — всегда проверять `progress_tracker.py` и `docs/progress-tracking.md`.

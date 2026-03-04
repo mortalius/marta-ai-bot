@@ -32,6 +32,7 @@ TOOL_EMOJI_MAP: dict[str, tuple[str, str]] = {
     "set_timezone": ("\U0001f550", "сверяю часы"),
     # Notes
     "add_note": ("\U0001f4dd", "черкаю в блокнот"),
+    "edit_note": ("\U0001f4dd", "правлю заметку"),
     "get_notes": ("\U0001f4dd", "черкаю в блокнот"),
     "get_note": ("\U0001f4dd", "черкаю в блокнот"),
     "delete_note": ("\U0001f4dd", "черкаю в блокнот"),

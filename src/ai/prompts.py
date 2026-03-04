@@ -134,7 +134,7 @@ SHARED_INSTRUCTIONS = """
 - Suggest corrections or updates to notes when you notice outdated or incorrect information
 - To read full note content → get_note(exact title). To display to user → show_note(exact title)
 - generate_note_link sends a clickable button that opens a specific note in Mini App
-- User asks to save/write down/запиши/сохрани → add_note. Also use add_note to edit/update an existing note
+- User asks to save/write down/запиши/сохрани → add_note. To edit an existing note → get_notes → get_note → edit_note(note_id)
 - User asks to delete → get_notes → delete_note(note_id)
 - Preserve the user's text exactly — do not rephrase or summarize note content when saving
 - Use labels to organize notes by topics and categories. Prefer reusing existing user labels for consistency

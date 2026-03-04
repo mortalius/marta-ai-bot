@@ -185,6 +185,7 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - `await get_user_notes(user_id)` → List[UserNote]
 - `await get_note_by_title(user_id, title)` → UserNote | None
 - `await get_note_by_id(note_id, user_id)` → UserNote | None
+- `await update_note_by_id(note_id, user_id, title=None, content=None, labels=None)` → UserNote | None — update only provided fields
 - `await delete_note(note_id, user_id)` → bool
 - `await count_user_notes(user_id)` → int
 - `await get_user_labels(user_id)` → list[str] — all unique labels across user's notes, sorted
