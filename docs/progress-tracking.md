@@ -54,7 +54,7 @@ The status message is always deleted before the final response, so the user sees
 | `get_weather` | 🌤 | checking weather |
 | `create_trigger`, `list_triggers`, `cancel_trigger` | ⏰ | reminder |
 | `set_timezone` | 🕐 | setting timezone |
-| `add_note`, `edit_note`, `get_notes`, `get_note`, `show_note`, `delete_note`, `add_note_label`, `delete_note_label` | 📝 | note |
+| `add_note`, `edit_note`, `get_notes`, `get_note`, `delete_note`, `add_note_label`, `delete_note_label` | 📝 | note |
 | `generate_note_link` | 🔗 | link |
 | `list_personas`, `set_persona` | 🎭 | persona |
 | Unknown/future tools | 🔧 | tool |

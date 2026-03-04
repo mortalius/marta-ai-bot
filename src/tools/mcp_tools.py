@@ -7,7 +7,6 @@ from pydantic_ai import Agent, ModelRetry, RunContext, Tool, ToolDefinition
 from ..ai.deps import BotDeps
 from ..tools.locks import get_user_lock
 from ..utils.logger import get_logger
-from ..utils.telegram import send_formatted_message
 
 logger = get_logger(__name__)
 
@@ -488,13 +487,14 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
     @agent.tool
     async def add_note(ctx: RunContext[BotDeps], title: str, content: str, labels: list[str] | None = None) -> str:
-        """Create or update a personal note. If a note with the same title exists, it will be updated.
+        """Create a new personal note.
         Use when the user asks to save, write down, or remember a note, list, or any structured text.
+        To update an existing note, use edit_note instead.
 
         Args:
-            title: Note title (max 100 chars).
-            content: Note content (max 2000 chars).
-            labels: Optional list of labels (max 5). Prefer reusing user's existing labels.
+            title: Note title. Must be unique — fails if a note with this title already exists.
+            content: Note content.
+            labels: Optional list of labels. Prefer reusing user's existing labels.
         """
         cfg = ctx.deps.config
         title = title.strip()
@@ -526,13 +526,17 @@ def register_tools(agent: Agent[BotDeps]) -> None:
                 )
 
         existing = await note_repo.get_note_by_title(user_id, title)
-        if not existing and await note_repo.count_user_notes(user_id) >= cfg.note_max_per_user:
+        if existing:
+            raise ModelRetry(
+                f"Note with title '{title}' already exists (#{existing.id}). "
+                f"Use edit_note(note_id={existing.id}) to update it, or choose a different title."
+            )
+        if await note_repo.count_user_notes(user_id) >= cfg.note_max_per_user:
             raise ModelRetry(f"Note limit reached ({cfg.note_max_per_user}). Delete some notes first.")
 
         note = await note_repo.upsert_note(user_id, title, content, labels)
-        action = "updated" if existing else "created"
         label_info = f" Labels: {', '.join(note.labels)}" if note.labels else ""
-        return f"Note #{note.id} '{title}' {action}.{label_info}"
+        return f"Note #{note.id} '{title}' created.{label_info}"
 
     @agent.tool
     async def edit_note(
@@ -546,9 +550,9 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
         Args:
             note_id: The ID of the note to edit.
-            title: New title (max 100 chars). Omit to keep unchanged.
-            content: New content (max 2000 chars). Omit to keep unchanged.
-            labels: New full list of labels (max 5). Omit to keep unchanged.
+            title: New title. Omit to keep unchanged.
+            content: New content. Omit to keep unchanged.
+            labels: New full list of labels. Omit to keep unchanged.
         """
         cfg = ctx.deps.config
         note_repo = ctx.deps.note_repo
@@ -593,7 +597,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     @agent.tool
     async def get_notes(ctx: RunContext[BotDeps]) -> str:
         """Get the list of all user's note titles with IDs and labels.
-        ALWAYS call this FIRST before get_note, show_note, delete_note, edit_note, or label operations.
+        ALWAYS call this FIRST before get_note, delete_note, edit_note, or label operations.
         """
         notes = await ctx.deps.note_repo.get_user_notes(ctx.deps.user_id)
         if not notes:
@@ -614,8 +618,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     @agent.tool
     async def get_note(ctx: RunContext[BotDeps], title: str) -> str:
         """Read a specific note's full content into your context for processing
-        (summarize, translate, analyze, answer questions about it).
-        Do NOT use this to display the note to user - use show_note instead.
+        (summarize, translate, analyze, edit, answer questions about it).
         Title must be EXACT - get it from get_notes first.
 
         Args:
@@ -634,7 +637,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
     @agent.tool
     async def delete_note(ctx: RunContext[BotDeps], note_id: int) -> str:
-        """Delete a user's personal note by its ID. Requires user confirmation via inline button.
+        """Delete a user's personal note by its ID.
         Call get_notes first to find the note ID.
 
         Args:
@@ -655,36 +658,6 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             logger.info(f"delete_note for user {ctx.deps.user_id}: id={note_id} title={note.title!r}")
             return f"Note #{note_id} '{note.title}' deleted."
         raise ModelRetry(f"Note #{note_id} not found.")
-
-    @agent.tool
-    async def show_note(ctx: RunContext[BotDeps], title: str) -> str:
-        """Send a note's full content directly to the user's chat. The user sees the content,
-        but you do NOT - you only get a confirmation. Do NOT repeat or paraphrase note content.
-        Title must be EXACT - call get_notes first to discover titles.
-
-        Args:
-            title: Exact note title.
-        """
-        title = title.strip()
-        if not title:
-            raise ModelRetry("Title is required. Call get_notes first to see available titles.")
-        note = await ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
-        if not note:
-            return f"Note '{title}' not found. Call get_notes to see exact titles."
-        text = (
-            f"**{note.title}**\n\n"
-            f"{note.content}\n\n"
-            f"*Updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')}*"
-        )
-        if ctx.deps.bot and ctx.deps.chat_id:
-            await send_formatted_message(ctx.deps.bot, ctx.deps.chat_id, text)
-            logger.info(f"show_note for user {ctx.deps.user_id}: sent note '{title}' to chat")
-            return f"Note '{title}' sent to chat."
-        else:
-            return (
-                f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
-                f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"
-            )
 
     @agent.tool
     async def add_note_label(ctx: RunContext[BotDeps], note_id: int, label: str) -> str:

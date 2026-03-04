@@ -36,7 +36,6 @@ TOOL_EMOJI_MAP: dict[str, tuple[str, str]] = {
     "get_notes": ("\U0001f4dd", "черкаю в блокнот"),
     "get_note": ("\U0001f4dd", "черкаю в блокнот"),
     "delete_note": ("\U0001f4dd", "черкаю в блокнот"),
-    "show_note": ("\U0001f4dd", "черкаю в блокнот"),
     "add_note_label": ("\U0001f3f7", "клею стикер"),
     "delete_note_label": ("\U0001f3f7", "клею стикер"),
     "generate_note_link": ("\U0001f517", "собираю ссылку"),
