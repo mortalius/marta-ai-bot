@@ -1,5 +1,5 @@
 # Структурированное описание персон: Role / Goal / Backstory
-> Status: open
+> Status: done
 
 ## Description
 

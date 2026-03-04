@@ -83,7 +83,7 @@ class ImageMarker:
 async def update_menu_button_emoji(bot: Bot, chat_id: int, persona: str, webapp_url: Optional[str]) → None
 ```
 
-Sets the Telegram `MenuButtonWebApp` text to the persona's emoji (from `PERSONA_MENU_EMOJI` in `src/ai/prompts.py`). No-ops if `webapp_url` is `None`. Logs a warning on failure without raising.
+Sets the Telegram `MenuButtonWebApp` text to the persona's emoji (from `PERSONAS[persona].emoji` in `src/ai/prompts.py`). No-ops if `webapp_url` is `None`. Logs a warning on failure without raising.
 
 ## Gotchas
 

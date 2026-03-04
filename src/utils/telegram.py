@@ -14,8 +14,8 @@ async def update_menu_button_emoji(bot: Bot, chat_id: int, persona: str, webapp_
     """Update the Mini App menu button emoji to match the user's persona."""
     if not webapp_url:
         return
-    from ..ai.prompts import PERSONA_MENU_EMOJI
-    emoji = PERSONA_MENU_EMOJI.get(persona, "🌸")
+    from ..ai.prompts import PERSONAS
+    emoji = PERSONAS[persona].emoji if persona in PERSONAS else "🌸"
     try:
         await bot.set_chat_menu_button(
             chat_id=chat_id,

@@ -189,8 +189,8 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 4. Update [docs/config.md](docs/config.md)
 
 ### Adding a New Persona
-1. Create `src/ai/personas/{name}.md` with the persona text
-2. Add entry to `AVAILABLE_PERSONAS` dict in `src/ai/prompts.py`
+1. Create `src/ai/personas/{name}.yaml` with all fields (name, emoji, description, role, goal, backstory, style)
+2. Restart the bot (PERSONAS cache is loaded at import time)
 3. Update [docs/persona-and-prompts.md](docs/persona-and-prompts.md)
 
 ### Modifying Memory Behavior

@@ -768,15 +768,15 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         """List available persona styles. Each persona has a unique communication style and character.
         Show the user their options so they can choose.
         """
-        from ..ai.prompts import AVAILABLE_PERSONAS
+        from ..ai.prompts import PERSONAS
         lines = []
         current = "marta"
         user = await ctx.deps.user_repo.get_user(ctx.deps.user_id)
         if user:
             current = user.persona or "marta"
-        for key, (display_name, description) in AVAILABLE_PERSONAS.items():
+        for key, p in PERSONAS.items():
             marker = " (current)" if key == current else ""
-            lines.append(f"- {display_name}{marker}: {description}")
+            lines.append(f"- {p.name}{marker}: {p.description}")
         return "\n".join(lines)
 
     @agent.tool
@@ -788,25 +788,24 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         Args:
             persona_name: Name of the persona to switch to.
         """
-        from ..ai.prompts import AVAILABLE_PERSONAS
+        from ..ai.prompts import PERSONAS
         name = persona_name.strip().lower()
 
-        if name not in AVAILABLE_PERSONAS:
-            available = ", ".join(AVAILABLE_PERSONAS.keys())
+        if name not in PERSONAS:
+            available = ", ".join(PERSONAS.keys())
             raise ModelRetry(f"Unknown persona: '{name}'. Available: {available}")
 
         user = await ctx.deps.user_repo.get_user(ctx.deps.user_id)
         old_name = user.persona if user else "marta"
         if old_name == name:
-            display = AVAILABLE_PERSONAS[name][0]
-            return f"Already using persona '{display}'."
+            return f"Already using persona '{PERSONAS[name].name}'."
 
         # Request user approval if configured
-        display = AVAILABLE_PERSONAS[name][0]
+        new_p = PERSONAS[name]
         try:
-            await _require_approval(ctx, "set_persona", f"смена персоны на «{display}»")
+            await _require_approval(ctx, "set_persona", f"смена персоны на «{new_p.name}»")
         except UserDeniedError:
-            return f"User denied persona change to '{display}'. Persona was not changed."
+            return f"User denied persona change to '{new_p.name}'. Persona was not changed."
 
         # Update in DB
         await ctx.deps.user_repo.update_persona(ctx.deps.user_id, name)
@@ -822,15 +821,16 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         except Exception as e:
             logger.error(f"Failed to mark context init for user {ctx.deps.user_id}: {e}")
 
-        old_display, old_desc = AVAILABLE_PERSONAS.get(old_name, (old_name, ""))
-        new_display, new_desc = AVAILABLE_PERSONAS[name]
+        old_p = PERSONAS.get(old_name)
+        old_display = old_p.name if old_p else old_name
+        old_desc = old_p.description if old_p else ""
 
         logger.info(f"set_persona for user {ctx.deps.user_id}: {old_name} -> {name}")
 
         return (
-            f"Persona transition: {old_display} -> {new_display}.\n"
+            f"Persona transition: {old_display} -> {new_p.name}.\n"
             f"You were: {old_desc}\n"
-            f"You are becoming: {new_desc}\n"
+            f"You are becoming: {new_p.description}\n"
             f"Describe your experience of this transition — what you feel as your personality shifts. "
             f"Share your sensations with the user briefly."
         )

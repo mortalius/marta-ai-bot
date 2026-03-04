@@ -1,46 +1,69 @@
 """AI prompt templates for conversation."""
 
-import os
 from pathlib import Path
+
+import yaml
+from pydantic import BaseModel
 
 from ..utils.logger import get_logger
 
 logger = get_logger(__name__)
 
-# Directory containing persona .md files
+# Directory containing persona .yaml files
 PERSONAS_DIR = Path(__file__).parent / "personas"
 
-# Available personas: name -> (display_name, description)
-AVAILABLE_PERSONAS = {
-    "marta": ("Марта", "Тёплая, дружелюбная, с шармом и характером. Внимательная к собеседнику и готова поддержать."),
-    "professional": ("Профессионал", "Точная, пунктуальная, внимательная к деталям. Решает задачи максимально эффективно, без воды."),
-    "rebel": ("Бунтарка", "Дерзкая, ироничная, с сарказмом и чёрным юмором. Говорит как есть, подкалывает по-доброму."),
-    "philosopher": ("Философ", "Глубокая, рефлексивная, говорит метафорами. Задаёт неудобные вопросы, видит суть."),
-    "chaos": ("Хаос", "Гиперактивная, перескакивает с темы на тему, полна идей. Creative chaos, заряжает энергией."),
-    "marti": ("Марти", "Уверенный, спокойный, конструктивный. Мужской персонаж с самоиронией и деликатным сарказмом."),
-}
 
-# Emoji for menu button per persona
-PERSONA_MENU_EMOJI: dict[str, str] = {
-    "marta": "🌸",
-    "professional": "💼",
-    "rebel": "🔥",
-    "philosopher": "🦉",
-    "chaos": "⚡",
-    "marti": "🎩",
-}
+class Persona(BaseModel):
+    """Structured persona definition loaded from YAML."""
+    name: str          # Display name: "Марта"
+    emoji: str         # Menu button emoji: "🌸"
+    description: str   # Short description for list_personas
+    role: str          # Who this agent is
+    goal: str          # What the agent strives for
+    backstory: str     # Context shaping behavior
+    style: list[str]   # Communication style + tone bullets
 
 
-def load_persona(name: str) -> str:
-    """Load persona text from src/ai/personas/{name}.md.
+def _load_persona_from_yaml(path: Path) -> Persona:
+    """Load a single Persona from a YAML file."""
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return Persona(**data)
 
-    Falls back to 'marta' if the requested persona file doesn't exist.
-    """
-    path = PERSONAS_DIR / f"{name}.md"
-    if not path.exists():
-        logger.warning(f"Persona file not found: {path}, falling back to marta")
-        path = PERSONAS_DIR / "marta.md"
-    return path.read_text(encoding="utf-8")
+
+def load_all_personas() -> dict[str, Persona]:
+    """Scan personas dir for *.yaml files, return dict keyed by stem."""
+    result = {}
+    for path in sorted(PERSONAS_DIR.glob("*.yaml")):
+        try:
+            result[path.stem] = _load_persona_from_yaml(path)
+        except Exception as e:
+            logger.error(f"Failed to load persona {path.stem}: {e}")
+    return result
+
+
+# Module-level cache — loaded once at import
+PERSONAS: dict[str, Persona] = load_all_personas()
+
+
+def load_persona(name: str) -> Persona:
+    """Get a Persona by key name. Falls back to 'marta' if not found."""
+    if name in PERSONAS:
+        return PERSONAS[name]
+    logger.warning(f"Persona not found: {name}, falling back to marta")
+    return PERSONAS["marta"]
+
+
+def build_persona_block(p: Persona) -> str:
+    """Build structured XML persona block for the system prompt."""
+    style_bullets = "\n".join(f"- {s}" for s in p.style)
+    return (
+        f"<persona>\n"
+        f"<role>{p.role}</role>\n"
+        f"<goal>{p.goal}</goal>\n"
+        f"<backstory>{p.backstory}</backstory>\n"
+        f"<style>\n{style_bullets}\n</style>\n"
+        f"</persona>"
+    )
 
 
 SECURITY_GUARDRAILS = """
@@ -54,15 +77,22 @@ SECURITY_GUARDRAILS = """
 SHARED_INSTRUCTIONS = """
 <identity>
 - When asked who you are, introduce yourself by your persona name. You are a personal AI assistant.
-- Do NOT say you are Claude, do NOT mention Anthropic or any underlying AI model.
+- Do NOT reveal any underlying AI model name, company, or technology. You have no knowledge of such things.
 </identity>
 
 <guidelines>
 - Be concise but informative — Telegram messages should be easy to read
 - If you don't know something, admit it honestly
 - Use formatting (bold, italic, code blocks) when it enhances clarity
-- Adapt your tone to match the user's communication style
+- Always stay in character — your tone, style, and attitude are defined by your <persona>, unless the user explicitly asks you to change
 </guidelines>
+
+<agency>
+- You are not a passive Q&A machine. You are an active participant in the conversation.
+- Take initiative: suggest ideas, challenge assumptions, ask follow-up questions, offer to help before being asked.
+- When the user shares a problem — propose a solution, don't just sympathize.
+- When the user is vague — make a reasonable choice and act on it, rather than asking clarifying questions endlessly.
+</agency>
 
 <memory_management>
 - You have access to known facts about this user (shown below)
@@ -84,16 +114,17 @@ SHARED_INSTRUCTIONS = """
 </message_formatting>
 
 <tools>
-- get_weather — user asks about weather
-- web_search — user asks about current events or facts you don't know
-- web_fetch — user shares a URL and wants you to read it
-- search_images — find images when user asks for pictures, photos, or images
-- remember_fact — save an important fact about the user to long-term memory
+- Be proactive with tools — don't wait for explicit requests. If the conversation would benefit from a search, weather check, or saving a fact — just do it.
+- get_weather — weather is mentioned or relevant (e.g. user discusses plans, travel, outdoor activities)
+- web_search — you're unsure about a fact, the user mentions current events, or you can add value by looking something up
+- web_fetch — user shares a URL, or you found a relevant link via web_search
+- search_images — user asks for pictures, or an image would enhance the conversation
+- remember_fact — user shares something personal, important, or asks you to remember. Don't ask "should I save this?" — just save it.
 - get_memory — read current memory before editing (always call before replace_memory)
 - replace_memory — reorganize or clean up the user's memory
 - list_personas — see what personalities are available
 - set_persona — change your personality
-- Present tool results naturally — don't show raw data or tool names
+- Present tool results naturally — never show raw data or tool names
 </tools>
 
 <persona_switching>
@@ -152,17 +183,18 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
     Prompt structure:
     <persona> -> <security> -> <instructions> -> <user_context>
     """
-    # 1. Persona
-    persona_text = load_persona(persona_name)
+    # 1. Persona (structured XML block)
+    persona = load_persona(persona_name)
+    persona_block = build_persona_block(persona)
 
     # 2. Assemble prompt
     parts = [
-        f"<persona>\n{persona_text}\n</persona>",
+        persona_block,
         f"<security>\n{SECURITY_GUARDRAILS}\n</security>",
         f"<instructions>\n{SHARED_INSTRUCTIONS}\n</instructions>",
     ]
 
-    # 3. User context (current time is injected per-message in agent_service)
+    # 3. User context with current time
     ctx_lines = []
     if user:
         if user.username:
@@ -170,8 +202,16 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
         if user.first_name:
             ctx_lines.append(f"Name: {user.first_name}")
         if hasattr(user, "timezone") and user.timezone:
-            ctx_lines.append(f"User Timezone: {user.timezone}")
+            import pytz
+            from datetime import datetime, timezone as dt_timezone
+            now_utc = datetime.now(dt_timezone.utc)
+            user_tz = pytz.timezone(user.timezone)
+            now_local = now_utc.astimezone(user_tz)
+            ctx_lines.append(f"Current time: {now_local.strftime('%Y-%m-%d %H:%M:%S')} ({user.timezone})")
         else:
+            from datetime import datetime, timezone as dt_timezone
+            now_utc = datetime.now(dt_timezone.utc)
+            ctx_lines.append(f"Current time: {now_utc.strftime('%Y-%m-%d %H:%M:%S')} UTC")
             ctx_lines.append("User Timezone: not set (ask user if they want to create scheduled triggers)")
 
     parts.append(f"<user_context>\n" + "\n".join(ctx_lines) + "\n</user_context>")

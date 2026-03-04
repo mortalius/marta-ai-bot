@@ -58,15 +58,13 @@ class AgentService:
 
         Accepts a pre-loaded User object to avoid duplicate DB reads.
         """
-        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        parts = [f"[Current time: {now_utc}"]
         if user and hasattr(user, "timezone") and user.timezone:
             import pytz
             user_tz = pytz.timezone(user.timezone)
             now_local = datetime.now(user_tz).strftime("%Y-%m-%d %H:%M:%S")
-            parts.append(f" | User local: {now_local} {user.timezone}")
-        parts.append("]")
-        return "".join(parts)
+            return f"[Current time: {now_local} {user.timezone}]"
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        return f"[Current time: {now_utc} UTC]"
 
     def _build_deps(
         self,

@@ -198,14 +198,14 @@ class TriggerScheduler:
             history = await self._load_trigger_history(trigger.user_id)
 
         # Inject current time into trigger prompt (same as agent_service does for user messages)
-        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        time_parts = [f"[Current time: {now_utc}"]
         if user.timezone:
             import pytz
             now_local = datetime.now(pytz.timezone(user.timezone)).strftime("%Y-%m-%d %H:%M:%S")
-            time_parts.append(f" | User local: {now_local} {user.timezone}")
-        time_parts.append("]")
-        trigger_prompt = f"{''.join(time_parts)}\n{trigger.action_payload}"
+            time_str = f"[Current time: {now_local} {user.timezone}]"
+        else:
+            now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+            time_str = f"[Current time: {now_utc} UTC]"
+        trigger_prompt = f"{time_str}\n{trigger.action_payload}"
 
         try:
             result = await self.agent.run(

@@ -138,14 +138,8 @@
         var profileTimezoneExpanded = false;
         var profilePersonaExpanded = false;
 
-        var PERSONA_EMOJIS = {
-            marta: '🌸',
-            professional: '💼',
-            rebel: '🔥',
-            philosopher: '🦉',
-            chaos: '⚡',
-            marti: '🎩',
-        };
+        // Persona emojis populated from API response (see loadPersonaEmojis)
+        var PERSONA_EMOJIS = {};
 
         var TIMEZONE_DATA = [
             { group: 'Популярные', zones: [
@@ -1093,6 +1087,11 @@
                 var changelogData = results[4] || [];
 
                 if (!personasData) return;
+
+                // Populate PERSONA_EMOJIS from API response
+                personasData.personas.forEach(function(p) {
+                    if (p.emoji) PERSONA_EMOJIS[p.key] = p.emoji;
+                });
 
                 var firstName = (currentUser && currentUser.first_name) || 'User';
                 var currentPersona = personasData.personas.find(function(p) { return p.is_current; });

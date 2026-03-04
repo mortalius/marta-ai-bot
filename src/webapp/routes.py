@@ -6,7 +6,7 @@ import os
 from flask import Blueprint, g, jsonify, request, current_app, render_template, send_from_directory
 from sqlalchemy import desc, func
 
-from ..ai.prompts import AVAILABLE_PERSONAS
+from ..ai.prompts import PERSONAS
 from ..database.models import User, UserMemory, ScheduledTrigger, UserNote
 from ..utils.logger import get_logger
 from .auth import validate_init_data
@@ -104,7 +104,7 @@ def index():
 @webapp_bp.route("/img/persona/<persona_key>.png")
 def persona_image(persona_key):
     """Serve persona avatar image (no auth required)."""
-    if persona_key not in AVAILABLE_PERSONAS:
+    if persona_key not in PERSONAS:
         return jsonify({"error": "Unknown persona"}), 404
     filename = f"{persona_key}_512.png"
     return send_from_directory(
@@ -137,11 +137,12 @@ def api_list_personas():
     """List available personas with current selection."""
     current = g.db_user.persona or "marta"
     personas = []
-    for key, (display_name, description) in AVAILABLE_PERSONAS.items():
+    for key, p in PERSONAS.items():
         personas.append({
             "key": key,
-            "name": display_name,
-            "description": description,
+            "name": p.name,
+            "emoji": p.emoji,
+            "description": p.description,
             "is_current": key == current,
         })
     return jsonify({"personas": personas, "current": current})
@@ -152,14 +153,14 @@ def api_set_persona():
     """Switch user's persona."""
     data = request.get_json(silent=True) or {}
     persona_key = data.get("persona", "").strip().lower()
-    if persona_key not in AVAILABLE_PERSONAS:
+    if persona_key not in PERSONAS:
         return jsonify({"error": f"Unknown persona: {persona_key}"}), 400
 
     user = g.db_user
     old = user.persona
     user.persona = persona_key
     _get_db().commit()
-    display_name = AVAILABLE_PERSONAS[persona_key][0]
+    display_name = PERSONAS[persona_key].name
 
     # Update menu button emoji (fire-and-forget via bot's event loop)
     _update_menu_button_async(g.webapp_user_id, persona_key)

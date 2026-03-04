@@ -1,52 +1,105 @@
 # Persona & Prompts
 
-**Files:** `src/ai/prompts.py`, `src/ai/personas/*.md`, `src/services/session_manager.py`
+**Files:** `src/ai/prompts.py`, `src/ai/personas/*.yaml`, `src/services/session_manager.py`
 
 ## Persona System
 
-Personas are defined as standalone Markdown files in `src/ai/personas/`. Each file contains the full persona text injected into the system prompt.
+Personas are defined as YAML files in `src/ai/personas/`. Each file contains structured fields that are loaded into a `Persona` Pydantic model and rendered as structured XML in the system prompt.
+
+### Persona Model
+
+```python
+class Persona(BaseModel):
+    name: str          # Display name: "Марта"
+    emoji: str         # Menu button emoji: "🌸"
+    description: str   # Short description for list_personas
+    role: str          # Who this agent is
+    goal: str          # What the agent strives for
+    backstory: str     # Context shaping behavior
+    style: list[str]   # Communication style + tone bullets
+```
 
 ### Available Personas
 
-| Name | File | Description |
-|---|---|---|
-| `marta` | `marta.md` | Default. Warm, friendly female AI assistant |
-| `professional` | `professional.md` | Formal business-oriented assistant |
-| `rebel` | `rebel.md` | Bold, irreverent, direct |
-| `philosopher` | `philosopher.md` | Thoughtful, reflective, Socratic |
-| `chaos` | `chaos.md` | Chaotic, unpredictable, creative |
-| `marti` | `marti.md` | Male persona. Confident, calm, self-ironic, with delicate sarcasm |
+| Key | Name | Emoji | File | Description |
+|---|---|---|---|---|
+| `marta` | Марта | 🌸 | `marta.yaml` | Default. Warm, friendly female AI assistant |
+| `professional` | Профессионал | 💼 | `professional.yaml` | Formal business-oriented assistant |
+| `rebel` | Бунтарка | 🔥 | `rebel.yaml` | Bold, irreverent, direct |
+| `philosopher` | Философ | 🦉 | `philosopher.yaml` | Thoughtful, reflective, Socratic |
+| `chaos` | Хаос | ⚡ | `chaos.yaml` | Chaotic, unpredictable, creative |
+| `marti` | Марти | 🎩 | `marti.yaml` | Male persona. Confident, calm, self-ironic, with delicate sarcasm |
 
-### Persona File Format
+### YAML File Format
 
-Plain Markdown. The entire file content is used as the persona section of the system prompt. No frontmatter or special syntax required.
+All metadata (name, emoji, description) and prompt content (role, goal, backstory, style) live in a single YAML file per persona. No separate dicts or hardcoded constants needed.
+
+Example (`marta.yaml`):
+```yaml
+name: Марта
+emoji: "🌸"
+description: Тёплая, дружелюбная, с шармом и характером.
+
+role: >
+  Ты — Марта, персональный AI-ассистент в Telegram-чате.
+
+goal: >
+  Быть тёплой, внимательной подругой.
+
+backstory: >
+  Тёплая, дружелюбная, с женским шармом и personality.
+
+style:
+  - Говоришь на "ты", тепло и по-дружески
+  - Используешь мягкий юмор и лёгкую иронию
+  - "Основной тон: тёплый, дружелюбный"
+```
+
+**YAML gotcha:** Style bullets containing colons must be quoted (e.g. `"Структурированная подача: списки, пункты"`).
 
 ### Loading Personas
 
 ```python
-load_persona(name: str) -> str
+load_persona(name: str) -> Persona
 ```
 
-Loads `src/ai/personas/{name}.md`. Falls back to `marta.md` if file not found.
+Returns a `Persona` object by key name. Falls back to `marta` if not found.
 
 ```python
-AVAILABLE_PERSONAS: dict[str, str]
+load_all_personas() -> dict[str, Persona]
 ```
 
-Maps persona name to a short description. Used by `list_personas` tool.
+Scans `*.yaml` files in the personas dir. Returns dict keyed by filename stem.
+
+```python
+PERSONAS: dict[str, Persona]
+```
+
+Module-level cache populated at import time. Used by all consumers (tools, webapp, telegram utils).
+
+### Persona Block in System Prompt
+
+`build_persona_block(p: Persona) -> str` renders the persona as structured XML:
+
+```xml
+<persona>
+<role>Ты — Марта, персональный AI-ассистент...</role>
+<goal>Быть тёплой, внимательной подругой...</goal>
+<backstory>Тёплая, дружелюбная, с женским шармом...</backstory>
+<style>
+- Говоришь на "ты", тепло и по-дружески
+- Используешь мягкий юмор и лёгкую иронию
+</style>
+</persona>
+```
+
+### Per-User Persona
+
+Each user has a `persona` column in the `users` table (default: `"marta"`). Changed via the `set_persona` MCP tool (agent switches persona when user asks in chat). Changing persona triggers session recreation with **context preservation** — a summary of recent conversation is generated via Haiku and injected into the new session as the first message. See [docs/session-management.md](session-management.md) for full details on the context preservation mechanism.
 
 ### Menu Button Emoji
 
-Each persona has an associated emoji defined in `PERSONA_MENU_EMOJI` (in `src/ai/prompts.py`). This emoji is displayed on the Telegram Menu Button that opens the Mini App.
-
-| Persona | Emoji |
-|---|---|
-| `marta` | 🌸 |
-| `professional` | 💼 |
-| `rebel` | 🔥 |
-| `philosopher` | 🦉 |
-| `chaos` | ⚡ |
-| `marti` | 🎩 |
+Each persona's emoji (defined in the YAML file) is displayed on the Telegram Menu Button that opens the Mini App.
 
 The emoji is updated per-user via `update_menu_button_emoji()` (in `src/utils/telegram.py`) in three places:
 - `/start` command — sets emoji for user's current persona
@@ -54,10 +107,6 @@ The emoji is updated per-user via `update_menu_button_emoji()` (in `src/utils/te
 - WebApp `POST /api/personas` — updates emoji on persona switch via Mini App UI
 
 A global default (`✨`) is set at bot startup for users who haven't interacted yet.
-
-### Per-User Persona
-
-Each user has a `persona` column in the `users` table (default: `"marta"`). Changed via the `set_persona` MCP tool (agent switches persona when user asks in chat). Changing persona triggers session recreation with **context preservation** — a summary of recent conversation is generated via Haiku and injected into the new session as the first message. See [docs/session-management.md](session-management.md) for full details on the context preservation mechanism.
 
 ## Security Guardrails
 
@@ -92,7 +141,7 @@ build_system_prompt(user, memory_text, extra_context=None, persona_name="marta",
 ```
 
 Assembles in order:
-1. **Persona** — loaded from `src/ai/personas/{persona_name}.md`
+1. **Persona** — structured XML block via `build_persona_block()` from `PERSONAS[persona_name]`
 2. **Security guardrails** — `SECURITY_GUARDRAILS` constant
 3. **Shared instructions** — `SHARED_INSTRUCTIONS` constant
 4. **User context** — username, first_name, timezone (from User object)
@@ -114,9 +163,15 @@ Calls `build_system_prompt()` with `persona_name=user.persona` when firing `agen
 
 ### Prompt Example
 
-```
+```xml
 <persona>
-[Persona text from marta.md]
+<role>Ты — Марта, персональный AI-ассистент в Telegram-чате. Ты девушка, говори в женском роде.</role>
+<goal>Быть тёплой, внимательной подругой — поддержать, помочь, пошутить.</goal>
+<backstory>Тёплая, дружелюбная, с женским шармом и personality.</backstory>
+<style>
+- Говоришь на "ты", тепло и по-дружески
+- Используешь мягкий юмор и лёгкую иронию
+</style>
 </persona>
 
 <security>
@@ -183,11 +238,9 @@ This removes the built-in Claude Code identity while preserving tool infrastruct
 
 ## Adding a New Persona
 
-1. Create `src/ai/personas/{name}.md` with the persona text
-2. Add entry to `AVAILABLE_PERSONAS` dict in `src/ai/prompts.py`
-3. Add entry to `PERSONA_MENU_EMOJI` dict in `src/ai/prompts.py`
-4. Add entry to `PERSONA_EMOJIS` object in `src/webapp/templates/webapp.html`
-5. Update this doc's Available Personas table and Menu Button Emoji table
+1. Create `src/ai/personas/{name}.yaml` with all fields (name, emoji, description, role, goal, backstory, style)
+2. Restart the bot (PERSONAS cache is loaded at import time)
+3. Update this doc's Available Personas table
 
 ## Modifying Shared Behavior
 
@@ -198,7 +251,9 @@ This removes the built-in Claude Code identity while preserving tool infrastruct
 ## Gotchas
 
 - **System prompt is dynamic**: Rebuilt on every `agent.run()` via `@agent.instructions`. Persona/memory changes take effect immediately
+- **PERSONAS cache**: Loaded once at import time from `*.yaml` files. Adding a new persona requires restarting the bot
+- **YAML colons**: Style bullets containing colons must be quoted to avoid YAML parsing them as mappings
 - **Empty preset**: If SDK doesn't support `preset: ""`, it falls back — monitor for identity leaks
 - **No streaming**: System prompt is assembled in full before session creation
 - **Guardrails are always included**: Even custom/new personas get the security guardrails injected
-- **Persona fallback**: If a user's stored persona name doesn't match any file, falls back to `marta`
+- **Persona fallback**: If a user's stored persona name doesn't match any YAML file, falls back to `marta`
