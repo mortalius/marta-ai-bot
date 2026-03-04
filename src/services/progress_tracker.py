@@ -31,11 +31,14 @@ TOOL_EMOJI_MAP: dict[str, tuple[str, str]] = {
     # Timezone
     "set_timezone": ("\U0001f550", "сверяю часы"),
     # Notes
-    "save_note": ("\U0001f4dd", "черкаю в блокнот"),
+    "add_note": ("\U0001f4dd", "черкаю в блокнот"),
     "get_notes": ("\U0001f4dd", "черкаю в блокнот"),
     "get_note": ("\U0001f4dd", "черкаю в блокнот"),
     "delete_note": ("\U0001f4dd", "черкаю в блокнот"),
     "show_note": ("\U0001f4dd", "черкаю в блокнот"),
+    "add_note_label": ("\U0001f3f7", "клею стикер"),
+    "delete_note_label": ("\U0001f3f7", "клею стикер"),
+    "generate_note_link": ("\U0001f517", "собираю ссылку"),
     # Personas
     "list_personas": ("\U0001f3ad", "переодеваюсь"),
     "set_persona": ("\U0001f3ad", "переодеваюсь"),

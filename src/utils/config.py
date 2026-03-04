@@ -79,6 +79,10 @@ class Config:
 
     # Notes settings
     note_max_per_user: int = 50
+    note_max_content_length: int = 2000
+    note_max_title_length: int = 100
+    note_max_labels_per_note: int = 5
+    note_max_labels_per_user: int = 20
 
     # Streaming settings
     streaming_enabled: bool = False
@@ -161,6 +165,10 @@ class Config:
             memory_consolidation_interval_hours=int(os.getenv("MEMORY_CONSOLIDATION_INTERVAL_HOURS", "24")),
             memory_consolidation_episode_age_days=int(os.getenv("MEMORY_CONSOLIDATION_EPISODE_AGE_DAYS", "90")),
             note_max_per_user=int(os.getenv("NOTE_MAX_PER_USER", "50")),
+            note_max_content_length=int(os.getenv("NOTE_MAX_CONTENT_LENGTH", "2000")),
+            note_max_title_length=int(os.getenv("NOTE_MAX_TITLE_LENGTH", "100")),
+            note_max_labels_per_note=int(os.getenv("NOTE_MAX_LABELS_PER_NOTE", "5")),
+            note_max_labels_per_user=int(os.getenv("NOTE_MAX_LABELS_PER_USER", "20")),
             streaming_enabled=os.getenv("STREAMING_ENABLED", "false").lower() in ("true", "1", "yes"),
             tools_require_approval=cls._parse_str_list(os.getenv("TOOLS_REQUIRE_APPROVAL", "")),
             tool_approval_timeout=int(os.getenv("TOOL_APPROVAL_TIMEOUT", "60")),

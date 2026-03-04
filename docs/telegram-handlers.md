@@ -97,7 +97,7 @@ create_command_handler(user_repository, memory_repo, conversation_repo, config, 
 | `/stats` | `stats_command()` | Message count, facts count, member since |
 | `/reset` | `reset_command()` | Closes session + clears `agent_session_id` |
 | `/triggers` | `triggers_command()` | Lists active scheduled triggers (HTML formatted) |
-| `/notes` | `notes_command()` | Lists user's personal notes (HTML formatted) |
+| `/notes` | `notes_command()` | Lists user's personal notes with labels (HTML formatted) |
 
 All commands check authorization first. `/start` registers user before checking.
 

@@ -28,7 +28,7 @@ Bot:  "В Москве сейчас +15°C..." ← response
 User: "Найди новости про AI и сохрани заметку"
 Bot:  💭                                    ← thinking
 Bot:  🔍 searching the web...              ← agent called web_search
-Bot:  🔍📝 note...                          ← agent called save_note
+Bot:  🔍📝 note...                          ← agent called add_note
 Bot:  [status deleted]
 Bot:  "Вот что я нашёл... Заметка сохранена" ← response
 ```
@@ -54,7 +54,8 @@ The status message is always deleted before the final response, so the user sees
 | `get_weather` | 🌤 | checking weather |
 | `create_trigger`, `list_triggers`, `cancel_trigger` | ⏰ | reminder |
 | `set_timezone` | 🕐 | setting timezone |
-| `save_note`, `get_notes`, `get_note`, `delete_note`, `show_note` | 📝 | note |
+| `add_note`, `get_notes`, `get_note`, `show_note`, `delete_note`, `add_note_label`, `delete_note_label` | 📝 | note |
+| `generate_note_link` | 🔗 | link |
 | `list_personas`, `set_persona` | 🎭 | persona |
 | Unknown/future tools | 🔧 | tool |
 

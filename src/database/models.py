@@ -277,6 +277,7 @@ class UserNote(Base):
     )
     title = Column(CITEXT, nullable=False)
     content = Column(Text, nullable=False, default="")
+    labels = Column(JSONB, nullable=False, server_default="'[]'")
     created_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=func.now()
     )

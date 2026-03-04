@@ -87,7 +87,8 @@ This prevents prompt injection attacks from overriding persona behavior.
 Defined in `src/ai/prompts.py`. Used by both `SessionManager` (interactive sessions) and `TriggerScheduler` (proactive triggers):
 
 ```python
-build_system_prompt(user, memory_text, extra_context=None, persona_name="marta") → str
+build_system_prompt(user, memory_text, extra_context=None, persona_name="marta",
+                    narrative_text=None, episodes=None, notes=None) → str
 ```
 
 Assembles in order:
@@ -95,8 +96,11 @@ Assembles in order:
 2. **Security guardrails** — `SECURITY_GUARDRAILS` constant
 3. **Shared instructions** — `SHARED_INSTRUCTIONS` constant
 4. **User context** — username, first_name, timezone (from User object)
-6. **Memory facts** — full `memory_text` from `UserMemoryRepository`
-7. **Extra context** — optional (used by scheduler for trigger-specific instructions)
+5. **Narrative memory** — conversation summary from `NarrativeRepository`
+6. **Episodic memory** — significant events from `EpisodeRepository`
+7. **Memory facts** — full `memory_text` from `UserMemoryRepository`
+8. **Notes catalog** — note titles + labels from `NoteRepository` (injected as `<notes-catalog>`)
+9. **Extra context** — optional (used by scheduler for trigger-specific instructions)
 
 > **Note:** Current date/time is NOT in the system prompt. It is injected per-message by `AgentService._build_time_prefix()` (and by `TriggerScheduler` for trigger prompts) as a `[Current time: ...]` prefix.
 
@@ -135,6 +139,12 @@ User Timezone: Europe/Moscow
 - Prefers Russian language
 Use these facts naturally to personalize your response.
 </memory>
+
+<notes-catalog>
+User's saved notes (titles only — use get_note tool to read full content):
+- #1 Покупки [дом, еда]
+- #2 Идеи для проекта [работа]
+</notes-catalog>
 ```
 
 If timezone is not set: `"User Timezone: not set (ask user if they want to create scheduled triggers)"`

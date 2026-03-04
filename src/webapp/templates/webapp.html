@@ -131,6 +131,7 @@
         var currentUser = null;
         var currentTab = 'home';
         var currentNoteId = null;
+        var activeNoteLabels = [];
         var openMenuId = null;
         var expandedPersonaKey = null;
         var expandedFactIndices = {};
@@ -239,6 +240,17 @@
                 var appEl = document.getElementById('app');
                 appEl.classList.remove('hidden');
                 appEl.classList.add('flex');
+
+                // Deep link support: ?startapp=note_42
+                var startParam = tg.initDataUnsafe && tg.initDataUnsafe.start_param;
+                if (startParam && startParam.startsWith('note_')) {
+                    var noteId = parseInt(startParam.replace('note_', ''), 10);
+                    if (noteId) {
+                        switchTab('notes');
+                        setTimeout(function() { openNote(noteId); }, 200);
+                        return;
+                    }
+                }
                 switchTab('home');
             } catch (e) {
                 if (e.message && (e.message.includes('403') || e.message.includes('not authorized'))) {
@@ -489,21 +501,69 @@
             try {
                 var data = await api('/api/notes');
                 if (!data) return;
+                // Filter bar + create button
+                var filterHtml = '<div class="flex items-center gap-2 mb-4">'
+                    + '<button onclick="showLabelFilter()" class="px-3 py-1.5 text-xs bg-surface border border-border rounded-md text-gray-400 hover:text-white hover:border-accent transition-colors duration-150">'
+                    + '<svg class="w-3.5 h-3.5 inline mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>Фильтр'
+                    + '</button>'
+                    + '<button onclick="openCreateNote()" class="px-3 py-1.5 text-xs bg-accent text-white rounded-md hover:bg-accent-dim transition-colors duration-150">'
+                    + '+ Новая'
+                    + '</button>'
+                    + '</div>';
+
+                // Active filter chips
+                if (activeNoteLabels.length > 0) {
+                    filterHtml += '<div class="flex flex-wrap gap-1 mb-3">';
+                    activeNoteLabels.forEach(function(l) {
+                        filterHtml += '<span class="text-[10px] px-2 py-1 bg-accent/20 text-accent rounded-full flex items-center gap-1">'
+                            + escapeHtml(l)
+                            + '<button onclick="event.stopPropagation(); removeNoteFilter(\'' + escapeAttr(l) + '\')" class="hover:text-white">&times;</button>'
+                            + '</span>';
+                    });
+                    filterHtml += '</div>';
+                }
+
                 if (data.notes.length === 0) {
-                    listContainer.innerHTML =
-                        '<div class="text-center py-16">'
+                    listContainer.innerHTML = filterHtml
+                        + '<div class="text-center py-16">'
                         + '<svg class="w-10 h-10 text-gray-600 mx-auto mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>'
                         + '<p class="text-gray-500 text-sm">Нет заметок.<br>Попросите Марту сохранить заметку в чате!</p>'
                         + '</div>';
                     return;
                 }
-                var html = '';
-                data.notes.forEach(function(n) {
+
+                // Filter notes by active labels
+                var filtered = data.notes;
+                if (activeNoteLabels.length > 0) {
+                    filtered = data.notes.filter(function(n) {
+                        if (!n.labels || n.labels.length === 0) return false;
+                        return activeNoteLabels.some(function(l) { return n.labels.indexOf(l) !== -1; });
+                    });
+                }
+
+                var html = filterHtml;
+                if (filtered.length === 0 && activeNoteLabels.length > 0) {
+                    html += '<div class="text-center py-8"><p class="text-gray-500 text-sm">Нет заметок с выбранными лейблами</p></div>';
+                }
+                filtered.forEach(function(n) {
+                    // Labels row (show first 2, then +N)
+                    var labelHtml = '';
+                    if (n.labels && n.labels.length > 0) {
+                        var shown = n.labels.slice(0, 2);
+                        shown.forEach(function(l) {
+                            labelHtml += '<span class="text-[10px] px-1.5 py-0.5 bg-accent/10 text-accent rounded">' + escapeHtml(l) + '</span>';
+                        });
+                        if (n.labels.length > 2) {
+                            labelHtml += '<span class="text-[10px] px-1.5 py-0.5 bg-gray-700/50 text-gray-400 rounded">+' + (n.labels.length - 2) + '</span>';
+                        }
+                    }
+
                     html += '<div class="bg-surface border border-border rounded-md p-3 mb-3 cursor-pointer hover:border-accent/50 transition-colors duration-150 relative group" onclick="openNote(' + n.id + ')">'
                         + '<button class="absolute top-2 right-2 p-1.5 text-gray-600 hover:text-accent transition-colors duration-150 opacity-70 hover:opacity-100" onclick="event.stopPropagation(); copyNotePreview(' + n.id + ', this)" title="Скопировать">'
                         + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
                         + '</button>'
                         + '<div class="text-sm font-medium mb-1 pr-8">' + escapeHtml(n.title) + '</div>'
+                        + (labelHtml ? '<div class="flex flex-wrap gap-1 mb-1.5">' + labelHtml + '</div>' : '')
                         + '<div class="text-xs text-gray-400 truncate pr-8">' + escapeHtml(n.preview) + '</div>'
                         + '<div class="text-[11px] text-gray-600 mt-2">' + formatDate(n.updated_at) + '</div>'
                         + '</div>';
@@ -538,12 +598,26 @@
             try {
                 var note = await api('/api/notes/' + id);
                 if (!note) return;
+                // Labels editor
+                var labelsEditHtml = '<div class="flex flex-wrap gap-1 mb-3" id="note-labels-container">';
+                (note.labels || []).forEach(function(l) {
+                    labelsEditHtml += '<span class="text-[10px] px-2 py-1 bg-accent/20 text-accent rounded-full flex items-center gap-1">'
+                        + escapeHtml(l)
+                        + '<button onclick="removeLabelFromNote(' + note.id + ', \'' + escapeAttr(l) + '\')" class="hover:text-white">&times;</button>'
+                        + '</span>';
+                });
+                labelsEditHtml += '<button onclick="promptAddLabel(' + note.id + ')" '
+                    + 'class="text-[10px] px-2 py-1 bg-surface border border-dashed border-gray-600 text-gray-500 rounded-full hover:border-accent hover:text-accent transition-colors duration-150">'
+                    + '+ лейбл</button>';
+                labelsEditHtml += '</div>';
+
                 detailContainer.innerHTML =
                     '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
                     + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
                     + 'Назад'
                     + '</button>'
                     + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
+                    + labelsEditHtml
                     + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150">'
                     + escapeHtml(note.content) + '</textarea>'
                     + '<div class="text-[11px] text-gray-600 mt-2">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
@@ -598,6 +672,143 @@
             } catch (e) {
                 showError(e.message);
             }
+        }
+
+        // ── Notes: Label filter ──────────────────────────
+
+        async function showLabelFilter() {
+            try {
+                var data = await api('/api/labels');
+                if (!data || !data.labels || data.labels.length === 0) {
+                    tg.showAlert('Нет лейблов. Добавьте лейбл к заметке.');
+                    return;
+                }
+                showLabelFilterOverlay(data.labels);
+            } catch (e) {
+                showError(e.message);
+            }
+        }
+
+        function showLabelFilterOverlay(labels) {
+            var existing = document.getElementById('label-filter-overlay');
+            if (existing) existing.remove();
+
+            var overlay = document.createElement('div');
+            overlay.id = 'label-filter-overlay';
+            overlay.className = 'fixed inset-0 bg-black/60 z-50 flex items-end justify-center';
+            overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
+
+            var html = '<div class="bg-surface border-t border-border rounded-t-xl w-full max-w-md p-4 pb-6">'
+                + '<div class="text-sm font-medium text-white mb-3">Фильтр по лейблам</div>'
+                + '<div class="flex flex-wrap gap-2 mb-4">';
+            labels.forEach(function(l) {
+                var isActive = activeNoteLabels.indexOf(l) !== -1;
+                html += '<button onclick="toggleNoteFilter(\'' + escapeAttr(l) + '\')" '
+                    + 'class="text-xs px-3 py-1.5 rounded-full transition-colors duration-150 '
+                    + (isActive ? 'bg-accent text-white' : 'bg-surface border border-border text-gray-400 hover:border-accent hover:text-accent')
+                    + '">' + escapeHtml(l) + '</button>';
+            });
+            html += '</div>'
+                + '<button onclick="document.getElementById(\'label-filter-overlay\').remove()" '
+                + 'class="w-full py-2 text-sm text-gray-400 hover:text-white transition-colors duration-150">Закрыть</button>'
+                + '</div>';
+            overlay.innerHTML = html;
+            document.body.appendChild(overlay);
+        }
+
+        function toggleNoteFilter(label) {
+            var idx = activeNoteLabels.indexOf(label);
+            if (idx !== -1) {
+                activeNoteLabels.splice(idx, 1);
+            } else {
+                activeNoteLabels.push(label);
+            }
+            var overlay = document.getElementById('label-filter-overlay');
+            if (overlay) overlay.remove();
+            loadNotes();
+        }
+
+        function removeNoteFilter(label) {
+            var idx = activeNoteLabels.indexOf(label);
+            if (idx !== -1) {
+                activeNoteLabels.splice(idx, 1);
+            }
+            loadNotes();
+        }
+
+        // ── Notes: Create ───────────────────────────────
+
+        function openCreateNote() {
+            currentNoteId = 'new';
+            var listContainer = document.getElementById('notes-list');
+            var detailContainer = document.getElementById('note-detail');
+            listContainer.style.display = 'none';
+            detailContainer.classList.remove('hidden');
+            detailContainer.innerHTML =
+                '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
+                + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
+                + 'Назад'
+                + '</button>'
+                + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" placeholder="Заголовок заметки">'
+                + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" placeholder="Текст заметки..."></textarea>'
+                + '<div class="flex gap-2 mt-4">'
+                + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="createNote()">Создать</button>'
+                + '</div>';
+        }
+
+        async function createNote() {
+            var title = document.getElementById('note-edit-title').value.trim();
+            var content = document.getElementById('note-edit-content').value.trim();
+            if (!title) { showError('Заголовок обязателен'); return; }
+            if (!content) { showError('Текст обязателен'); return; }
+            try {
+                await api('/api/notes', {
+                    method: 'POST',
+                    body: JSON.stringify({ title: title, content: content, labels: [] }),
+                });
+                tg.showAlert('Заметка создана');
+                closeNote();
+            } catch (e) { showError(e.message); }
+        }
+
+        // ── Notes: Label editing ────────────────────────
+
+        function promptAddLabel(noteId) {
+            var label = prompt('Название лейбла:');
+            if (label && label.trim()) {
+                addLabelToNote(noteId, label.trim());
+            }
+        }
+
+        async function addLabelToNote(noteId, label) {
+            try {
+                var note = await api('/api/notes/' + noteId);
+                if (!note) return;
+                var labels = note.labels || [];
+                if (labels.indexOf(label) !== -1) {
+                    showError('Лейбл уже добавлен');
+                    return;
+                }
+                labels.push(label);
+                await api('/api/notes/' + noteId, {
+                    method: 'PUT',
+                    body: JSON.stringify({ title: note.title, content: note.content, labels: labels }),
+                });
+                openNote(noteId);
+            } catch (e) { showError(e.message); }
+        }
+
+        async function removeLabelFromNote(noteId, label) {
+            try {
+                var note = await api('/api/notes/' + noteId);
+                if (!note) return;
+                var labels = (note.labels || []).filter(function(l) { return l !== label; });
+                await api('/api/notes/' + noteId, {
+                    method: 'PUT',
+                    body: JSON.stringify({ title: note.title, content: note.content, labels: labels }),
+                });
+                openNote(noteId);
+            } catch (e) { showError(e.message); }
         }
 
         // ── Memory ──────────────────────────────────────

@@ -61,12 +61,18 @@ def create_agent(config: Config) -> Agent[BotDeps]:
                 deps.user_id, limit=deps.config.memory_episodic_max_in_prompt,
             )
 
+        # Fetch Notes catalog (titles + labels for prompt injection)
+        notes = None
+        if hasattr(deps, 'note_repo') and deps.note_repo:
+            notes = await deps.note_repo.get_user_notes(deps.user_id)
+
         prompt = build_system_prompt(
             user=user,
             memory_text=memory_text,
             persona_name=persona_name,
             narrative_text=narrative_text,
             episodes=episodes if episodes else None,
+            notes=notes if notes else None,
         )
         logger.trace("System prompt for user %s (persona=%s):\n%s",
                       deps.user_id, persona_name, prompt)

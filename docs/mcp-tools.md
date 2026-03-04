@@ -54,11 +54,14 @@ Triggers are scheduled actions. Two subtypes: **reminders** (static message, no 
 
 | Tool | Args | Description |
 |---|---|---|
-| `save_note` | `title: str, content: str` | Save or update a personal note (upsert by title). Max 200 char title, 50KB content. Enforces per-user limit. |
-| `get_notes` | -- | Returns list of all note titles with IDs. Call FIRST before `get_note`, `show_note`, or `delete_note` to discover exact titles. |
+| `add_note` | `title: str, content: str, labels: list[str] \| None` | Create or update a personal note (upsert by title). Max title/content length from config (`NOTE_MAX_TITLE_LENGTH`/`NOTE_MAX_CONTENT_LENGTH`). Optional labels (max `NOTE_MAX_LABELS_PER_NOTE`). Validates per-user note limit and label limits. |
+| `get_notes` | -- | Returns list of all note titles with IDs and labels. Also lists all unique user labels. Call FIRST before `get_note`, `show_note`, `delete_note`, or label operations. |
 | `get_note` | `title: str` | Read specific note's full content into model context for processing (summarize, translate, analyze). Title must be EXACT from `get_notes`. NOT for displaying to user. |
 | `show_note` | `title: str` | Send note content directly to user's chat via Telegram bot. Model does NOT see content. Fallback to text return if no `bot`/`chat_id` (trigger agents). |
-| `delete_note` | `note_id: int` | Delete a note by its ID. Call `get_notes` first to find the ID. |
+| `delete_note` | `note_id: int` | Delete a note by its ID. Requires user confirmation via inline buttons (`_require_approval`). Call `get_notes` first to find the ID. |
+| `add_note_label` | `note_id: int, label: str` | Add a single label to a note. Validates per-note and per-user label limits. Prefer reusing existing labels. |
+| `delete_note_label` | `note_id: int, label: str` | Remove a single label from a note. |
+| `generate_note_link` | `note_id: int` | Send an inline button with WebAppInfo deep link that opens a specific note in the Mini App. Falls back to text if webapp not available. |
 
 ### Persona Tools
 

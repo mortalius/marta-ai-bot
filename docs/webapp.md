@@ -102,10 +102,17 @@ All endpoints return JSON. Authenticated endpoints require `X-Init-Data` header.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/notes` | Yes | List notes (id, title, preview, updated_at) |
-| GET | `/api/notes/<id>` | Yes | Full note content |
-| PUT | `/api/notes/<id>` | Yes | Update title/content. Title: 1-200 chars, content: max 50KB |
+| GET | `/api/notes` | Yes | List notes (id, title, preview, labels, updated_at) |
+| GET | `/api/notes/<id>` | Yes | Full note content with labels |
+| POST | `/api/notes` | Yes | Create a note. Body: `{"title", "content", "labels?"}`. Title: 1-100 chars, content: max 2000 chars, labels: list max 5. Returns 409 if title exists. |
+| PUT | `/api/notes/<id>` | Yes | Update title/content/labels. Title: 1-100 chars, content: max 2000 chars, labels: list max 5 |
 | DELETE | `/api/notes/<id>` | Yes | Delete a note |
+
+### Labels
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/labels` | Yes | List all unique labels used by this user (sorted) |
 
 ### Memory
 

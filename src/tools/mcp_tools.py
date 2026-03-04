@@ -487,48 +487,72 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     # ── Note tools ────────────────────────────────────────────────────
 
     @agent.tool
-    async def save_note(ctx: RunContext[BotDeps], title: str, content: str) -> str:
-        """Save a personal note for the user. If a note with the same title already exists,
-        it will be updated. Use this when the user asks to save, write down, or remember
-        a note, list, or any structured text they want to keep. Also use for editing existing notes.
+    async def add_note(ctx: RunContext[BotDeps], title: str, content: str, labels: list[str] | None = None) -> str:
+        """Create or update a personal note. If a note with the same title exists, it will be updated.
+        Use when the user asks to save, write down, or remember a note, list, or any structured text.
 
         Args:
-            title: Note title (max 200 chars).
-            content: Note content (max 50KB).
+            title: Note title (max 100 chars).
+            content: Note content (max 2000 chars).
+            labels: Optional list of labels (max 5). Prefer reusing user's existing labels.
         """
+        cfg = ctx.deps.config
         title = title.strip()
         content = content.strip()
         if not title:
             raise ModelRetry("Title is required.")
         if not content:
             raise ModelRetry("Content is required.")
-        if len(title) > 200:
-            raise ModelRetry("Title too long (max 200 chars).")
-        if len(content) > 50000:
-            raise ModelRetry("Content too long (max 50KB).")
+        if len(title) > cfg.note_max_title_length:
+            raise ModelRetry(f"Title too long (max {cfg.note_max_title_length} chars, now {len(title)}).")
+        if len(content) > cfg.note_max_content_length:
+            raise ModelRetry(f"Content too long (max {cfg.note_max_content_length} chars, now {len(content)}).")
+
         note_repo = ctx.deps.note_repo
         user_id = ctx.deps.user_id
+
+        # Validate labels
+        if labels is not None:
+            labels = [l.strip().lower() for l in labels if l.strip()]
+            labels = list(dict.fromkeys(labels))  # deduplicate preserving order
+            if len(labels) > cfg.note_max_labels_per_note:
+                raise ModelRetry(f"Too many labels (max {cfg.note_max_labels_per_note}).")
+            existing_labels = await note_repo.get_user_labels(user_id)
+            new_labels = [l for l in labels if l not in existing_labels]
+            if len(existing_labels) + len(new_labels) > cfg.note_max_labels_per_user:
+                raise ModelRetry(
+                    f"Label limit reached ({cfg.note_max_labels_per_user} unique labels). "
+                    f"Existing labels: {', '.join(existing_labels)}"
+                )
+
         existing = await note_repo.get_note_by_title(user_id, title)
-        if not existing and await note_repo.count_user_notes(user_id) >= ctx.deps.config.note_max_per_user:
-            raise ModelRetry(
-                f"Note limit reached ({ctx.deps.config.note_max_per_user}). Delete some notes first."
-            )
-        note = await note_repo.upsert_note(user_id, title, content)
-        action = "updated" if existing else "saved"
-        logger.info(f"save_note for user {user_id}: title={title!r} ({action})")
-        return f"Note #{note.id} '{title}' {action}. Total notes: {await note_repo.count_user_notes(user_id)}."
+        if not existing and await note_repo.count_user_notes(user_id) >= cfg.note_max_per_user:
+            raise ModelRetry(f"Note limit reached ({cfg.note_max_per_user}). Delete some notes first.")
+
+        note = await note_repo.upsert_note(user_id, title, content, labels)
+        action = "updated" if existing else "created"
+        label_info = f" Labels: {', '.join(note.labels)}" if note.labels else ""
+        return f"Note #{note.id} '{title}' {action}.{label_info}"
 
     @agent.tool
     async def get_notes(ctx: RunContext[BotDeps]) -> str:
-        """Get the list of all user's note titles with IDs. ALWAYS call this FIRST before
-        get_note, show_note, or delete_note to discover exact titles and IDs.
+        """Get the list of all user's note titles with IDs and labels.
+        ALWAYS call this FIRST before get_note, show_note, delete_note, or label operations.
         """
         notes = await ctx.deps.note_repo.get_user_notes(ctx.deps.user_id)
         if not notes:
             return "No notes saved yet."
         lines = [f"Notes ({len(notes)}):"]
         for n in notes:
-            lines.append(f"#{n.id} {n.title}")
+            label_str = f" [{', '.join(n.labels)}]" if n.labels else ""
+            lines.append(f"#{n.id} {n.title}{label_str}")
+        # Also list all unique labels
+        all_labels = set()
+        for n in notes:
+            for l in (n.labels or []):
+                all_labels.add(l)
+        if all_labels:
+            lines.append(f"\nUser's labels: {', '.join(sorted(all_labels))}")
         return "\n".join(lines)
 
     @agent.tool
@@ -554,15 +578,26 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
     @agent.tool
     async def delete_note(ctx: RunContext[BotDeps], note_id: int) -> str:
-        """Delete a user's personal note by its ID. Use when the user asks to remove or
-        delete a specific note. Call get_notes first to find the note ID.
+        """Delete a user's personal note by its ID. Requires user confirmation via inline button.
+        Call get_notes first to find the note ID.
 
         Args:
             note_id: The ID of the note to delete.
         """
+        # Get note title for approval message
+        note = await ctx.deps.note_repo.get_note_by_id(note_id, ctx.deps.user_id)
+        if not note:
+            raise ModelRetry(f"Note #{note_id} not found.")
+
+        # Request approval via inline buttons
+        try:
+            await _require_approval(ctx, "delete_note", f"удалить заметку «{note.title}»")
+        except UserDeniedError:
+            return f"User denied deletion of note '{note.title}'. Note was not deleted."
+
         if await ctx.deps.note_repo.delete_note(note_id, ctx.deps.user_id):
-            logger.info(f"delete_note for user {ctx.deps.user_id}: id={note_id}")
-            return f"Note #{note_id} deleted."
+            logger.info(f"delete_note for user {ctx.deps.user_id}: id={note_id} title={note.title!r}")
+            return f"Note #{note_id} '{note.title}' deleted."
         raise ModelRetry(f"Note #{note_id} not found.")
 
     @agent.tool
@@ -594,6 +629,108 @@ def register_tools(agent: Agent[BotDeps]) -> None:
                 f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
                 f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"
             )
+
+    @agent.tool
+    async def add_note_label(ctx: RunContext[BotDeps], note_id: int, label: str) -> str:
+        """Add a label to a note. Prefer reusing existing user labels for consistency.
+        Call get_notes first to see note IDs and existing labels.
+
+        Args:
+            note_id: The ID of the note.
+            label: Label to add (lowercase, trimmed).
+        """
+        cfg = ctx.deps.config
+        note_repo = ctx.deps.note_repo
+        user_id = ctx.deps.user_id
+
+        label = label.strip().lower()
+        if not label:
+            raise ModelRetry("Label cannot be empty.")
+
+        note = await note_repo.get_note_by_id(note_id, user_id)
+        if not note:
+            raise ModelRetry(f"Note #{note_id} not found.")
+
+        current = note.labels or []
+        if label in current:
+            return f"Note #{note_id} already has label '{label}'."
+        if len(current) >= cfg.note_max_labels_per_note:
+            raise ModelRetry(f"Note already has {cfg.note_max_labels_per_note} labels (max). Remove one first.")
+
+        # Check user-wide label limit
+        all_labels = await note_repo.get_user_labels(user_id)
+        if label not in all_labels and len(all_labels) >= cfg.note_max_labels_per_user:
+            raise ModelRetry(
+                f"Label limit reached ({cfg.note_max_labels_per_user} unique labels). "
+                f"Existing: {', '.join(all_labels)}"
+            )
+
+        updated = await note_repo.add_note_label(note_id, user_id, label)
+        if not updated:
+            raise ModelRetry(f"Note #{note_id} not found.")
+        return f"Label '{label}' added to note #{note_id} '{updated.title}'. Labels: {', '.join(updated.labels)}"
+
+    @agent.tool
+    async def delete_note_label(ctx: RunContext[BotDeps], note_id: int, label: str) -> str:
+        """Remove a label from a note.
+
+        Args:
+            note_id: The ID of the note.
+            label: Label to remove.
+        """
+        note_repo = ctx.deps.note_repo
+        user_id = ctx.deps.user_id
+
+        label = label.strip().lower()
+        if not label:
+            raise ModelRetry("Label cannot be empty.")
+
+        note = await note_repo.get_note_by_id(note_id, user_id)
+        if not note:
+            raise ModelRetry(f"Note #{note_id} not found.")
+
+        if label not in (note.labels or []):
+            return f"Note #{note_id} doesn't have label '{label}'."
+
+        updated = await note_repo.remove_note_label(note_id, user_id, label)
+        if not updated:
+            raise ModelRetry(f"Note #{note_id} not found.")
+        remaining = ', '.join(updated.labels) if updated.labels else 'none'
+        return f"Label '{label}' removed from note #{note_id}. Remaining labels: {remaining}"
+
+    @agent.tool
+    async def generate_note_link(ctx: RunContext[BotDeps], note_id: int) -> str:
+        """Send an inline button that opens a specific note in the Mini App.
+        Use when the user might want to view or edit a note in the full UI.
+
+        Args:
+            note_id: The ID of the note to link to.
+        """
+        note = await ctx.deps.note_repo.get_note_by_id(note_id, ctx.deps.user_id)
+        if not note:
+            raise ModelRetry(f"Note #{note_id} not found.")
+
+        webapp_url = ctx.deps.config.webapp_url
+        if not webapp_url or not ctx.deps.bot or not ctx.deps.chat_id:
+            return f"Note #{note_id} '{note.title}' — Mini App not available."
+
+        from telegram import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+
+        # Deep link: append startapp parameter
+        link_url = f"{webapp_url}?startapp=note_{note_id}"
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton(
+                f"📝 {note.title}",
+                web_app=WebAppInfo(url=link_url),
+            )
+        ]])
+        await ctx.deps.bot.send_message(
+            chat_id=ctx.deps.chat_id,
+            text=f"Заметка «{note.title}»:",
+            reply_markup=keyboard,
+        )
+        logger.info(f"generate_note_link for user {ctx.deps.user_id}: note #{note_id}")
+        return f"Link to note '{note.title}' sent to chat."
 
     # ── Persona tools ─────────────────────────────────────────────────
 

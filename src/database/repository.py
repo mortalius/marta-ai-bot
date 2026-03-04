@@ -624,9 +624,10 @@ class NoteRepository:
         self._session_factory = session_factory
 
     async def upsert_note(
-        self, user_id: int, title: str, content: str
+        self, user_id: int, title: str, content: str,
+        labels: list[str] | None = None,
     ) -> UserNote:
-        """Create or update a note by title for the given user."""
+        """Create or update a note. If labels is None, keep existing labels on update."""
         async with self._session_factory() as session:
             result = await session.execute(
                 select(UserNote).where(
@@ -636,10 +637,13 @@ class NoteRepository:
             note = result.scalar_one_or_none()
             if note:
                 note.content = content
+                if labels is not None:
+                    note.labels = labels
                 # updated_at handled by PG trigger
             else:
                 note = UserNote(
-                    user_id=user_id, title=title, content=content
+                    user_id=user_id, title=title, content=content,
+                    labels=labels or [],
                 )
                 session.add(note)
             await session.commit()
@@ -714,6 +718,55 @@ class NoteRepository:
                 )
             )
             return result.scalar_one()
+
+    async def get_user_labels(self, user_id: int) -> list[str]:
+        """Get all unique labels used by this user across all notes."""
+        notes = await self.get_user_notes(user_id)
+        labels = set()
+        for n in notes:
+            for label in (n.labels or []):
+                labels.add(label)
+        return sorted(labels)
+
+    async def add_note_label(
+        self, note_id: int, user_id: int, label: str
+    ) -> UserNote | None:
+        """Add a single label to a note. Returns None if note not found."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(UserNote).where(
+                    UserNote.id == note_id, UserNote.user_id == user_id
+                )
+            )
+            note = result.scalar_one_or_none()
+            if not note:
+                return None
+            current = list(note.labels or [])
+            if label not in current:
+                current.append(label)
+                note.labels = current
+                await session.commit()
+            return note
+
+    async def remove_note_label(
+        self, note_id: int, user_id: int, label: str
+    ) -> UserNote | None:
+        """Remove a single label from a note. Returns None if note not found."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(UserNote).where(
+                    UserNote.id == note_id, UserNote.user_id == user_id
+                )
+            )
+            note = result.scalar_one_or_none()
+            if not note:
+                return None
+            current = list(note.labels or [])
+            if label in current:
+                current.remove(label)
+                note.labels = current
+                await session.commit()
+            return note
 
 
 # ---------------------------------------------------------------------------

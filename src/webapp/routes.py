@@ -4,7 +4,7 @@ import json
 import os
 
 from flask import Blueprint, g, jsonify, request, current_app, render_template, send_from_directory
-from sqlalchemy import desc
+from sqlalchemy import desc, func
 
 from ..ai.prompts import AVAILABLE_PERSONAS
 from ..database.models import User, UserMemory, ScheduledTrigger, UserNote
@@ -271,6 +271,7 @@ def api_list_notes():
             "id": n.id,
             "title": n.title,
             "preview": n.content[:100],
+            "labels": n.labels or [],
             "updated_at": n.updated_at.isoformat() if n.updated_at else None,
         })
     return jsonify({"notes": result})
@@ -291,6 +292,7 @@ def api_get_note(note_id):
         "id": note.id,
         "title": note.title,
         "content": note.content,
+        "labels": note.labels or [],
         "created_at": note.created_at.isoformat() if note.created_at else None,
         "updated_at": note.updated_at.isoformat() if note.updated_at else None,
     })
@@ -310,16 +312,75 @@ def api_update_note(note_id):
     data = request.get_json(silent=True) or {}
     if "title" in data:
         title = data["title"].strip()
-        if not title or len(title) > 200:
-            return jsonify({"error": "Title must be 1-200 chars"}), 400
+        if not title or len(title) > 100:
+            return jsonify({"error": "Title must be 1-100 chars"}), 400
         note.title = title
     if "content" in data:
         content = data["content"].strip()
-        if len(content) > 50000:
-            return jsonify({"error": "Content too long (max 50KB)"}), 400
+        if len(content) > 2000:
+            return jsonify({"error": "Content too long (max 2000 chars)"}), 400
         note.content = content
+    if "labels" in data:
+        labels = data["labels"]
+        if not isinstance(labels, list) or len(labels) > 5:
+            return jsonify({"error": "Labels must be a list (max 5)"}), 400
+        labels = [str(l).strip().lower() for l in labels if str(l).strip()]
+        note.labels = labels
     db.commit()
     return jsonify({"ok": True, "id": note.id})
+
+
+@webapp_bp.route("/api/notes", methods=["POST"])
+def api_create_note():
+    """Create a new note."""
+    db = _get_db()
+    data = request.get_json(silent=True) or {}
+    title = (data.get("title") or "").strip()
+    content = (data.get("content") or "").strip()
+    labels = data.get("labels", [])
+
+    if not title:
+        return jsonify({"error": "Title is required"}), 400
+    if len(title) > 100:
+        return jsonify({"error": "Title too long (max 100 chars)"}), 400
+    if len(content) > 2000:
+        return jsonify({"error": "Content too long (max 2000 chars)"}), 400
+    if not isinstance(labels, list) or len(labels) > 5:
+        return jsonify({"error": "Labels must be a list (max 5)"}), 400
+
+    # Check note count limit
+    count = db.query(func.count()).select_from(UserNote).filter(
+        UserNote.user_id == g.webapp_user_id
+    ).scalar()
+    if count >= 50:
+        return jsonify({"error": "Note limit reached (max 50)"}), 400
+
+    # Check duplicate title
+    existing = db.query(UserNote).filter(
+        UserNote.user_id == g.webapp_user_id, UserNote.title == title
+    ).first()
+    if existing:
+        return jsonify({"error": "Note with this title already exists"}), 409
+
+    labels = [str(l).strip().lower() for l in labels if str(l).strip()]
+    note = UserNote(
+        user_id=g.webapp_user_id, title=title, content=content, labels=labels
+    )
+    db.add(note)
+    db.commit()
+    return jsonify({"ok": True, "id": note.id}), 201
+
+
+@webapp_bp.route("/api/labels")
+def api_list_labels():
+    """List all unique labels used by this user."""
+    db = _get_db()
+    notes = db.query(UserNote).filter(UserNote.user_id == g.webapp_user_id).all()
+    labels = set()
+    for n in notes:
+        for label in (n.labels or []):
+            labels.add(label)
+    return jsonify({"labels": sorted(labels)})
 
 
 @webapp_bp.route("/api/notes/<int:note_id>", methods=["DELETE"])

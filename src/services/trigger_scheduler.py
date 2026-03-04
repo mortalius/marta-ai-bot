@@ -157,12 +157,18 @@ class TriggerScheduler:
                 trigger.user_id, limit=self.config.memory_episodic_max_in_prompt,
             )
 
+        # Fetch Notes catalog for prompt injection
+        notes = None
+        if self.note_repo:
+            notes = await self.note_repo.get_user_notes(trigger.user_id)
+
         system_prompt = build_system_prompt(
             user, memory_text,
             extra_context=trigger_context,
             persona_name=persona_name,
             narrative_text=narrative_text,
             episodes=episodes if episodes else None,
+            notes=notes if notes else None,
         )
 
         # Build deps for this trigger run (with history_manager for full context)

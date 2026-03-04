@@ -85,6 +85,7 @@ Indexes: `idx_trigger_due(next_fire_at) WHERE is_active = true AND fire_status =
 | `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
 | `title` | CITEXT NOT NULL | Case-insensitive via CITEXT extension |
 | `content` | TEXT NOT NULL DEFAULT '' | Note body |
+| `labels` | JSONB NOT NULL DEFAULT '[]' | Array of label strings |
 | `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
 | `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
@@ -180,12 +181,15 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - `await cleanup_inactive(days=30)` — delete old inactive triggers
 
 ### NoteRepository
-- `await upsert_note(user_id, title, content)` → UserNote
+- `await upsert_note(user_id, title, content, labels=None)` → UserNote — if labels is None, keeps existing labels on update
 - `await get_user_notes(user_id)` → List[UserNote]
 - `await get_note_by_title(user_id, title)` → UserNote | None
 - `await get_note_by_id(note_id, user_id)` → UserNote | None
 - `await delete_note(note_id, user_id)` → bool
 - `await count_user_notes(user_id)` → int
+- `await get_user_labels(user_id)` → list[str] — all unique labels across user's notes, sorted
+- `await add_note_label(note_id, user_id, label)` → UserNote | None — add single label; None if note not found
+- `await remove_note_label(note_id, user_id, label)` → UserNote | None — remove single label; None if note not found
 
 ### NarrativeRepository
 - `await get_narrative(user_id)` → UserNarrative | None

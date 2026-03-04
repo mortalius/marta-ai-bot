@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### При переименовании tool — обновить progress_tracker.py
+- **Ошибка:** Переименовали `save_note` → `add_note` в `mcp_tools.py`, но забыли обновить ключ в `TOOL_EMOJI_MAP` в `progress_tracker.py`. Новый тул показывал дефолтный emoji 🔧 вместо 📝.
+- **Правильный подход:** При переименовании или добавлении новых tools — всегда проверять `progress_tracker.py` и `docs/progress-tracking.md`.
+- **Контекст:** `src/services/progress_tracker.py`, `src/tools/mcp_tools.py`
+
 ### toggleProfilePersona: двойной вызов toggle для ре-рендера
 
 - **Ошибка:** В `handlePersonaTap()` для ре-рендера списка персон использовался хак: `toggleProfilePersona()` вызывался дважды с промежуточным сбросом флага. Первый вызов переключал `profilePersonaExpanded` в `false`, попадая в ветку `else`, которая сбрасывала `expandedPersonaKey = null` — выбранная персона терялась.

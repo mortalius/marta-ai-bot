@@ -128,18 +128,24 @@ SHARED_INSTRUCTIONS = """
 
 <notes>
 - Notes are different from memory: notes are explicitly created by the user, memory is facts you observe
-- ALWAYS call get_notes FIRST before get_note, show_note, or delete_note — it returns exact titles and IDs
-- User asks to see/show/read a note → get_notes → show_note(exact title). Do NOT repeat or paraphrase the content — it goes directly to chat
-- User asks to summarize/translate/analyze a note → get_notes → get_note(exact title) → process content yourself
-- User asks to save/write down/запиши/сохрани → save_note. Also use save_note to edit/update an existing note
+- The <notes-catalog> section shows all user's note titles and labels in format: #ID Title [label1, label2] — use it to proactively reference relevant notes in conversation
+- When a topic relates to a note you see in the catalog → mention it naturally ("кстати, у тебя есть заметка «Покупки»...")
+- Notice inconsistencies between conversation and notes — if the user says something that contradicts a note, gently point it out
+- Suggest corrections or updates to notes when you notice outdated or incorrect information
+- To read full note content → get_note(exact title). To display to user → show_note(exact title)
+- generate_note_link sends a clickable button that opens a specific note in Mini App
+- User asks to save/write down/запиши/сохрани → add_note. Also use add_note to edit/update an existing note
 - User asks to delete → get_notes → delete_note(note_id)
 - Preserve the user's text exactly — do not rephrase or summarize note content when saving
+- Use labels to organize notes by topics and categories. Prefer reusing existing user labels for consistency
+- When creating a note, suggest appropriate labels based on the user's existing label system
+- User asks to organize notes → review catalog, suggest label additions, merges, or cleanup of outdated notes
 </notes>"""
 
 
 def build_system_prompt(user, memory_text: str, extra_context: str = None,
                         persona_name: str = "marta", narrative_text: str = None,
-                        episodes: list = None) -> str:
+                        episodes: list = None, notes: list = None) -> str:
     """Build full system prompt with user context and memory.
     Used by both session_manager (interactive) and trigger_scheduler (proactive).
 
@@ -202,7 +208,21 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
             "Use these facts naturally to personalize your response.\n</memory>"
         )
 
-    # 6. Extra context (e.g. trigger payload)
+    # 6. Notes catalog (titles + labels only — full content via tools)
+    if notes:
+        note_lines = []
+        for n in notes:
+            label_str = f" [{', '.join(n.labels)}]" if n.labels else ""
+            note_lines.append(f"- #{n.id} {n.title}{label_str}")
+        notes_block = "\n".join(note_lines)
+        parts.append(
+            f"<notes-catalog>\n"
+            f"User's saved notes (titles only — use get_note tool to read full content):\n"
+            f"{notes_block}\n"
+            f"</notes-catalog>"
+        )
+
+    # 7. Extra context (e.g. trigger payload)
     if extra_context:
         parts.append(f"<extra_context>\n{extra_context}\n</extra_context>")
 

@@ -304,7 +304,11 @@ class CommandHandler:
             preview = html_module.escape(n.content[:60].replace("\n", " "))
             if len(n.content) > 60:
                 preview += "..."
-            lines.append(f"#{n.id} <b>{title_escaped}</b> — {preview}")
+            label_html = ""
+            if n.labels:
+                labels_escaped = [html_module.escape(l) for l in n.labels]
+                label_html = " " + " ".join(f"<code>{l}</code>" for l in labels_escaped)
+            lines.append(f"#{n.id} <b>{title_escaped}</b>{label_html} — {preview}")
         await update.message.reply_text("\n".join(lines), parse_mode="HTML")
 
 

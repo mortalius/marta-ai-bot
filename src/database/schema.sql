@@ -89,6 +89,7 @@ CREATE TABLE user_notes (
     user_id     INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     title       CITEXT NOT NULL,
     content     TEXT NOT NULL DEFAULT '',
+    labels      JSONB NOT NULL DEFAULT '[]',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
