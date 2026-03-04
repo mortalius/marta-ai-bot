@@ -129,7 +129,7 @@ Called once in `main.py` at startup.
 | `NOTE_MAX_CONTENT_LENGTH` | `2000` | `note_max_content_length` — max characters per note body |
 | `NOTE_MAX_TITLE_LENGTH` | `100` | `note_max_title_length` — max characters per note title |
 | `NOTE_MAX_LABELS_PER_NOTE` | `5` | `note_max_labels_per_note` — max labels attached to a single note |
-| `NOTE_MAX_LABELS_PER_USER` | `20` | `note_max_labels_per_user` — max unique labels a user can create |
+| `NOTE_MAX_LABELS_PER_USER` | `30` | `note_max_labels_per_user` — max unique labels a user can create |
 
 ### Tool Approval
 

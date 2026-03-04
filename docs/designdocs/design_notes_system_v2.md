@@ -901,7 +901,7 @@ Label add/remove functions operate via `PUT /api/notes/<id>` with updated labels
 | `NOTE_MAX_CONTENT_LENGTH` | `2000` | Max chars per note content (was hardcoded 50000) |
 | `NOTE_MAX_TITLE_LENGTH` | `100` | Max chars per note title (was hardcoded 200) |
 | `NOTE_MAX_LABELS_PER_NOTE` | `5` | Max labels per single note |
-| `NOTE_MAX_LABELS_PER_USER` | `20` | Max unique labels per user |
+| `NOTE_MAX_LABELS_PER_USER` | `30` | Max unique labels per user |
 | `TOOLS_REQUIRE_APPROVAL` | — | Add `delete_note` to enable approval for note deletion |
 
 ---

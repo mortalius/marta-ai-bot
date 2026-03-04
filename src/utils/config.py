@@ -168,7 +168,7 @@ class Config:
             note_max_content_length=int(os.getenv("NOTE_MAX_CONTENT_LENGTH", "2000")),
             note_max_title_length=int(os.getenv("NOTE_MAX_TITLE_LENGTH", "100")),
             note_max_labels_per_note=int(os.getenv("NOTE_MAX_LABELS_PER_NOTE", "5")),
-            note_max_labels_per_user=int(os.getenv("NOTE_MAX_LABELS_PER_USER", "20")),
+            note_max_labels_per_user=int(os.getenv("NOTE_MAX_LABELS_PER_USER", "30")),
             streaming_enabled=os.getenv("STREAMING_ENABLED", "false").lower() in ("true", "1", "yes"),
             tools_require_approval=cls._parse_str_list(os.getenv("TOOLS_REQUIRE_APPROVAL", "")),
             tool_approval_timeout=int(os.getenv("TOOL_APPROVAL_TIMEOUT", "60")),

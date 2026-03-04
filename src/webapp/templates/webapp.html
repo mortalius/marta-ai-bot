@@ -543,7 +543,7 @@
 
                 var html = filterHtml;
                 if (filtered.length === 0 && activeNoteLabels.length > 0) {
-                    html += '<div class="text-center py-8"><p class="text-gray-500 text-sm">Нет заметок с выбранными лейблами</p></div>';
+                    html += '<div class="text-center py-8"><p class="text-gray-500 text-sm">Нет заметок с выбранными метками</p></div>';
                 }
                 filtered.forEach(function(n) {
                     // Labels row (show first 2, then +N)
@@ -606,9 +606,9 @@
                         + '<button onclick="removeLabelFromNote(' + note.id + ', \'' + escapeAttr(l) + '\')" class="hover:text-white">&times;</button>'
                         + '</span>';
                 });
-                labelsEditHtml += '<button onclick="promptAddLabel(' + note.id + ')" '
+                labelsEditHtml += '<button onclick="showLabelPicker(' + note.id + ')" '
                     + 'class="text-[10px] px-2 py-1 bg-surface border border-dashed border-gray-600 text-gray-500 rounded-full hover:border-accent hover:text-accent transition-colors duration-150">'
-                    + '+ лейбл</button>';
+                    + '+ метка</button>';
                 labelsEditHtml += '</div>';
 
                 detailContainer.innerHTML =
@@ -618,9 +618,10 @@
                     + '</button>'
                     + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
                     + labelsEditHtml
-                    + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150">'
+                    + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" oninput="updateCharCounter(this)">'
                     + escapeHtml(note.content) + '</textarea>'
-                    + '<div class="text-[11px] text-gray-600 mt-2">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+                    + '<div class="flex justify-between mt-1"><div class="text-[11px] text-gray-600">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+                    + '<span id="char-counter" class="text-[11px] text-gray-600">' + (note.content || '').length + ' / 2000</span></div>'
                     + '<div class="flex gap-2 mt-4">'
                     + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveNote(' + id + ')">Сохранить</button>'
                     + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
@@ -644,6 +645,10 @@
             var content = document.getElementById('note-edit-content').value.trim();
             if (!title) {
                 showError('Заголовок не может быть пустым');
+                return;
+            }
+            if (content.length > 2000) {
+                showError('Текст слишком длинный (макс. 2000 символов)');
                 return;
             }
             try {
@@ -680,7 +685,7 @@
             try {
                 var data = await api('/api/labels');
                 if (!data || !data.labels || data.labels.length === 0) {
-                    tg.showAlert('Нет лейблов. Добавьте лейбл к заметке.');
+                    tg.showAlert('Нет меток. Добавьте метку к заметке.');
                     return;
                 }
                 showLabelFilterOverlay(data.labels);
@@ -699,7 +704,7 @@
             overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
 
             var html = '<div class="bg-surface border-t border-border rounded-t-xl w-full max-w-md p-4 pb-6">'
-                + '<div class="text-sm font-medium text-white mb-3">Фильтр по лейблам</div>'
+                + '<div class="text-sm font-medium text-white mb-3">Фильтр по меткам</div>'
                 + '<div class="flex flex-wrap gap-2 mb-4">';
             labels.forEach(function(l) {
                 var isActive = activeNoteLabels.indexOf(l) !== -1;
@@ -738,8 +743,11 @@
 
         // ── Notes: Create ───────────────────────────────
 
+        var createNoteLabels = [];
+
         function openCreateNote() {
             currentNoteId = 'new';
+            createNoteLabels = [];
             var listContainer = document.getElementById('notes-list');
             var detailContainer = document.getElementById('note-detail');
             listContainer.style.display = 'none';
@@ -750,10 +758,13 @@
                 + 'Назад'
                 + '</button>'
                 + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" placeholder="Заголовок заметки">'
-                + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" placeholder="Текст заметки..."></textarea>'
-                + '<div class="flex gap-2 mt-4">'
+                + '<div class="flex flex-wrap gap-1 mb-3" id="create-note-labels"></div>'
+                + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" placeholder="Текст заметки..." oninput="updateCharCounter(this)"></textarea>'
+                + '<div class="flex justify-end mt-1"><span id="char-counter" class="text-[11px] text-gray-600">0 / 2000</span></div>'
+                + '<div class="flex gap-2 mt-3">'
                 + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="createNote()">Создать</button>'
                 + '</div>';
+            renderCreateNoteLabels();
         }
 
         async function createNote() {
@@ -761,23 +772,181 @@
             var content = document.getElementById('note-edit-content').value.trim();
             if (!title) { showError('Заголовок обязателен'); return; }
             if (!content) { showError('Текст обязателен'); return; }
+            if (content.length > 2000) { showError('Текст слишком длинный (макс. 2000 символов)'); return; }
             try {
                 await api('/api/notes', {
                     method: 'POST',
-                    body: JSON.stringify({ title: title, content: content, labels: [] }),
+                    body: JSON.stringify({ title: title, content: content, labels: createNoteLabels }),
                 });
                 tg.showAlert('Заметка создана');
                 closeNote();
             } catch (e) { showError(e.message); }
         }
 
+        function renderCreateNoteLabels() {
+            var container = document.getElementById('create-note-labels');
+            if (!container) return;
+            var html = '';
+            createNoteLabels.forEach(function(l) {
+                html += '<span class="text-[10px] px-2 py-1 bg-accent/20 text-accent rounded-full flex items-center gap-1">'
+                    + escapeHtml(l)
+                    + '<button onclick="removeCreateNoteLabel(\'' + escapeAttr(l) + '\')" class="hover:text-white">&times;</button>'
+                    + '</span>';
+            });
+            html += '<button onclick="showCreateNoteLabelPicker()" '
+                + 'class="text-[10px] px-2 py-1 bg-surface border border-dashed border-gray-600 text-gray-500 rounded-full hover:border-accent hover:text-accent transition-colors duration-150">'
+                + '+ метка</button>';
+            container.innerHTML = html;
+        }
+
+        function removeCreateNoteLabel(label) {
+            createNoteLabels = createNoteLabels.filter(function(l) { return l !== label; });
+            renderCreateNoteLabels();
+        }
+
+        async function showCreateNoteLabelPicker() {
+            try {
+                var data = await api('/api/labels');
+                var allLabels = (data && data.labels) || [];
+                _renderCreateLabelPicker(allLabels);
+            } catch (e) {
+                _renderCreateLabelPicker([]);
+            }
+        }
+
+        function _renderCreateLabelPicker(allLabels) {
+            var existing = document.getElementById('label-picker-overlay');
+            if (existing) existing.remove();
+
+            var overlay = document.createElement('div');
+            overlay.id = 'label-picker-overlay';
+            overlay.className = 'fixed inset-0 bg-black/60 z-50 flex items-end justify-center';
+            overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
+
+            var available = allLabels.filter(function(l) { return createNoteLabels.indexOf(l) === -1; });
+
+            var html = '<div class="bg-surface border-t border-border rounded-t-xl w-full max-w-md p-4 pb-6">'
+                + '<div class="text-sm font-medium text-white mb-3">Добавить метку</div>';
+
+            if (available.length > 0) {
+                html += '<div class="flex flex-wrap gap-2 mb-4">';
+                available.forEach(function(l) {
+                    html += '<button onclick="pickCreateNoteLabel(\'' + escapeAttr(l) + '\')" '
+                        + 'class="text-xs px-3 py-1.5 rounded-full bg-surface border border-border text-gray-400 hover:border-accent hover:text-accent transition-colors duration-150">'
+                        + escapeHtml(l) + '</button>';
+                });
+                html += '</div>';
+            }
+
+            html += '<div class="flex gap-2">'
+                + '<input id="label-picker-input" class="flex-1 text-sm bg-bg border border-border text-white rounded-md px-3 py-2 outline-none focus:border-accent transition-colors duration-150" placeholder="Новая метка...">'
+                + '<button onclick="pickCreateNoteLabelCustom()" class="px-4 py-2 text-sm bg-accent text-white rounded-md hover:bg-accent-dim transition-colors duration-150">+</button>'
+                + '</div>'
+                + '<button onclick="document.getElementById(\'label-picker-overlay\').remove()" '
+                + 'class="w-full py-2 mt-3 text-sm text-gray-400 hover:text-white transition-colors duration-150">Закрыть</button>'
+                + '</div>';
+            overlay.innerHTML = html;
+            document.body.appendChild(overlay);
+        }
+
+        function pickCreateNoteLabel(label) {
+            var overlay = document.getElementById('label-picker-overlay');
+            if (overlay) overlay.remove();
+            if (createNoteLabels.indexOf(label) === -1) {
+                createNoteLabels.push(label);
+            }
+            renderCreateNoteLabels();
+        }
+
+        function pickCreateNoteLabelCustom() {
+            var input = document.getElementById('label-picker-input');
+            var label = input ? input.value.trim() : '';
+            if (!label) return;
+            var overlay = document.getElementById('label-picker-overlay');
+            if (overlay) overlay.remove();
+            if (createNoteLabels.indexOf(label) === -1) {
+                createNoteLabels.push(label);
+            }
+            renderCreateNoteLabels();
+        }
+
+        function updateCharCounter(textarea) {
+            var counter = document.getElementById('char-counter');
+            if (!counter) return;
+            var len = textarea.value.length;
+            counter.textContent = len + ' / 2000';
+            if (len > 2000) {
+                counter.className = 'text-[11px] text-red-400 font-medium';
+            } else if (len > 1800) {
+                counter.className = 'text-[11px] text-yellow-400';
+            } else {
+                counter.className = 'text-[11px] text-gray-600';
+            }
+        }
+
         // ── Notes: Label editing ────────────────────────
 
-        function promptAddLabel(noteId) {
-            var label = prompt('Название лейбла:');
-            if (label && label.trim()) {
-                addLabelToNote(noteId, label.trim());
+        async function showLabelPicker(noteId) {
+            try {
+                var note = await api('/api/notes/' + noteId);
+                var currentLabels = (note && note.labels) || [];
+                var data = await api('/api/labels');
+                var allLabels = (data && data.labels) || [];
+                _renderLabelPicker(noteId, allLabels, currentLabels);
+            } catch (e) {
+                _renderLabelPicker(noteId, [], []);
             }
+        }
+
+        function _renderLabelPicker(noteId, allLabels, currentLabels) {
+            var existing = document.getElementById('label-picker-overlay');
+            if (existing) existing.remove();
+
+            var overlay = document.createElement('div');
+            overlay.id = 'label-picker-overlay';
+            overlay.className = 'fixed inset-0 bg-black/60 z-50 flex items-end justify-center';
+            overlay.onclick = function(e) { if (e.target === overlay) overlay.remove(); };
+
+            // Filter out labels already on this note
+            var available = allLabels.filter(function(l) { return currentLabels.indexOf(l) === -1; });
+
+            var html = '<div class="bg-surface border-t border-border rounded-t-xl w-full max-w-md p-4 pb-6">'
+                + '<div class="text-sm font-medium text-white mb-3">Добавить метку</div>';
+
+            if (available.length > 0) {
+                html += '<div class="flex flex-wrap gap-2 mb-4">';
+                available.forEach(function(l) {
+                    html += '<button onclick="pickLabel(' + noteId + ', \'' + escapeAttr(l) + '\')" '
+                        + 'class="text-xs px-3 py-1.5 rounded-full bg-surface border border-border text-gray-400 hover:border-accent hover:text-accent transition-colors duration-150">'
+                        + escapeHtml(l) + '</button>';
+                });
+                html += '</div>';
+            }
+
+            html += '<div class="flex gap-2">'
+                + '<input id="label-picker-input" class="flex-1 text-sm bg-bg border border-border text-white rounded-md px-3 py-2 outline-none focus:border-accent transition-colors duration-150" placeholder="Новая метка...">'
+                + '<button onclick="pickLabelCustom(' + noteId + ')" class="px-4 py-2 text-sm bg-accent text-white rounded-md hover:bg-accent-dim transition-colors duration-150">+</button>'
+                + '</div>'
+                + '<button onclick="document.getElementById(\'label-picker-overlay\').remove()" '
+                + 'class="w-full py-2 mt-3 text-sm text-gray-400 hover:text-white transition-colors duration-150">Закрыть</button>'
+                + '</div>';
+            overlay.innerHTML = html;
+            document.body.appendChild(overlay);
+        }
+
+        function pickLabel(noteId, label) {
+            var overlay = document.getElementById('label-picker-overlay');
+            if (overlay) overlay.remove();
+            addLabelToNote(noteId, label);
+        }
+
+        function pickLabelCustom(noteId) {
+            var input = document.getElementById('label-picker-input');
+            var label = input ? input.value.trim() : '';
+            if (!label) return;
+            var overlay = document.getElementById('label-picker-overlay');
+            if (overlay) overlay.remove();
+            addLabelToNote(noteId, label);
         }
 
         async function addLabelToNote(noteId, label) {
@@ -786,7 +955,7 @@
                 if (!note) return;
                 var labels = note.labels || [];
                 if (labels.indexOf(label) !== -1) {
-                    showError('Лейбл уже добавлен');
+                    showError('Метка уже добавлена');
                     return;
                 }
                 labels.push(label);
