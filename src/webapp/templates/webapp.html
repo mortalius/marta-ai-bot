@@ -43,7 +43,18 @@
         .menu-popup.open { display: block; }
         .menu-item { padding: 10px 14px; font-size: 14px; cursor: pointer; transition: background 150ms; display: flex; align-items: center; gap: 8px; }
         .menu-item:hover { background: #2a2a35; }
+        .menu-item:not(.danger) { color: #d1d5db; }
         .menu-item.danger { color: #ef4444; }
+        /* Event card clamp */
+        .event-card-clamped { max-height: 100px; overflow: hidden; position: relative; }
+        .event-card-clamped::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 20px; background: linear-gradient(transparent, #1A1A20); pointer-events: none; }
+        .event-card-expanded { max-height: none; overflow: visible; }
+        .event-card-expanded::after { display: none; }
+        /* Day strip smooth scroll */
+        .day-strip-scroll { display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; scroll-behavior: auto; }
+        .day-strip-scroll::-webkit-scrollbar { display: none; }
+        .day-strip-scroll { scrollbar-width: none; }
+        .day-strip-item { flex-shrink: 0; }
         /* Memory fact clamp */
         .fact-clamped { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
         .fact-expanded { display: block; -webkit-line-clamp: unset; overflow: visible; }
@@ -326,10 +337,13 @@
             var container = document.getElementById('screen-home');
             var firstName = (currentUser && currentUser.first_name) || 'User';
 
+            var now = new Date();
+            var todayStr = 'Сегодня ' + now.toLocaleDateString('ru-RU', {day: '2-digit', month: 'long'}) + ', ' + now.toLocaleDateString('ru-RU', {weekday: 'long'});
+
             container.innerHTML =
                 '<div class="mb-6">'
                 + '<h1 class="text-2xl font-bold mb-1">Привет, ' + escapeHtml(firstName) + '</h1>'
-                + '<p class="text-gray-400 text-sm">Ваш AI-ассистент готов к работе</p>'
+                + '<p class="text-gray-400 text-sm">' + todayStr + '</p>'
                 + '</div>'
                 + '<div id="dash-triggers" class="mb-6">'
                 + '<div class="flex items-center justify-between mb-3">'
@@ -437,10 +451,11 @@
         var calendarDate = new Date();
         var calendarEvents = [];
         var calendarTriggers = [];
-        var calShowReminders = false;
-        var calShowTasks = false;
-        var calSwipeStartX = 0;
+        var calShowReminders = localStorage.getItem('calShowReminders') === 'true';
+        var calShowTasks = localStorage.getItem('calShowTasks') === 'true';
         var calMonthPickerOpen = false;
+
+        var CAL_STRIP_DAYS = 21; // render 3 weeks for smooth scrolling
 
         function getWeekDays(centerDate) {
             // Return array of 7 dates for the week containing centerDate (Mon-Sun)
@@ -457,6 +472,20 @@
             return days;
         }
 
+        function getStripDays(centerDate) {
+            // Return array of CAL_STRIP_DAYS dates centered around centerDate
+            var half = Math.floor(CAL_STRIP_DAYS / 2);
+            var start = new Date(centerDate);
+            start.setDate(start.getDate() - half);
+            var days = [];
+            for (var i = 0; i < CAL_STRIP_DAYS; i++) {
+                var dd = new Date(start);
+                dd.setDate(start.getDate() + i);
+                days.push(dd);
+            }
+            return days;
+        }
+
         function isSameDay(a, b) {
             return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
         }
@@ -466,8 +495,10 @@
             container.innerHTML = '<div class="flex justify-center py-12"><div class="w-7 h-7 border-[3px] border-gray-600 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div></div>';
 
             var weekDays = getWeekDays(calendarDate);
-            var fromDate = new Date(weekDays[0].getFullYear(), weekDays[0].getMonth(), weekDays[0].getDate());
-            var toDate = new Date(weekDays[6].getFullYear(), weekDays[6].getMonth(), weekDays[6].getDate() + 1);
+            // Fetch events for the full strip range (21 days)
+            var stripRange = getStripDays(calendarDate);
+            var fromDate = new Date(stripRange[0].getFullYear(), stripRange[0].getMonth(), stripRange[0].getDate());
+            var toDate = new Date(stripRange[stripRange.length - 1].getFullYear(), stripRange[stripRange.length - 1].getMonth(), stripRange[stripRange.length - 1].getDate() + 1);
             var from = fromDate.toISOString();
             var to = toDate.toISOString();
 
@@ -484,6 +515,8 @@
             }
         }
 
+        var expandedEventIds = {};
+
         function renderEventCard(e) {
             var start = new Date(e.start_at);
             var startTime = e.all_day ? 'Весь день' : start.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
@@ -493,22 +526,34 @@
                 timeStr += ' \u2013 ' + end.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
             }
             var locHtml = e.location ? '<div class="text-[13px] text-gray-500 mt-0.5">\ud83d\udccd ' + escapeHtml(e.location) + '</div>' : '';
-            var descHtml = e.description ? '<div class="text-[13px] text-gray-500 mt-0.5 line-clamp-1">' + escapeHtml(e.description) + '</div>' : '';
-            return '<div class="bg-surface border border-border rounded-xl p-3 mb-2 relative">'
+            var descHtml = e.description ? '<div class="text-[13px] text-gray-500 mt-0.5">' + escapeHtml(e.description) + '</div>' : '';
+            var isExpanded = !!expandedEventIds[e.id];
+            var clampClass = (e.description && !isExpanded) ? 'event-card-clamped' : 'event-card-expanded';
+            return '<div class="bg-surface border border-border rounded-xl p-3 mb-2 relative ' + clampClass + '" onclick="toggleEventCard(' + e.id + ')">'
                 + '<div class="flex items-start justify-between">'
                 + '<div class="flex-1 min-w-0">'
                 + '<div class="text-[15px] font-medium">\ud83d\udd35 ' + escapeHtml(e.title) + '</div>'
                 + '<div class="text-[13px] text-gray-400 mt-0.5">' + timeStr + '</div>'
                 + locHtml + descHtml
                 + '</div>'
-                + '<div class="relative ml-2">'
+                + '<div class="relative ml-2" onclick="event.stopPropagation()">'
                 + '<button onclick="toggleMenu(\'menu-event-' + e.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
                 + '<div id="menu-event-' + e.id + '" class="menu-popup">'
+                + '<div class="menu-item" onclick="editCalEvent(' + e.id + ')">Изменить</div>'
                 + '<div class="menu-item danger" onclick="deleteCalEvent(' + e.id + ',\'' + escapeAttr(e.title) + '\')">Удалить</div>'
                 + '</div>'
                 + '</div>'
                 + '</div>'
                 + '</div>';
+        }
+
+        function toggleEventCard(id) {
+            if (expandedEventIds[id]) {
+                delete expandedEventIds[id];
+            } else {
+                expandedEventIds[id] = true;
+            }
+            renderCalendar(getWeekDays(calendarDate));
         }
 
         function renderCalendar(weekDays) {
@@ -527,16 +572,18 @@
                 daysWithEvents[d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()] = true;
             });
 
-            // Day strip
-            var dayStripHtml = weekDays.map(function(d, i) {
+            // Day strip (infinite scroll)
+            var stripDays = getStripDays(calendarDate);
+            var dayStripHtml = stripDays.map(function(d) {
                 var isSelected = isSameDay(d, calendarDate);
                 var isToday = isSameDay(d, today);
                 var hasEvent = !!daysWithEvents[d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()];
                 var dateNum = d.getDate();
                 var ts = d.getTime();
-                return '<button onclick="selectCalDay(' + ts + ')" class="flex flex-col items-center gap-px py-1 px-1.5 rounded-lg transition-colors ' + (isSelected ? 'bg-accent/20 text-accent' : 'text-gray-400 hover:text-gray-200') + '">'
-                    + '<span class="text-[10px] uppercase leading-tight">' + dayNames[i] + '</span>'
-                    + '<span class="text-[13px] font-semibold leading-tight ' + (isToday && !isSelected ? 'text-white' : '') + '">' + dateNum + '</span>'
+                var dayIdx = (d.getDay() + 6) % 7; // Mon=0
+                return '<button onclick="selectCalDay(' + ts + ')" class="day-strip-item flex flex-col items-center gap-px py-1 rounded-lg transition-colors" style="width:calc(100%/7);min-width:calc(100%/7);">'
+                    + '<span class="text-[10px] uppercase leading-tight ' + (isSelected ? 'text-accent' : 'text-gray-400') + '">' + dayNames[dayIdx] + '</span>'
+                    + '<span class="text-[13px] font-semibold leading-tight ' + (isSelected ? 'text-accent' : (isToday ? 'text-white' : 'text-gray-400')) + '">' + dateNum + '</span>'
                     + '<div class="w-1 h-1 rounded-full mt-px ' + (hasEvent ? (isSelected ? 'bg-accent' : 'bg-gray-500') : 'bg-transparent') + '"></div>'
                     + '</button>';
             }).join('');
@@ -554,6 +601,10 @@
 
             // Build timeline items
             var timelineHtml = '';
+
+            // Date header
+            var selectedDateStr = calendarDate.toLocaleDateString('ru-RU', {day: 'numeric', month: 'long', weekday: 'long'});
+            timelineHtml += '<div class="text-center text-[13px] text-gray-500 mb-3">' + selectedDateStr.charAt(0).toUpperCase() + selectedDateStr.slice(1) + '</div>';
 
             // Events (always shown)
             dayEvents.forEach(function(e) { timelineHtml += renderEventCard(e); });
@@ -604,9 +655,9 @@
                 });
             }
 
-            if (!timelineHtml) {
-                var dateStr = calendarDate.toLocaleDateString('ru', {day: 'numeric', month: 'long'});
-                timelineHtml = '<div class="text-center text-gray-500 py-6 text-[15px]">Нет событий на ' + dateStr + '</div>';
+            var hasItems = dayEvents.length > 0 || (calShowReminders && dayTriggers.some(function(t){ return t.action_type === 'send_message'; })) || (calShowTasks && dayTriggers.some(function(t){ return t.action_type === 'agent_process'; }));
+            if (!hasItems) {
+                timelineHtml += '<div class="text-center text-gray-500 py-6 text-[15px]">Нет событий</div>';
 
                 // Show upcoming events from later days in this week
                 var upcoming = calendarEvents.filter(function(e) {
@@ -632,11 +683,11 @@
             // Filters
             var filtersHtml = '<div class="flex gap-3 mb-3">'
                 + '<label class="flex items-center gap-1.5 text-[13px] text-gray-400 cursor-pointer">'
-                + '<input type="checkbox" ' + (calShowReminders ? 'checked' : '') + ' onchange="calShowReminders=this.checked;renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
+                + '<input type="checkbox" ' + (calShowReminders ? 'checked' : '') + ' onchange="calShowReminders=this.checked;localStorage.setItem(\'calShowReminders\',this.checked);renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
                 + ' \ud83d\udd14 Напоминания'
                 + '</label>'
                 + '<label class="flex items-center gap-1.5 text-[13px] text-gray-400 cursor-pointer">'
-                + '<input type="checkbox" ' + (calShowTasks ? 'checked' : '') + ' onchange="calShowTasks=this.checked;renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
+                + '<input type="checkbox" ' + (calShowTasks ? 'checked' : '') + ' onchange="calShowTasks=this.checked;localStorage.setItem(\'calShowTasks\',this.checked);renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
                 + ' \u26a1 Поручения'
                 + '</label>'
                 + '</div>';
@@ -655,31 +706,41 @@
                 + '<button onclick="calNavWeek(1)" class="p-1.5 text-gray-400 hover:text-white">\u25b6</button>'
                 + '</div>'
                 + '<div id="cal-month-picker" class="hidden mb-3"></div>'
-                + '<div id="cal-day-strip" class="flex justify-between mb-3 bg-surface rounded-xl px-1 py-0.5 transition-transform duration-200">' + dayStripHtml + '</div>'
+                + '<div id="cal-day-strip" class="day-strip-scroll mb-3 bg-surface rounded-xl py-0.5">' + dayStripHtml + '</div>'
                 + filtersHtml
                 + '<div>' + timelineHtml + '</div>'
                 + '<button onclick="showCreateEvent()" class="fixed bottom-24 right-4 w-12 h-12 bg-accent rounded-full flex items-center justify-center text-white text-2xl shadow-lg hover:bg-accent-dim transition-colors z-40">+</button>';
 
-            // Attach swipe handler to day strip
+            // Scroll day strip to center selected day
             var strip = document.getElementById('cal-day-strip');
             if (strip) {
-                strip.addEventListener('touchstart', function(e) {
-                    calSwipeStartX = e.touches[0].clientX;
-                    strip.style.transition = 'none';
-                }, {passive: true});
-                strip.addEventListener('touchmove', function(e) {
-                    var dx = e.touches[0].clientX - calSwipeStartX;
-                    var clamped = Math.max(-60, Math.min(60, dx * 0.4));
-                    strip.style.transform = 'translateX(' + clamped + 'px)';
-                }, {passive: true});
-                strip.addEventListener('touchend', function(e) {
-                    var dx = e.changedTouches[0].clientX - calSwipeStartX;
-                    strip.style.transition = 'transform 200ms ease';
-                    strip.style.transform = 'translateX(0)';
-                    if (Math.abs(dx) > 50) {
-                        tg.HapticFeedback.impactOccurred('light');
-                        calNavWeek(dx < 0 ? 1 : -1);
-                    }
+                var itemWidth = strip.scrollWidth / stripDays.length;
+                var half = Math.floor(CAL_STRIP_DAYS / 2);
+                strip.scrollLeft = itemWidth * half - strip.clientWidth / 2 + itemWidth / 2;
+
+                // Detect scroll to edges — load more days
+                var scrollTimeout = null;
+                strip.addEventListener('scroll', function() {
+                    clearTimeout(scrollTimeout);
+                    scrollTimeout = setTimeout(function() {
+                        if (strip.scrollLeft < itemWidth * 2) {
+                            // Scrolled near left edge — go earlier
+                            var firstVisible = Math.round(strip.scrollLeft / itemWidth);
+                            var targetDate = stripDays[firstVisible];
+                            if (targetDate && !isSameDay(targetDate, calendarDate)) {
+                                tg.HapticFeedback.impactOccurred('light');
+                                selectCalDay(targetDate.getTime());
+                            }
+                        } else if (strip.scrollLeft > strip.scrollWidth - strip.clientWidth - itemWidth * 2) {
+                            // Scrolled near right edge — go later
+                            var lastVisible = Math.round((strip.scrollLeft + strip.clientWidth) / itemWidth) - 1;
+                            var targetDate = stripDays[lastVisible];
+                            if (targetDate && !isSameDay(targetDate, calendarDate)) {
+                                tg.HapticFeedback.impactOccurred('light');
+                                selectCalDay(targetDate.getTime());
+                            }
+                        }
+                    }, 150);
                 }, {passive: true});
             }
         }
@@ -761,11 +822,13 @@
             }
         }
 
-        function showCreateEvent() {
+        function showCreateEvent(prefill) {
+            prefill = prefill || {};
             var container = document.getElementById('screen-calendar');
-            var y = calendarDate.getFullYear();
-            var m = String(calendarDate.getMonth() + 1).padStart(2, '0');
-            var d = String(calendarDate.getDate()).padStart(2, '0');
+            var defDate = prefill.date ? new Date(prefill.date) : new Date();
+            var y = defDate.getFullYear();
+            var m = String(defDate.getMonth() + 1).padStart(2, '0');
+            var d = String(defDate.getDate()).padStart(2, '0');
             var dateStr = y + '-' + m + '-' + d;
             var inputCls = 'w-full bg-surface border border-border rounded-xl px-4 py-3 text-[15px] text-white focus:border-accent outline-none appearance-none';
             container.innerHTML = '<div class="mb-5">'
@@ -773,7 +836,7 @@
                 + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>'
                 + 'Назад</button>'
                 + '</div>'
-                + '<input id="ev-title" type="text" maxlength="255" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-5 focus:border-accent transition-colors duration-150" placeholder="Название события">'
+                + '<input id="ev-title" type="text" maxlength="255" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-5 focus:border-accent transition-colors duration-150" placeholder="Название события" value="' + escapeAttr(prefill.title || '') + '">'
                 + '<div class="space-y-4">'
                 + '<div>'
                 + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Дата</label>'
@@ -788,32 +851,75 @@
                 + '<div id="ev-times" class="flex gap-3">'
                 + '<div class="flex-1">'
                 + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Начало</label>'
-                + '<input id="ev-start" type="time" class="' + inputCls + ' cal-input">'
+                + '<input id="ev-start" type="time" value="' + escapeAttr(prefill.startTime || '') + '" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '<div class="flex-1">'
                 + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Конец</label>'
-                + '<input id="ev-end" type="time" class="' + inputCls + ' cal-input">'
+                + '<input id="ev-end" type="time" value="' + escapeAttr(prefill.endTime || '') + '" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '</div>'
                 + '<div>'
                 + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Место</label>'
-                + '<input id="ev-location" type="text" maxlength="500" class="' + inputCls + '" placeholder="Кафе на Тверской">'
+                + '<input id="ev-location" type="text" maxlength="500" class="' + inputCls + '" placeholder="Кафе на Тверской" value="' + escapeAttr(prefill.location || '') + '">'
                 + '</div>'
                 + '<div>'
                 + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Дополнительно</label>'
-                + '<textarea id="ev-description" class="w-full min-h-[80px] bg-surface border border-border text-[15px] text-gray-200 rounded-xl p-4 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" placeholder="Заметки, ссылки, детали..."></textarea>'
+                + '<textarea id="ev-description" maxlength="2000" class="w-full min-h-[80px] bg-surface border border-border text-[15px] text-gray-200 rounded-xl p-4 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" placeholder="Заметки, ссылки, детали..." oninput="updateEvDescCounter(this)">' + escapeHtml(prefill.description || '') + '</textarea>'
+                + '<div class="flex justify-end mt-1"><span id="ev-desc-counter" class="text-[11px] text-gray-600">' + (prefill.description || '').length + ' / 2000</span></div>'
                 + '</div>'
-                + '<button onclick="submitCreateEvent()" class="w-full bg-accent hover:bg-accent-dim text-white font-semibold py-3 rounded-xl transition-colors text-[15px] mt-1">Создать</button>'
+                + '<button onclick="submitCreateEvent(' + (prefill.editId || 'null') + ')" class="w-full bg-accent hover:bg-accent-dim text-white font-semibold py-3 rounded-xl transition-colors text-[15px] mt-1">' + (prefill.editId ? 'Сохранить' : 'Создать') + '</button>'
                 + '</div>';
         }
 
-        async function submitCreateEvent() {
+        function updateEvDescCounter(textarea) {
+            var counter = document.getElementById('ev-desc-counter');
+            if (!counter) return;
+            var len = textarea.value.length;
+            counter.textContent = len + ' / 2000';
+            if (len > 2000) counter.className = 'text-[11px] text-red-400 font-medium';
+            else if (len > 1800) counter.className = 'text-[11px] text-yellow-400';
+            else counter.className = 'text-[11px] text-gray-600';
+        }
+
+        function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+
+        async function editCalEvent(id) {
+            closeAllMenus();
+            var ev = calendarEvents.find(function(e) { return e.id === id; });
+            if (!ev) { showError('Событие не найдено'); return; }
+            var start = new Date(ev.start_at);
+            var startTime = ev.all_day ? '' : pad2(start.getHours()) + ':' + pad2(start.getMinutes());
+            var endTime = '';
+            if (ev.end_at && !ev.all_day) {
+                var end = new Date(ev.end_at);
+                endTime = pad2(end.getHours()) + ':' + pad2(end.getMinutes());
+            }
+            showCreateEvent({
+                editId: id,
+                title: ev.title,
+                date: ev.start_at,
+                startTime: startTime,
+                endTime: endTime,
+                location: ev.location || '',
+                description: ev.description || '',
+                allDay: !!ev.all_day,
+            });
+            // Set allday checkbox state
+            if (ev.all_day) {
+                var cb = document.getElementById('ev-allday');
+                if (cb) { cb.checked = true; document.getElementById('ev-times').classList.add('hidden'); }
+            }
+        }
+
+        async function submitCreateEvent(editId) {
             var title = document.getElementById('ev-title').value.trim();
             if (!title) { showError('Введите название'); return; }
             var date = document.getElementById('ev-date').value;
             var allDay = document.getElementById('ev-allday').checked;
             var startTime = document.getElementById('ev-start').value;
             var endTime = document.getElementById('ev-end').value;
+            var desc = (document.getElementById('ev-description').value || '').trim();
+            if (desc.length > 2000) { showError('Описание слишком длинное (макс. 2000 символов)'); return; }
 
             var start_at, end_at = null;
             if (allDay) {
@@ -824,14 +930,17 @@
                 if (endTime) end_at = new Date(date + 'T' + endTime).toISOString();
             }
 
+            var body = {title: title, start_at: start_at, end_at: end_at, all_day: allDay, location: document.getElementById('ev-location').value.trim(), description: desc};
+
             try {
-                await api('/api/events', {
-                    method: 'POST',
-                    body: JSON.stringify({title: title, start_at: start_at, end_at: end_at, all_day: allDay, location: document.getElementById('ev-location').value.trim(), description: (document.getElementById('ev-description').value || '').trim()}),
-                });
+                if (editId) {
+                    await api('/api/events/' + editId, { method: 'PUT', body: JSON.stringify(body) });
+                } else {
+                    await api('/api/events', { method: 'POST', body: JSON.stringify(body) });
+                }
                 tg.HapticFeedback.notificationOccurred('success');
                 loadCalendar();
-            } catch(e) { showError('Ошибка создания'); }
+            } catch(e) { showError(editId ? 'Ошибка сохранения' : 'Ошибка создания'); }
         }
 
         function toggleMenu(menuId) {
