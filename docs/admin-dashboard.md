@@ -30,10 +30,11 @@ admin_thread = threading.Thread(
 ## App Factory (`app.py`)
 
 ```python
-create_app(config) → Flask
+create_app(config, sync_session_factory, history_manager, bot, event_loop) → Flask
 ```
 - Sets random `secret_key` for session cookies
-- Stores `DATABASE_URL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` in `app.config`
+- Stores `DB_SESSION_FACTORY`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` in `app.config`
+- Stores memory config vars: `REFLECTION_INTERVAL`, `REFLECTION_MAX_MESSAGES`, `MEMORY_MAX_FACTS`, `EPISODIC_MAX_IN_PROMPT`, `HISTORY_MAX_MESSAGES`, `CONSOLIDATION_ENABLED`, `CONSOLIDATION_INTERVAL_HOURS`, `CONSOLIDATION_EPISODE_AGE_DAYS`
 - Registers `admin_bp` blueprint
 
 ## Authentication (`auth.py`)
@@ -99,7 +100,7 @@ Bootstrap 5 templates in `src/admin/templates/`:
 | `base.html` | Layout with navbar, flash messages |
 | `login.html` | Login form |
 | `users.html` | User list table with status badges, persona badge, filters, search |
-| `user_detail.html` | User info, stats (messages, memory, notes, triggers, stored msgs), memory facts with per-fact delete, triggers table |
+| `user_detail.html` | User info, stats, Memory Architecture (4 layers + 2 processes with config vars, collapsible narrative/episodes), memory facts with per-fact delete, triggers table |
 
 ## WebApp Blueprint
 

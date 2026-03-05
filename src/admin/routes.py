@@ -248,12 +248,14 @@ def user_detail(user_id):
             .first()
         )
 
-        # Get episodic memory stats
-        episodes_count = (
-            db.query(func.count(UserEpisode.id))
+        # Get episodic memory
+        episodes = (
+            db.query(UserEpisode)
             .filter(UserEpisode.user_id == user_id)
-            .scalar()
+            .order_by(desc(UserEpisode.event_date))
+            .all()
         )
+        episodes_count = len(episodes)
 
         # Reflection status
         reflection_interval = current_app.config.get("REFLECTION_INTERVAL", 80)
@@ -273,6 +275,18 @@ def user_detail(user_id):
 
         memory_max_facts = current_app.config.get("MEMORY_MAX_FACTS", 200)
 
+        # Config values for Memory Architecture display
+        memory_config = {
+            "history_max_messages": current_app.config.get("HISTORY_MAX_MESSAGES", 50),
+            "reflection_interval": reflection_interval,
+            "reflection_max_messages": current_app.config.get("REFLECTION_MAX_MESSAGES", 100),
+            "episodic_max_in_prompt": current_app.config.get("EPISODIC_MAX_IN_PROMPT", 20),
+            "memory_max_facts": memory_max_facts,
+            "consolidation_enabled": current_app.config.get("CONSOLIDATION_ENABLED", True),
+            "consolidation_interval_hours": current_app.config.get("CONSOLIDATION_INTERVAL_HOURS", 24),
+            "consolidation_episode_age_days": current_app.config.get("CONSOLIDATION_EPISODE_AGE_DAYS", 90),
+        }
+
         return render_template(
             "user_detail.html",
             user=user,
@@ -284,11 +298,13 @@ def user_detail(user_id):
             notes_count=notes_count,
             triggers=triggers,
             narrative=narrative,
+            episodes=episodes,
             episodes_count=episodes_count,
             reflection_interval=reflection_interval,
             msgs_since_reflection=msgs_since_reflection,
             msgs_until_reflection=msgs_until_reflection,
             prompts=prompts,
+            memory_config=memory_config,
         )
     finally:
         db.close()

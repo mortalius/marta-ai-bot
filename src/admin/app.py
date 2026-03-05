@@ -35,7 +35,13 @@ def create_app(config: Config, sync_session_factory=None, history_manager=None,
     app.config["TELEGRAM_BOT_TOKEN"] = config.telegram_bot_token
 
     app.config["REFLECTION_INTERVAL"] = config.memory_reflection_interval_messages
+    app.config["REFLECTION_MAX_MESSAGES"] = config.memory_reflection_max_conversation_messages
     app.config["MEMORY_MAX_FACTS"] = config.memory_max_facts
+    app.config["EPISODIC_MAX_IN_PROMPT"] = config.memory_episodic_max_in_prompt
+    app.config["HISTORY_MAX_MESSAGES"] = config.history_max_messages
+    app.config["CONSOLIDATION_ENABLED"] = config.memory_consolidation_enabled
+    app.config["CONSOLIDATION_INTERVAL_HOURS"] = config.memory_consolidation_interval_hours
+    app.config["CONSOLIDATION_EPISODE_AGE_DAYS"] = config.memory_consolidation_episode_age_days
 
     if history_manager is not None:
         app.config["HISTORY_MANAGER"] = history_manager
