@@ -47,10 +47,14 @@ def create_app(config: Config, sync_session_factory=None, history_manager=None,
     from .routes import admin_bp
     app.register_blueprint(admin_bp)
 
+    # Store bot + event loop for async calls from Flask threads (approve welcome, etc.)
+    if bot is not None:
+        app.config["TELEGRAM_BOT"] = bot
+    if event_loop is not None:
+        app.config["EVENT_LOOP"] = event_loop
+
     # Register WebApp routes (only if webapp doesn't have its own port)
     if not config.webapp_port:
-        app.config["TELEGRAM_BOT"] = bot
-        app.config["EVENT_LOOP"] = event_loop
         app.config["WEBAPP_URL"] = config.webapp_url
         from ..webapp.routes import webapp_bp
         app.register_blueprint(webapp_bp, url_prefix="/webapp")

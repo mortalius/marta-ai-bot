@@ -6,16 +6,18 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from pydantic_ai import Agent, AgentRunResultEvent, UsageLimits
-from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import (
     BinaryContent,
     FunctionToolCallEvent,
     ModelMessage,
+    ModelRequest,
     ModelResponse,
     PartDeltaEvent,
     TextPartDelta,
     ToolCallPart,
 )
+from pydantic_core import to_json
 from sqlalchemy import update, func
 
 from ..ai.deps import BotDeps
@@ -31,6 +33,42 @@ from ..utils.telegram import send_formatted_message
 logger = get_logger(__name__)
 
 SUMMARY_MESSAGES_LIMIT = 20
+
+# Rough chars-per-token ratio for size estimation (conservative)
+_CHARS_PER_TOKEN = 4
+
+
+def _estimate_history_tokens(messages: List[ModelMessage]) -> dict:
+    """Estimate token counts for message history components.
+
+    Returns dict with approximate token counts for user/assistant/tool parts.
+    """
+    user_chars = 0
+    assistant_chars = 0
+    tool_chars = 0
+
+    for msg in messages:
+        if isinstance(msg, ModelRequest):
+            for part in msg.parts:
+                text = str(getattr(part, 'content', ''))
+                if hasattr(part, 'tool_name'):
+                    tool_chars += len(text)
+                else:
+                    user_chars += len(text)
+        elif isinstance(msg, ModelResponse):
+            for part in msg.parts:
+                text = str(getattr(part, 'content', ''))
+                if isinstance(part, ToolCallPart):
+                    tool_chars += len(text) + len(str(getattr(part, 'args', '')))
+                else:
+                    assistant_chars += len(text)
+
+    return {
+        'user': user_chars // _CHARS_PER_TOKEN,
+        'assistant': assistant_chars // _CHARS_PER_TOKEN,
+        'tool': tool_chars // _CHARS_PER_TOKEN,
+        'total': (user_chars + assistant_chars + tool_chars) // _CHARS_PER_TOKEN,
+    }
 
 
 class AgentService:
@@ -52,6 +90,33 @@ class AgentService:
         self.user_repo = user_repo
         self.session_factory = session_factory
         self._reflection_service = None
+
+    def _extract_error_diagnostics(self, history: List[ModelMessage], user_id: int) -> str:
+        """Build a diagnostic string for model errors — sizes, last usage, history shape."""
+        parts = []
+        hist_tokens = _estimate_history_tokens(history)
+        parts.append(
+            f"history_msgs={len(history)}, "
+            f"hist_tokens≈{hist_tokens['total']} "
+            f"[user≈{hist_tokens['user']}, asst≈{hist_tokens['assistant']}, tool≈{hist_tokens['tool']}]"
+        )
+        # Estimate raw history JSON size
+        try:
+            json_size = len(to_json(history))
+            parts.append(f"history_json={json_size // 1024}KB")
+        except Exception:
+            pass
+        # Last model response usage/finish_reason (if any in history)
+        last_responses = [m for m in history if isinstance(m, ModelResponse)]
+        if last_responses:
+            last = last_responses[-1]
+            parts.append(
+                f"last_resp: usage=(in={last.usage.input_tokens}tok, out={last.usage.output_tokens}tok, "
+                f"details={last.usage.details or {{}}}), "
+                f"finish={last.finish_reason}, model={last.model_name}"
+            )
+        parts.append(f"model_settings={self.agent.model_settings}")
+        return "; ".join(parts)
 
     def _build_time_prefix(self, user: Optional[User]) -> str:
         """Build a current-time prefix to prepend to each user message.
@@ -165,7 +230,14 @@ class AgentService:
         # Load message history
         history = await self.history_manager.get_message_history(user_id)
 
-        logger.info(f"Processing message from user {user_id} (text={bool(text)}, image={bool(image_data)}, history={len(history)}/{self.config.history_max_messages})")
+        hist_tokens = _estimate_history_tokens(history)
+        logger.info(
+            f"Processing message from user {user_id} "
+            f"(text={bool(text)}, image={bool(image_data)}, "
+            f"history={len(history)}/{self.config.history_max_messages}, "
+            f"hist_tokens≈{hist_tokens['total']} "
+            f"[user≈{hist_tokens['user']}, asst≈{hist_tokens['assistant']}, tool≈{hist_tokens['tool']}])"
+        )
 
         # Build deps (pass pre-loaded user)
         deps = self._build_deps(user, user_id, username, first_name, bot=bot, chat_id=chat_id)
@@ -253,6 +325,16 @@ class AgentService:
             else:
                 logger.error(f"Agent run failed for user {user_id} after {time.monotonic() - t0:.1f}s: {e}", exc_info=True)
                 raise
+        except UnexpectedModelBehavior as e:
+            elapsed = time.monotonic() - t0
+            # Try to extract diagnostics from history for debugging
+            diag = self._extract_error_diagnostics(history, user_id)
+            logger.error(
+                f"Model behavior error for user {user_id} after {elapsed:.1f}s: {e}\n"
+                f"  Diagnostics: {diag}",
+                exc_info=True,
+            )
+            raise
         except Exception as e:
             logger.error(f"Agent run failed for user {user_id} after {time.monotonic() - t0:.1f}s: {e}", exc_info=True)
             raise
@@ -309,6 +391,16 @@ class AgentService:
                 )
             else:
                 raise
+        except UnexpectedModelBehavior as e:
+            await responder.cancel()
+            elapsed = time.monotonic() - t0
+            diag = self._extract_error_diagnostics(history, user_id)
+            logger.error(
+                f"Model behavior error (streaming) for user {user_id} after {elapsed:.1f}s: {e}\n"
+                f"  Diagnostics: {diag}",
+                exc_info=True,
+            )
+            raise
         except Exception:
             await responder.cancel()
             raise
@@ -343,9 +435,22 @@ class AgentService:
         # Atomic post-run: conversation inserts + user activity update in single transaction
         await self._save_post_run(user_id, user_content_for_db, response_text)
 
+        run_usage = result.usage()
+        usage_details = f"in={run_usage.input_tokens}tok, out={run_usage.output_tokens}tok, reqs={run_usage.requests}"
+        if run_usage.details:
+            usage_details += f", details={run_usage.details}"
+        if run_usage.cache_read_tokens:
+            usage_details += f", cache_read={run_usage.cache_read_tokens}tok"
+        # Log finish_reason from the last model response
+        last_responses = [m for m in result.all_messages() if isinstance(m, ModelResponse)]
+        if last_responses:
+            last_resp = last_responses[-1]
+            usage_details += f", finish={last_resp.finish_reason}"
+            if last_resp.model_name:
+                usage_details += f", model={last_resp.model_name}"
         logger.info(
             f"Processed message for user {user_id}: "
-            f"response_length={len(response_text)}, usage={result.usage()}"
+            f"response_len={len(response_text)}, usage=({usage_details})"
         )
 
         # Trigger reflection if due

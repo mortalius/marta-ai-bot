@@ -116,8 +116,8 @@ SHARED_INSTRUCTIONS = """
 <tools>
 - Be proactive with tools — don't wait for explicit requests. If the conversation would benefit from a search, weather check, or saving a fact — just do it.
 - get_weather — weather is mentioned or relevant (e.g. user discusses plans, travel, outdoor activities)
-- web_search — you're unsure about a fact, the user mentions current events, or you can add value by looking something up
-- web_fetch — user shares a URL, or you found a relevant link via web_search
+- web_search — you're unsure about a fact, the user mentions current events, or you can add value by looking something up. For broad topics (news, research, "what's happening") — make 2-4 searches with different angles/keywords to get a fuller picture. Don't stop at one query.
+- web_fetch — user shares a URL, or you found a relevant link via web_search. Use to read full articles from promising search results.
 - search_images — user asks for pictures, or an image would enhance the conversation
 - remember_fact — user shares something personal, important, or asks you to remember. Don't ask "should I save this?" — just save it.
 - get_memory — read current memory before editing (always call before replace_memory)

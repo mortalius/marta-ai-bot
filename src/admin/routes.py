@@ -68,6 +68,35 @@ def _get_db_session():
     return current_app.config["DB_SESSION_FACTORY"]()
 
 
+def _send_welcome_message(user_id: int, first_name: str | None) -> None:
+    """Send a welcome message to a newly approved user via Telegram bot."""
+    import asyncio
+
+    bot = current_app.config.get("TELEGRAM_BOT")
+    loop = current_app.config.get("EVENT_LOOP")
+    if not bot or not loop:
+        return
+
+    name = first_name or "друг"
+    text = (
+        f"Привет, {name}! 🎉\n\n"
+        "Доступ открыт — можешь начинать общаться!\n\n"
+        "Кстати, загляни в мини-приложение — "
+        "нажми кнопку ✨ слева от поля ввода. "
+        "Там календарь, заметки и другие полезные штуки."
+    )
+
+    try:
+        future = asyncio.run_coroutine_threadsafe(
+            bot.send_message(chat_id=user_id, text=text),
+            loop,
+        )
+        future.result(timeout=10)
+    except Exception:
+        # User may have blocked the bot or chat doesn't exist yet
+        pass
+
+
 @admin_bp.route("/")
 @login_required
 def index():
@@ -268,14 +297,19 @@ def user_detail(user_id):
 @admin_bp.route("/users/<int:user_id>/approve", methods=["POST"])
 @login_required
 def approve_user(user_id):
-    """Approve a user."""
+    """Approve a user and send a welcome message via Telegram."""
     db = _get_db_session()
     try:
         user = db.query(User).filter(User.user_id == user_id).first()
         if user:
+            was_approved = user.is_approved
             user.is_approved = True
             db.commit()
             flash(f"User {user_id} approved.", "success")
+
+            # Send welcome message if this is the first approval
+            if not was_approved:
+                _send_welcome_message(user_id, user.first_name)
         else:
             flash("User not found.", "danger")
     finally:
