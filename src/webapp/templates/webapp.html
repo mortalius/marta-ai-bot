@@ -106,7 +106,7 @@
         <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
             <!-- Tab screens -->
             <div id="screen-home" class="tab-screen p-4 fade-in"></div>
-            <div id="screen-calendar" class="tab-screen fade-in hidden"></div>
+            <div id="screen-calendar" class="tab-screen fade-in hidden" style="overflow-y:auto;height:100%;"></div>
             <div id="screen-notes" class="tab-screen p-4 fade-in hidden">
                 <div id="notes-list"></div>
                 <div id="note-detail" class="hidden"></div>
@@ -733,17 +733,30 @@
             // Scroll day strip to center selected day
             var strip = document.getElementById('cal-day-strip');
             if (strip) {
-                var itemWidth = strip.scrollWidth / stripDays.length;
-                var half = Math.floor(CAL_STRIP_DAYS / 2);
-                strip.scrollLeft = itemWidth * half - strip.clientWidth / 2 + itemWidth / 2;
+                var _userScrollEnabled = false;
 
-                // Detect scroll to edges — load more days
+                function centerStrip() {
+                    var iw = strip.scrollWidth / stripDays.length;
+                    if (iw > 0) {
+                        var half = Math.floor(CAL_STRIP_DAYS / 2);
+                        strip.scrollLeft = iw * half - strip.clientWidth / 2 + iw / 2;
+                    }
+                    // Enable user scroll detection after centering settles
+                    setTimeout(function() { _userScrollEnabled = true; }, 400);
+                }
+
+                // Defer scroll centering until after layout
+                requestAnimationFrame(function() { requestAnimationFrame(centerStrip); });
+
+                // Detect scroll to edges — load more days (user-initiated only)
                 var scrollTimeout = null;
                 strip.addEventListener('scroll', function() {
+                    if (!_userScrollEnabled) return;
                     clearTimeout(scrollTimeout);
                     scrollTimeout = setTimeout(function() {
+                        var itemWidth = strip.scrollWidth / stripDays.length;
+                        if (itemWidth <= 0) return;
                         if (strip.scrollLeft < itemWidth * 2) {
-                            // Scrolled near left edge — go earlier
                             var firstVisible = Math.round(strip.scrollLeft / itemWidth);
                             var targetDate = stripDays[firstVisible];
                             if (targetDate && !isSameDay(targetDate, calendarDate)) {
@@ -751,7 +764,6 @@
                                 selectCalDay(targetDate.getTime());
                             }
                         } else if (strip.scrollLeft > strip.scrollWidth - strip.clientWidth - itemWidth * 2) {
-                            // Scrolled near right edge — go later
                             var lastVisible = Math.round((strip.scrollLeft + strip.clientWidth) / itemWidth) - 1;
                             var targetDate = stripDays[lastVisible];
                             if (targetDate && !isSameDay(targetDate, calendarDate)) {
