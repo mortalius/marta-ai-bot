@@ -46,8 +46,8 @@
         .menu-item:not(.danger) { color: #d1d5db; }
         .menu-item.danger { color: #ef4444; }
         /* Event card clamp */
-        .event-card-clamped { max-height: 100px; overflow: hidden; position: relative; }
-        .event-card-clamped::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 20px; background: linear-gradient(transparent, #1A1A20); pointer-events: none; }
+        .event-card-clamped { max-height: 40px; overflow: hidden; position: relative; }
+        .event-card-clamped::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 16px; background: linear-gradient(transparent, #1A1A20); pointer-events: none; }
         .event-card-expanded { max-height: none; overflow: visible; }
         .event-card-expanded::after { display: none; }
         /* Day strip smooth scroll */
@@ -106,7 +106,7 @@
         <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
             <!-- Tab screens -->
             <div id="screen-home" class="tab-screen p-4 fade-in"></div>
-            <div id="screen-calendar" class="tab-screen p-4 fade-in hidden"></div>
+            <div id="screen-calendar" class="tab-screen fade-in hidden"></div>
             <div id="screen-notes" class="tab-screen p-4 fade-in hidden">
                 <div id="notes-list"></div>
                 <div id="note-detail" class="hidden"></div>
@@ -453,6 +453,13 @@
         var calendarTriggers = [];
         var calShowReminders = localStorage.getItem('calShowReminders') === 'true';
         var calShowTasks = localStorage.getItem('calShowTasks') === 'true';
+        var calFiltersOpen = false;
+
+        function toggleCalFilters() {
+            calFiltersOpen = !calFiltersOpen;
+            var el = document.getElementById('cal-filters');
+            if (el) el.classList.toggle('hidden', !calFiltersOpen);
+        }
         var calMonthPickerOpen = false;
 
         var CAL_STRIP_DAYS = 21; // render 3 weeks for smooth scrolling
@@ -528,13 +535,14 @@
             var locHtml = e.location ? '<div class="text-[13px] text-gray-500 mt-0.5">\ud83d\udccd ' + escapeHtml(e.location) + '</div>' : '';
             var descHtml = e.description ? '<div class="text-[13px] text-gray-500 mt-0.5">' + escapeHtml(e.description) + '</div>' : '';
             var isExpanded = !!expandedEventIds[e.id];
-            var clampClass = (e.description && !isExpanded) ? 'event-card-clamped' : 'event-card-expanded';
-            return '<div class="bg-surface border border-border rounded-xl p-3 mb-2 relative ' + clampClass + '" onclick="toggleEventCard(' + e.id + ')">'
+            var hasExtra = e.location || e.description;
+            var clampClass = (hasExtra && !isExpanded) ? 'event-card-clamped' : 'event-card-expanded';
+            return '<div class="bg-surface border border-border rounded-xl p-3 mb-2 relative" onclick="toggleEventCard(' + e.id + ')">'
                 + '<div class="flex items-start justify-between">'
                 + '<div class="flex-1 min-w-0">'
                 + '<div class="text-[15px] font-medium">\ud83d\udd35 ' + escapeHtml(e.title) + '</div>'
                 + '<div class="text-[13px] text-gray-400 mt-0.5">' + timeStr + '</div>'
-                + locHtml + descHtml
+                + (hasExtra ? '<div class="' + clampClass + '">' + locHtml + descHtml + '</div>' : '')
                 + '</div>'
                 + '<div class="relative ml-2" onclick="event.stopPropagation()">'
                 + '<button onclick="toggleMenu(\'menu-event-' + e.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
@@ -680,8 +688,8 @@
                 }
             }
 
-            // Filters
-            var filtersHtml = '<div class="flex gap-3 mb-3">'
+            // Filters (collapsible)
+            var filtersHtml = '<div id="cal-filters" class="' + (calFiltersOpen ? '' : 'hidden ') + 'flex gap-3 py-2 px-4 bg-bg border-b border-border">'
                 + '<label class="flex items-center gap-1.5 text-[13px] text-gray-400 cursor-pointer">'
                 + '<input type="checkbox" ' + (calShowReminders ? 'checked' : '') + ' onchange="calShowReminders=this.checked;localStorage.setItem(\'calShowReminders\',this.checked);renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
                 + ' \ud83d\udd14 Напоминания'
@@ -697,18 +705,29 @@
                 ? '<button onclick="calGoToday()" class="text-[11px] text-accent font-medium px-2 py-0.5 rounded-md bg-accent/10 hover:bg-accent/20 transition-colors">Сегодня</button>'
                 : '';
 
-            container.innerHTML = '<div class="flex items-center justify-between mb-2">'
+            // Filter toggle button
+            var filterBtnClass = (calShowReminders || calShowTasks) ? 'text-accent' : 'text-gray-400';
+            var filterBtnHtml = '<button onclick="toggleCalFilters()" class="p-1.5 ' + filterBtnClass + ' hover:text-white transition-colors">'
+                + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>'
+                + '</button>';
+
+            container.innerHTML = '<div style="position:sticky;top:0;z-index:30;background:#0F0F13;">'
+                + '<div class="flex items-center justify-between px-4 pt-4 pb-2">'
                 + '<button onclick="calNavWeek(-1)" class="p-1.5 text-gray-400 hover:text-white">\u25c0</button>'
                 + '<div class="flex items-center gap-2">'
                 + '<button onclick="toggleMonthPicker()" class="text-base font-bold tracking-tight text-white hover:text-accent transition-colors">' + monthYear + '</button>'
                 + todayBtnHtml
                 + '</div>'
+                + '<div class="flex items-center gap-0.5">'
+                + filterBtnHtml
                 + '<button onclick="calNavWeek(1)" class="p-1.5 text-gray-400 hover:text-white">\u25b6</button>'
                 + '</div>'
-                + '<div id="cal-month-picker" class="hidden mb-3"></div>'
-                + '<div id="cal-day-strip" class="day-strip-scroll mb-3 bg-surface rounded-xl py-0.5">' + dayStripHtml + '</div>'
+                + '</div>'
+                + '<div id="cal-month-picker" class="hidden px-4 pb-3"></div>'
+                + '<div id="cal-day-strip" class="day-strip-scroll bg-surface rounded-xl py-0.5 mx-4 mb-2">' + dayStripHtml + '</div>'
                 + filtersHtml
-                + '<div>' + timelineHtml + '</div>'
+                + '</div>'
+                + '<div class="px-4 pt-2">' + timelineHtml + '</div>'
                 + '<button onclick="showCreateEvent()" class="fixed bottom-24 right-4 w-12 h-12 bg-accent rounded-full flex items-center justify-center text-white text-2xl shadow-lg hover:bg-accent-dim transition-colors z-40">+</button>';
 
             // Scroll day strip to center selected day
@@ -752,12 +771,28 @@
 
         function calNavWeek(dir) {
             calendarDate.setDate(calendarDate.getDate() + dir * 7);
-            loadCalendar();
+            renderCalendar(getWeekDays(calendarDate));
+            _fetchCalendarData();
+        }
+
+        function _fetchCalendarData() {
+            var stripRange = getStripDays(calendarDate);
+            var fromDate = new Date(stripRange[0].getFullYear(), stripRange[0].getMonth(), stripRange[0].getDate());
+            var toDate = new Date(stripRange[stripRange.length - 1].getFullYear(), stripRange[stripRange.length - 1].getMonth(), stripRange[stripRange.length - 1].getDate() + 1);
+            Promise.all([
+                api('/api/events?from=' + encodeURIComponent(fromDate.toISOString()) + '&to=' + encodeURIComponent(toDate.toISOString())),
+                api('/api/triggers'),
+            ]).then(function(results) {
+                calendarEvents = results[0] || [];
+                calendarTriggers = (results[1] && results[1].triggers) || [];
+                renderCalendar(getWeekDays(calendarDate));
+            }).catch(function() {});
         }
 
         function calGoToday() {
             calendarDate = new Date();
-            loadCalendar();
+            renderCalendar(getWeekDays(calendarDate));
+            _fetchCalendarData();
         }
 
         function toggleMonthPicker() {
@@ -799,7 +834,8 @@
             var year = yearEl ? parseInt(yearEl.textContent) : calendarDate.getFullYear();
             calendarDate = new Date(year, month, 1);
             calMonthPickerOpen = false;
-            loadCalendar();
+            renderCalendar(getWeekDays(calendarDate));
+            _fetchCalendarData();
         }
 
         function deleteCalEvent(id, title) {
@@ -831,7 +867,7 @@
             var d = String(defDate.getDate()).padStart(2, '0');
             var dateStr = y + '-' + m + '-' + d;
             var inputCls = 'w-full bg-surface border border-border rounded-xl px-4 py-3 text-[15px] text-white focus:border-accent outline-none appearance-none';
-            container.innerHTML = '<div class="mb-5">'
+            container.innerHTML = '<div class="p-4"><div class="mb-5">'
                 + '<button onclick="loadCalendar()" class="text-gray-400 hover:text-white text-[15px] flex items-center gap-1.5">'
                 + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>'
                 + 'Назад</button>'
@@ -868,7 +904,7 @@
                 + '<div class="flex justify-end mt-1"><span id="ev-desc-counter" class="text-[11px] text-gray-600">' + (prefill.description || '').length + ' / 2000</span></div>'
                 + '</div>'
                 + '<button onclick="submitCreateEvent(' + (prefill.editId || 'null') + ')" class="w-full bg-accent hover:bg-accent-dim text-white font-semibold py-3 rounded-xl transition-colors text-[15px] mt-1">' + (prefill.editId ? 'Сохранить' : 'Создать') + '</button>'
-                + '</div>';
+                + '</div></div>';
         }
 
         function updateEvDescCounter(textarea) {
