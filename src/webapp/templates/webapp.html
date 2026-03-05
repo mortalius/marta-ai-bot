@@ -484,6 +484,33 @@
             }
         }
 
+        function renderEventCard(e) {
+            var start = new Date(e.start_at);
+            var startTime = e.all_day ? 'Весь день' : start.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
+            var timeStr = startTime;
+            if (e.end_at && !e.all_day) {
+                var end = new Date(e.end_at);
+                timeStr += ' \u2013 ' + end.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
+            }
+            var locHtml = e.location ? '<div class="text-[13px] text-gray-500 mt-0.5">\ud83d\udccd ' + escapeHtml(e.location) + '</div>' : '';
+            var descHtml = e.description ? '<div class="text-[13px] text-gray-500 mt-0.5 line-clamp-1">' + escapeHtml(e.description) + '</div>' : '';
+            return '<div class="bg-surface border border-border rounded-xl p-3 mb-2 relative">'
+                + '<div class="flex items-start justify-between">'
+                + '<div class="flex-1 min-w-0">'
+                + '<div class="text-[15px] font-medium">\ud83d\udd35 ' + escapeHtml(e.title) + '</div>'
+                + '<div class="text-[13px] text-gray-400 mt-0.5">' + timeStr + '</div>'
+                + locHtml + descHtml
+                + '</div>'
+                + '<div class="relative ml-2">'
+                + '<button onclick="toggleMenu(\'menu-event-' + e.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
+                + '<div id="menu-event-' + e.id + '" class="menu-popup">'
+                + '<div class="menu-item danger" onclick="deleteCalEvent(' + e.id + ',\'' + escapeAttr(e.title) + '\')">Удалить</div>'
+                + '</div>'
+                + '</div>'
+                + '</div>'
+                + '</div>';
+        }
+
         function renderCalendar(weekDays) {
             var container = document.getElementById('screen-calendar');
             var today = new Date();
@@ -529,31 +556,7 @@
             var timelineHtml = '';
 
             // Events (always shown)
-            dayEvents.forEach(function(e) {
-                var start = new Date(e.start_at);
-                var startTime = e.all_day ? 'Весь день' : start.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
-                var timeStr = startTime;
-                if (e.end_at && !e.all_day) {
-                    var end = new Date(e.end_at);
-                    timeStr += ' \u2013 ' + end.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
-                }
-                var locHtml = e.location ? '<div class="text-xs text-gray-500 mt-0.5">\ud83d\udccd ' + escapeHtml(e.location) + '</div>' : '';
-                timelineHtml += '<div class="bg-surface border border-border rounded-xl p-3 mb-2 relative">'
-                    + '<div class="flex items-start justify-between">'
-                    + '<div class="flex-1 min-w-0">'
-                    + '<div class="text-sm font-medium">\ud83d\udd35 ' + escapeHtml(e.title) + '</div>'
-                    + '<div class="text-xs text-gray-400 mt-0.5">' + timeStr + '</div>'
-                    + locHtml
-                    + '</div>'
-                    + '<div class="relative ml-2">'
-                    + '<button onclick="toggleMenu(\'menu-event-' + e.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
-                    + '<div id="menu-event-' + e.id + '" class="menu-popup">'
-                    + '<div class="menu-item danger" onclick="deleteCalEvent(' + e.id + ',\'' + escapeAttr(e.title) + '\')">Удалить</div>'
-                    + '</div>'
-                    + '</div>'
-                    + '</div>'
-                    + '</div>';
-            });
+            dayEvents.forEach(function(e) { timelineHtml += renderEventCard(e); });
 
             // Reminders (togglable)
             if (calShowReminders) {
@@ -564,8 +567,8 @@
                     timelineHtml += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
                         + '<div class="flex items-start justify-between">'
                         + '<div class="flex-1 min-w-0">'
-                        + '<div class="text-sm font-medium text-gray-300">\ud83d\udd14 ' + escapeHtml(t.name) + '</div>'
-                        + '<div class="text-xs text-gray-500 mt-0.5">' + timeStr + recurStr + '</div>'
+                        + '<div class="text-[15px] font-medium text-gray-300">\ud83d\udd14 ' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-[13px] text-gray-500 mt-0.5">' + timeStr + recurStr + '</div>'
                         + '</div>'
                         + '<div class="relative ml-2">'
                         + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
@@ -587,8 +590,8 @@
                     timelineHtml += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
                         + '<div class="flex items-start justify-between">'
                         + '<div class="flex-1 min-w-0">'
-                        + '<div class="text-sm font-medium text-gray-300">\u26a1 ' + escapeHtml(t.name) + '</div>'
-                        + '<div class="text-xs text-gray-500 mt-0.5">' + timeStr + ' \u00b7 автозадача' + recurStr + '</div>'
+                        + '<div class="text-[15px] font-medium text-gray-300">\u26a1 ' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-[13px] text-gray-500 mt-0.5">' + timeStr + ' \u00b7 автозадача' + recurStr + '</div>'
                         + '</div>'
                         + '<div class="relative ml-2">'
                         + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
@@ -603,16 +606,36 @@
 
             if (!timelineHtml) {
                 var dateStr = calendarDate.toLocaleDateString('ru', {day: 'numeric', month: 'long'});
-                timelineHtml = '<div class="text-center text-gray-500 py-8 text-sm">Нет событий на ' + dateStr + '</div>';
+                timelineHtml = '<div class="text-center text-gray-500 py-6 text-[15px]">Нет событий на ' + dateStr + '</div>';
+
+                // Show upcoming events from later days in this week
+                var upcoming = calendarEvents.filter(function(e) {
+                    return new Date(e.start_at) > calendarDate;
+                }).sort(function(a, b) { return new Date(a.start_at) - new Date(b.start_at); });
+                if (upcoming.length > 0) {
+                    timelineHtml += '<div class="mt-2">'
+                        + '<div class="text-[13px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Ближайшие</div>';
+                    var shownDates = {};
+                    upcoming.slice(0, 5).forEach(function(e) {
+                        var d = new Date(e.start_at);
+                        var dayKey = d.toLocaleDateString('ru', {day: 'numeric', month: 'long'});
+                        if (!shownDates[dayKey]) {
+                            shownDates[dayKey] = true;
+                            timelineHtml += '<div class="text-[13px] text-gray-500 mt-3 mb-1">' + dayKey + '</div>';
+                        }
+                        timelineHtml += renderEventCard(e);
+                    });
+                    timelineHtml += '</div>';
+                }
             }
 
             // Filters
             var filtersHtml = '<div class="flex gap-3 mb-3">'
-                + '<label class="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer">'
+                + '<label class="flex items-center gap-1.5 text-[13px] text-gray-400 cursor-pointer">'
                 + '<input type="checkbox" ' + (calShowReminders ? 'checked' : '') + ' onchange="calShowReminders=this.checked;renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
                 + ' \ud83d\udd14 Напоминания'
                 + '</label>'
-                + '<label class="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer">'
+                + '<label class="flex items-center gap-1.5 text-[13px] text-gray-400 cursor-pointer">'
                 + '<input type="checkbox" ' + (calShowTasks ? 'checked' : '') + ' onchange="calShowTasks=this.checked;renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
                 + ' \u26a1 Поручения'
                 + '</label>'
@@ -632,7 +655,7 @@
                 + '<button onclick="calNavWeek(1)" class="p-1.5 text-gray-400 hover:text-white">\u25b6</button>'
                 + '</div>'
                 + '<div id="cal-month-picker" class="hidden mb-3"></div>'
-                + '<div id="cal-day-strip" class="flex justify-between mb-3 bg-surface rounded-xl px-1 py-0.5">' + dayStripHtml + '</div>'
+                + '<div id="cal-day-strip" class="flex justify-between mb-3 bg-surface rounded-xl px-1 py-0.5 transition-transform duration-200">' + dayStripHtml + '</div>'
                 + filtersHtml
                 + '<div>' + timelineHtml + '</div>'
                 + '<button onclick="showCreateEvent()" class="fixed bottom-24 right-4 w-12 h-12 bg-accent rounded-full flex items-center justify-center text-white text-2xl shadow-lg hover:bg-accent-dim transition-colors z-40">+</button>';
@@ -640,10 +663,23 @@
             // Attach swipe handler to day strip
             var strip = document.getElementById('cal-day-strip');
             if (strip) {
-                strip.addEventListener('touchstart', function(e) { calSwipeStartX = e.touches[0].clientX; }, {passive: true});
+                strip.addEventListener('touchstart', function(e) {
+                    calSwipeStartX = e.touches[0].clientX;
+                    strip.style.transition = 'none';
+                }, {passive: true});
+                strip.addEventListener('touchmove', function(e) {
+                    var dx = e.touches[0].clientX - calSwipeStartX;
+                    var clamped = Math.max(-60, Math.min(60, dx * 0.4));
+                    strip.style.transform = 'translateX(' + clamped + 'px)';
+                }, {passive: true});
                 strip.addEventListener('touchend', function(e) {
                     var dx = e.changedTouches[0].clientX - calSwipeStartX;
-                    if (Math.abs(dx) > 50) { calNavWeek(dx < 0 ? 1 : -1); }
+                    strip.style.transition = 'transform 200ms ease';
+                    strip.style.transform = 'translateX(0)';
+                    if (Math.abs(dx) > 50) {
+                        tg.HapticFeedback.impactOccurred('light');
+                        calNavWeek(dx < 0 ? 1 : -1);
+                    }
                 }, {passive: true});
             }
         }
@@ -733,18 +769,14 @@
             var dateStr = y + '-' + m + '-' + d;
             var inputCls = 'w-full bg-surface border border-border rounded-xl px-4 py-3 text-[15px] text-white focus:border-accent outline-none appearance-none';
             container.innerHTML = '<div class="mb-5">'
-                + '<button onclick="loadCalendar()" class="text-gray-400 hover:text-white text-sm flex items-center gap-1.5">'
+                + '<button onclick="loadCalendar()" class="text-gray-400 hover:text-white text-[15px] flex items-center gap-1.5">'
                 + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>'
                 + 'Назад</button>'
                 + '</div>'
-                + '<h2 class="text-xl font-bold mb-5">Новое событие</h2>'
+                + '<input id="ev-title" type="text" maxlength="255" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-5 focus:border-accent transition-colors duration-150" placeholder="Название события">'
                 + '<div class="space-y-4">'
                 + '<div>'
-                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Название</label>'
-                + '<input id="ev-title" type="text" maxlength="255" class="' + inputCls + '" placeholder="Обед с Леной">'
-                + '</div>'
-                + '<div>'
-                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Дата</label>'
+                + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Дата</label>'
                 + '<input id="ev-date" type="date" value="' + dateStr + '" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '<div class="flex items-center gap-3">'
@@ -755,17 +787,21 @@
                 + '</div>'
                 + '<div id="ev-times" class="flex gap-3">'
                 + '<div class="flex-1">'
-                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Начало</label>'
+                + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Начало</label>'
                 + '<input id="ev-start" type="time" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '<div class="flex-1">'
-                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Конец</label>'
+                + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Конец</label>'
                 + '<input id="ev-end" type="time" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '</div>'
                 + '<div>'
-                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Место</label>'
+                + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Место</label>'
                 + '<input id="ev-location" type="text" maxlength="500" class="' + inputCls + '" placeholder="Кафе на Тверской">'
+                + '</div>'
+                + '<div>'
+                + '<label class="text-[13px] font-medium text-gray-400 mb-1.5 block">Дополнительно</label>'
+                + '<textarea id="ev-description" class="w-full min-h-[80px] bg-surface border border-border text-[15px] text-gray-200 rounded-xl p-4 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" placeholder="Заметки, ссылки, детали..."></textarea>'
                 + '</div>'
                 + '<button onclick="submitCreateEvent()" class="w-full bg-accent hover:bg-accent-dim text-white font-semibold py-3 rounded-xl transition-colors text-[15px] mt-1">Создать</button>'
                 + '</div>';
@@ -791,7 +827,7 @@
             try {
                 await api('/api/events', {
                     method: 'POST',
-                    body: JSON.stringify({title: title, start_at: start_at, end_at: end_at, all_day: allDay, location: document.getElementById('ev-location').value.trim()}),
+                    body: JSON.stringify({title: title, start_at: start_at, end_at: end_at, all_day: allDay, location: document.getElementById('ev-location').value.trim(), description: (document.getElementById('ev-description').value || '').trim()}),
                 });
                 tg.HapticFeedback.notificationOccurred('success');
                 loadCalendar();
