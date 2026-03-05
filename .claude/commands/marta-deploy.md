@@ -2,19 +2,25 @@ Deploy the bot to Railway with CalVer tagging.
 
 ## Steps
 
-1. **Check for uncommitted changes**: Run `git status`. If there are uncommitted changes, warn the user and ask whether to commit first. Do NOT proceed with uncommitted changes.
+1. **Check for uncommitted changes**: Run `git status`. If there are uncommitted changes, commit them automatically with a reasonable message. Only ask the user if something looks suspicious (secrets, `.env` files, credentials, unexpected binary files).
 
 2. **Create a release tag (CalVer)**:
    - Find the latest existing tag: `git tag --sort=-creatordate | head -5`
    - Propose the next tag in CalVer format: `YYYY.MM.DD` (today's date). If a tag for today already exists, append a sequence number: `YYYY.MM.DD.2`, `YYYY.MM.DD.3`, etc.
    - Run `/marta-changelog` logic: gather commits since the last tag, generate a short user-facing changelog (Russian, casual, emoji bullets — see marta-changelog.md for format rules).
-   - Show the proposed tag and changelog to the user, ask for confirmation.
    - Create the tag: `git tag -a <tag> -m "<changelog text>"`
 
-3. **Check if env vars changed**: Run `git diff <previous-tag>..HEAD -- .env.prod`. If env vars were added/changed/removed, show the diff and sync them to Railway:
-   ```
-   railway variable set KEY1=VALUE1 KEY2=VALUE2 --skip-deploys
-   ```
+3. **Check if env vars changed**:
+   - Compare `.env.prod` with `.env.prod.deployed` (snapshot of last synced env).
+   - If `.env.prod.deployed` does not exist, treat ALL variables in `.env.prod` as new (first deploy or lost state) and sync them all.
+   - If both files exist, diff them: parse both as KEY=VALUE (ignoring comments and blank lines), find added/changed/removed keys.
+   - If there are differences, show a summary (added, changed, removed keys) and sync to Railway:
+     ```
+     railway variable set KEY1=VALUE1 KEY2=VALUE2 --skip-deploys
+     ```
+     For removed variables: `railway variable delete KEY --skip-deploys`
+   - After successful sync, copy `.env.prod` → `.env.prod.deployed` to update the snapshot.
+   - If no differences, skip this step silently.
 
 4. **Build, push image, and redeploy**:
    ```

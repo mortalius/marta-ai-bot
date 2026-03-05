@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### Dataclass field ordering: defaults must come after non-defaults
+- **Ошибка:** При добавлении `event_repo: Any = None` в середину `BotDeps` dataclass, оно попало перед полем `config: Config` (без default). Python dataclass выбросил `TypeError: non-default argument 'config' follows default argument`.
+- **Правильный подход:** Всегда добавлять optional fields (с default=None) **после** всех required fields в dataclass. Группировать optional поля вместе.
+- **Контекст:** `src/ai/deps.py` — `BotDeps` dataclass
+
 ### YAML list items с двоеточиями парсятся как dict
 - **Ошибка:** Строка `- Структурированная подача: списки, пункты, выводы` в YAML list превращается в `{"Структурированная подача": "списки, пункты, выводы"}` вместо строки. Pydantic выбрасывает `string_type` validation error.
 - **Правильный подход:** Всегда оборачивать в кавычки YAML list items, содержащие двоеточие: `- "Структурированная подача: списки, пункты, выводы"`.

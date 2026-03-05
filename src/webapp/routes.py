@@ -2,12 +2,13 @@
 
 import json
 import os
+from datetime import datetime
 
 from flask import Blueprint, g, jsonify, request, current_app, render_template, send_from_directory
 from sqlalchemy import desc, func
 
 from ..ai.prompts import PERSONAS
-from ..database.models import User, UserMemory, ScheduledTrigger, UserNote
+from ..database.models import User, UserMemory, ScheduledTrigger, UserNote, Event
 from ..utils.logger import get_logger
 from .auth import validate_init_data
 
@@ -251,6 +252,87 @@ def api_cancel_trigger(trigger_id):
     trigger.is_active = False
     db.commit()
     return jsonify({"ok": True, "id": trigger_id})
+
+
+# ── API: Events ──────────────────────────────────────────────
+
+
+@webapp_bp.route("/api/events")
+def api_list_events():
+    """List user's events with optional date range filtering."""
+    from_str = request.args.get("from")
+    to_str = request.args.get("to")
+    db = _get_db()
+    q = db.query(Event).filter(Event.user_id == g.webapp_user_id).order_by(Event.start_at)
+    try:
+        if from_str:
+            q = q.filter(Event.start_at >= datetime.fromisoformat(from_str))
+        if to_str:
+            q = q.filter(Event.start_at < datetime.fromisoformat(to_str))
+    except ValueError:
+        return jsonify({"error": "Invalid date format"}), 400
+    events = q.all()
+    return jsonify([{
+        "id": e.id, "title": e.title,
+        "description": e.description[:200] if e.description else "",
+        "start_at": e.start_at.isoformat(), "end_at": e.end_at.isoformat() if e.end_at else None,
+        "all_day": e.all_day, "location": e.location,
+    } for e in events])
+
+
+@webapp_bp.route("/api/events", methods=["POST"])
+def api_create_event():
+    data = request.get_json()
+    title = (data.get("title") or "").strip()
+    if not title or len(title) > 255:
+        return jsonify({"error": "Title required (1-255 chars)"}), 400
+    if "start_at" not in data:
+        return jsonify({"error": "start_at required"}), 400
+    try:
+        start_at = datetime.fromisoformat(data["start_at"])
+        end_at = datetime.fromisoformat(data["end_at"]) if data.get("end_at") else None
+    except (ValueError, TypeError):
+        return jsonify({"error": "Invalid date format"}), 400
+    db = _get_db()
+    event = Event(user_id=g.webapp_user_id, title=title, start_at=start_at, end_at=end_at,
+                  all_day=data.get("all_day", False),
+                  location=(data.get("location") or "").strip() or None,
+                  description=(data.get("description") or "").strip())
+    db.add(event)
+    db.commit()
+    return jsonify({"ok": True, "id": event.id}), 201
+
+
+@webapp_bp.route("/api/events/<int:event_id>", methods=["PUT"])
+def api_update_event(event_id):
+    db = _get_db()
+    event = db.query(Event).filter(Event.id == event_id, Event.user_id == g.webapp_user_id).first()
+    if not event:
+        return jsonify({"error": "Not found"}), 404
+    data = request.get_json()
+    for field in ("title", "description", "location", "all_day"):
+        if field in data:
+            setattr(event, field, data[field])
+    try:
+        if "start_at" in data:
+            event.start_at = datetime.fromisoformat(data["start_at"])
+        if "end_at" in data:
+            event.end_at = datetime.fromisoformat(data["end_at"]) if data["end_at"] else None
+    except (ValueError, TypeError):
+        return jsonify({"error": "Invalid date format"}), 400
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@webapp_bp.route("/api/events/<int:event_id>", methods=["DELETE"])
+def api_delete_event(event_id):
+    db = _get_db()
+    event = db.query(Event).filter(Event.id == event_id, Event.user_id == g.webapp_user_id).first()
+    if not event:
+        return jsonify({"error": "Not found"}), 404
+    db.delete(event)
+    db.commit()
+    return jsonify({"ok": True})
 
 
 # ── API: Notes ───────────────────────────────────────────────────

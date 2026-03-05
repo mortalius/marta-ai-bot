@@ -39,16 +39,27 @@ Called once at agent creation time in `session_manager.py`.
 | `search_images` | `query: str, max_results: int` | duckduckgo-search (DDGS) | Free, no API key. `run_in_executor` for sync lib. Max 5 results. |
 | `youtube_transcript` | `url: str` | youtube-transcript-api | Fetches subtitles. Priority: manual(ru>en>any) > auto(en>ru>any). |
 
-### Trigger Tools
+### Calendar Tools
 
-Triggers are scheduled actions. Two subtypes: **reminders** (static message, no LLM) and **tasks** (agent wakes up with tools). See [triggers.md](triggers.md).
+The calendar system has three entities: **events** (calendar entries), **reminders** (scheduled messages, no LLM), and **tasks** (scheduled agent actions). See [triggers.md](triggers.md).
+
+#### Event Tools
 
 | Tool | Args | Description |
 |---|---|---|
-| `create_trigger_reminder` | `name, message, fire_at_iso, cron_expression` | Create a reminder — delivers a fixed message at scheduled time. No LLM call, cheap. |
-| `create_trigger_task` | `name, instruction, fire_at_iso, cron_expression` | Create a scheduled task — wakes up the agent to execute an instruction with full tool access. |
-| `list_triggers` | -- | List user's active triggers (reminders and tasks). |
-| `cancel_trigger` | `trigger_id: int` | Cancel a trigger (reminder or task) by ID. |
+| `create_event` | `title, start_at_iso, end_at_iso="", all_day=False, location="", description=""` | Create a calendar event. Returns event ID. |
+| `list_events` | `days_ahead: int = 7` | List user's upcoming events (1-30 days ahead). |
+| `update_event` | `event_id: int, title="", start_at_iso="", end_at_iso="", location="", description=""` | Update an existing event by ID. Only provided fields are updated. |
+| `delete_event` | `event_id: int` | Delete a calendar event by ID. |
+
+#### Trigger Tools (Reminders & Tasks)
+
+| Tool | Args | Description |
+|---|---|---|
+| `create_reminder` | `name, message, fire_at_iso, cron_expression="", event_id=0` | Create a reminder — delivers a fixed message at scheduled time. No LLM call, cheap. Optional `event_id` links to a calendar event. |
+| `create_task` | `name, instruction, fire_at_iso, cron_expression` | Create a scheduled task — wakes up the agent to execute an instruction with full tool access. |
+| `list_schedule` | -- | List user's active reminders and tasks. |
+| `cancel_reminder` | `trigger_id: int` | Cancel a reminder or task by ID. |
 
 ### Note Tools
 
@@ -86,14 +97,19 @@ class BotDeps:
     user_id: int
     username: Optional[str]
     first_name: Optional[str]
-    memory_repo: Any          # MemoryRepository
+    session_factory: Any      # async_sessionmaker (for batch transactions)
+    memory_repo: Any          # UserMemoryRepository
     trigger_repo: Any         # TriggerRepository
     user_repo: Any            # UserRepository
     note_repo: Any            # NoteRepository
     config: Config
     history_manager: Any      # HistoryManager (for persona switch)
+    event_repo: Any = None    # EventRepository
+    narrative_repo: Any = None
+    episode_repo: Any = None
     bot: Any = None           # Telegram Bot instance
     chat_id: Any = None       # Telegram chat_id
+    approval_manager: Any = None
     user_timezone: Optional[str] = None
     tavily_api_key: Optional[str] = None
     web_fetch_max_length: int = 25000
@@ -174,5 +190,5 @@ Some tools can require user confirmation before executing. When configured, the 
 - **`youtube_transcript` uses executor**: `YouTubeTranscriptApi` is sync, wrapped in `run_in_executor`
 - **`remember_fact` enforces limit**: raises `ModelRetry` if `memory_max_facts` reached, instructing agent to consolidate via `replace_memory`
 - **`replace_memory` enforces limit**: raises `ModelRetry` if new text exceeds `memory_max_facts` lines
-- **`create_trigger_reminder`/`create_trigger_task` validate**: per-user limit, cron interval minimum, ISO datetime parsing
+- **`create_reminder`/`create_task` validate**: per-user limit, cron interval minimum, ISO datetime parsing
 - **`set_persona` context reinit**: Calls `history_manager.mark_context_init()` so the next message picks up the new persona system prompt

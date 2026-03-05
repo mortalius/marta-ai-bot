@@ -96,20 +96,20 @@ create_command_handler(user_repository, memory_repo, conversation_repo, config, 
 | `/insights` | `memory_command()` | Alias for `/memory` |
 | `/stats` | `stats_command()` | Message count, facts count, member since |
 | `/reset` | `reset_command()` | Closes session + clears `agent_session_id` |
-| `/triggers` | `triggers_command()` | Lists active scheduled triggers (HTML formatted) |
+| `/calendar` | `calendar_command()` | Lists upcoming events and active reminders/tasks (HTML formatted). `/triggers` is kept as an alias. |
 | `/notes` | `notes_command()` | Lists user's personal notes with labels (HTML formatted) |
 
 All commands check authorization first. `/start` registers user before checking.
 
-### `/triggers` Command
+### `/calendar` Command
 
-Displays user's active triggers in HTML format:
-- Trigger ID, name (bold)
-- Type: "отправка" (send_message) or "агент" (agent_process)
-- Recurrence: cron expression or "одноразовый"
-- Next fire time in UTC
+Displays user's upcoming events and active reminders/tasks in HTML format:
+- Events: title (bold), start time, optional location
+- Reminders/Tasks: ID, name (bold), type ("отправка" or "агент"), recurrence, next fire time in UTC
 
-If no triggers: shows hint to ask Marta to set up reminders.
+If nothing scheduled: shows hint to ask Marta to set up events or reminders.
+
+`/triggers` is registered as an alias for backward compatibility.
 
 ### Adding a New Command
 

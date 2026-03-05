@@ -15,8 +15,21 @@ class UserDeniedError(Exception):
     """Raised when a user denies a tool approval request."""
 
 
+def _parse_datetime(iso_str: str, field_name: str):
+    """Parse ISO 8601 string to UTC-aware datetime."""
+    from datetime import datetime as dt, timezone as tz
+    try:
+        parsed = dt.fromisoformat(iso_str.strip().replace("Z", "+00:00"))
+        if parsed.tzinfo:
+            return parsed.astimezone(tz.utc)
+        return parsed.replace(tzinfo=tz.utc)
+    except (ValueError, AttributeError):
+        raise ModelRetry(f"Invalid {field_name}: {iso_str}")
+
+
 async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_type: str,
-                                       payload: str, fire_at_iso: str, cron_expression: str = "") -> str:
+                                       payload: str, fire_at_iso: str, cron_expression: str = "",
+                                       event_id: int = None) -> str:
     """Shared validation + creation for trigger tools. Returns formatted result string."""
     from datetime import datetime as dt, timezone as tz
 
@@ -28,7 +41,7 @@ async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, acti
     if len(existing) >= config.trigger_max_per_user:
         raise ModelRetry(
             f"Trigger limit reached ({config.trigger_max_per_user} active triggers). "
-            "Cancel some existing triggers first via cancel_trigger."
+            "Cancel some existing ones first via cancel_reminder."
         )
 
     try:
@@ -60,6 +73,8 @@ async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, acti
         user_id=ctx.deps.user_id, name=name.strip(), action_type=action_type,
         action_payload=payload.strip(), next_fire_at=fire_at, cron_expression=cron_expr,
     )
+    if event_id:
+        await ctx.deps.trigger_repo.update_trigger_event(trigger.id, ctx.deps.user_id, event_id)
     type_label = "reminder" if action_type == "send_message" else "task"
     logger.info("Trigger %s created: id=%s max_fires=%s", type_label, trigger.id, trigger.max_fires)
     return (
@@ -378,20 +393,20 @@ def register_tools(agent: Agent[BotDeps]) -> None:
                 return "Subtitles are disabled or unavailable for this video."
             raise ModelRetry(f"YouTube transcript error: {error_msg}")
 
-    # ── Trigger tools ─────────────────────────────────────────────────
+    # ── Calendar tools ────────────────────────────────────────────────
 
     @agent.tool
-    async def create_trigger_reminder(
+    async def create_reminder(
         ctx: RunContext[BotDeps],
         name: str,
         message: str,
         fire_at_iso: str,
         cron_expression: str = "",
+        event_id: int = 0,
     ) -> str:
-        """Create a reminder — delivers a fixed message at a scheduled time. No LLM call, cheap.
-
-        Use for: reminders, notifications, greetings, any message where the exact text is known now.
-        Examples: "напомни купить молоко в 18:00", "говори доброе утро каждый день".
+        """Create a reminder — sends exact text at the specified time. No AI processing.
+        Use for: notifications, greetings, simple reminders where exact text is known.
+        Can be linked to a calendar event (e.g., "remind 1 hour before meeting").
 
         fire_at_iso: UTC datetime (ISO 8601). CONVERT user's local time to UTC!
         cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am UTC).
@@ -402,21 +417,30 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             message: The exact text to deliver at fire time.
             fire_at_iso: When to fire, UTC datetime in ISO 8601 format.
             cron_expression: Optional cron for recurring reminders.
+            event_id: Optional event ID to link this reminder to a calendar event.
         """
-        return await _validate_and_create_trigger(ctx, name, "send_message", message, fire_at_iso, cron_expression)
+        linked_event_id = event_id if event_id else None
+        if linked_event_id and ctx.deps.event_repo:
+            event = await ctx.deps.event_repo.get_event(linked_event_id, ctx.deps.user_id)
+            if not event:
+                raise ModelRetry(f"Event #{linked_event_id} not found.")
+        return await _validate_and_create_trigger(
+            ctx, name, "send_message", message, fire_at_iso, cron_expression,
+            event_id=linked_event_id
+        )
 
     @agent.tool
-    async def create_trigger_task(
+    async def create_task(
         ctx: RunContext[BotDeps],
         name: str,
         instruction: str,
         fire_at_iso: str,
         cron_expression: str = "",
     ) -> str:
-        """Create a scheduled task — wakes up the agent at fire time to execute an instruction.
+        """Create an auto-task — wakes up the agent at fire time to think and act.
         Full LLM call with access to all tools (web search, weather, memory, etc.).
 
-        Use for: weather/news briefings, research, monitoring, anything that needs fresh data or thinking.
+        Use for: weather/news briefings, research, monitoring, anything needing fresh data or thinking.
         Examples: "каждое утро рассказывай погоду", "каждый понедельник обзор новостей по AI".
 
         fire_at_iso: UTC datetime (ISO 8601). CONVERT user's local time to UTC!
@@ -432,12 +456,12 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         return await _validate_and_create_trigger(ctx, name, "agent_process", instruction, fire_at_iso, cron_expression)
 
     @agent.tool
-    async def list_triggers(ctx: RunContext[BotDeps]) -> str:
-        """List user's active scheduled triggers (reminders and tasks).
-        Use when user asks about their reminders, scheduled tasks, or triggers."""
+    async def list_schedule(ctx: RunContext[BotDeps]) -> str:
+        """List user's active reminders and auto-tasks (scheduled items).
+        Use when user asks about their reminders, tasks, or schedule."""
         triggers = await ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
         if not triggers:
-            return "No active triggers (reminders or tasks)."
+            return "No active reminders or tasks."
         type_label = {"send_message": "reminder", "agent_process": "task"}
         lines = []
         for t in triggers:
@@ -452,15 +476,156 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         return "\n".join(lines)
 
     @agent.tool
-    async def cancel_trigger(ctx: RunContext[BotDeps], trigger_id: int) -> str:
-        """Cancel a scheduled trigger (reminder or task) by its ID.
+    async def cancel_reminder(ctx: RunContext[BotDeps], trigger_id: int) -> str:
+        """Cancel a scheduled reminder or auto-task by its ID.
 
         Args:
-            trigger_id: The ID of the trigger to cancel (from list_triggers).
+            trigger_id: The ID of the reminder/task to cancel (from list_schedule).
         """
         if await ctx.deps.trigger_repo.cancel_trigger(trigger_id, ctx.deps.user_id):
-            return f"Trigger #{trigger_id} cancelled."
-        raise ModelRetry(f"Trigger #{trigger_id} not found or already inactive.")
+            return f"Reminder/task #{trigger_id} cancelled."
+        raise ModelRetry(f"Reminder/task #{trigger_id} not found or already inactive.")
+
+    @agent.tool
+    async def create_event(
+        ctx: RunContext[BotDeps],
+        title: str,
+        start_at_iso: str,
+        end_at_iso: str = "",
+        all_day: bool = False,
+        location: str = "",
+        description: str = "",
+    ) -> str:
+        """Create a calendar event — a time block in the user's schedule.
+        Use for appointments, meetings, plans, deadlines. Events are NOT executed —
+        they exist in the calendar for reference.
+
+        Examples: "обед с Леной в 14:00-15:00", "дедлайн проекта 10 марта",
+        "день рождения мамы" (all_day=true).
+
+        Args:
+            title: Event name.
+            start_at_iso: Start time as UTC ISO 8601. Convert user's local time to UTC.
+            end_at_iso: End time as UTC ISO 8601. Optional for point-in-time events.
+            all_day: True for whole-day events (birthdays, holidays, deadlines).
+            location: Optional location/place.
+            description: Optional details.
+        """
+        if not title.strip():
+            raise ModelRetry("title is required")
+        if not ctx.deps.event_repo:
+            raise ModelRetry("Event repository not available.")
+
+        start_at = _parse_datetime(start_at_iso, "start_at_iso")
+        end_at = _parse_datetime(end_at_iso, "end_at_iso") if end_at_iso.strip() else None
+
+        if end_at and end_at <= start_at:
+            raise ModelRetry("end_at must be after start_at")
+
+        event = await ctx.deps.event_repo.create_event(
+            user_id=ctx.deps.user_id, title=title.strip(),
+            start_at=start_at, end_at=end_at, all_day=all_day,
+            location=location.strip() or None,
+            description=description.strip(),
+        )
+        return (
+            f"Event #{event.id} created: '{title.strip()}'\n"
+            f"When: {start_at.strftime('%Y-%m-%d %H:%M')} UTC"
+            + (f" – {end_at.strftime('%H:%M')} UTC" if end_at else "")
+            + (f"\nLocation: {location.strip()}" if location.strip() else "")
+        )
+
+    @agent.tool
+    async def list_events(ctx: RunContext[BotDeps], days_ahead: int = 7) -> str:
+        """List user's upcoming calendar events.
+
+        Args:
+            days_ahead: How many days ahead to show (default 7, max 30).
+        """
+        from datetime import datetime as dt, timezone as tz, timedelta
+
+        if not ctx.deps.event_repo:
+            raise ModelRetry("Event repository not available.")
+
+        days_ahead = min(max(days_ahead, 1), 30)
+        now = dt.now(tz.utc)
+        to_date = now + timedelta(days=days_ahead)
+
+        events = await ctx.deps.event_repo.get_user_events(
+            ctx.deps.user_id, from_date=now, to_date=to_date
+        )
+        if not events:
+            return f"No events in the next {days_ahead} days."
+
+        lines = []
+        for e in events:
+            time_str = (
+                e.start_at.strftime("%Y-%m-%d") + " (all day)"
+                if e.all_day
+                else e.start_at.strftime("%Y-%m-%d %H:%M")
+            )
+            if e.end_at and not e.all_day:
+                time_str += f" – {e.end_at.strftime('%H:%M')}"
+            loc = f", {e.location}" if e.location else ""
+            lines.append(f"- '{e.title}', {time_str} UTC{loc} (id={e.id})")
+        return "\n".join(lines)
+
+    @agent.tool
+    async def update_event(
+        ctx: RunContext[BotDeps],
+        event_id: int,
+        title: str = "",
+        start_at_iso: str = "",
+        end_at_iso: str = "",
+        location: str = "",
+        description: str = "",
+    ) -> str:
+        """Update an existing calendar event. Only provide fields that should change.
+
+        Args:
+            event_id: The ID of the event to update (from list_events).
+            title: New title. Omit to keep unchanged.
+            start_at_iso: New start time as UTC ISO 8601. Omit to keep unchanged.
+            end_at_iso: New end time as UTC ISO 8601. Omit to keep unchanged.
+            location: New location. Omit to keep unchanged.
+            description: New description. Omit to keep unchanged.
+        """
+        if not ctx.deps.event_repo:
+            raise ModelRetry("Event repository not available.")
+
+        kwargs = {}
+        if title.strip():
+            kwargs["title"] = title.strip()
+        if start_at_iso.strip():
+            kwargs["start_at"] = _parse_datetime(start_at_iso, "start_at_iso")
+        if end_at_iso.strip():
+            kwargs["end_at"] = _parse_datetime(end_at_iso, "end_at_iso")
+        if location.strip():
+            kwargs["location"] = location.strip()
+        if description.strip():
+            kwargs["description"] = description.strip()
+
+        if not kwargs:
+            raise ModelRetry("At least one field must be provided to update.")
+
+        event = await ctx.deps.event_repo.update_event(event_id, ctx.deps.user_id, **kwargs)
+        if not event:
+            raise ModelRetry(f"Event #{event_id} not found or does not belong to user.")
+        return f"Event #{event_id} updated: '{event.title}'"
+
+    @agent.tool
+    async def delete_event(ctx: RunContext[BotDeps], event_id: int) -> str:
+        """Delete a calendar event. Linked reminders will remain but become standalone.
+
+        Args:
+            event_id: The ID of the event to delete (from list_events).
+        """
+        if not ctx.deps.event_repo:
+            raise ModelRetry("Event repository not available.")
+        ok = await ctx.deps.event_repo.delete_event(event_id, ctx.deps.user_id)
+        if not ok:
+            raise ModelRetry(f"Event #{event_id} not found or does not belong to user.")
+        return f"Event #{event_id} deleted."
 
     # ── Timezone ──────────────────────────────────────────────────────
 

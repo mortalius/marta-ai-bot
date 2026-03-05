@@ -2,7 +2,7 @@
 
 **Files:** `src/services/reflection_service.py`, `src/services/consolidation_service.py`, `src/tools/mcp_tools.py` (memory tools), `src/ai/prompts.py` (prompt injection)
 
-For the conceptual model (what each memory layer is and why) see [docs/memory-architecture.md](memory-architecture.md).
+For the conceptual model (what each memory layer is and why) see [concepts/memory.md](concepts/memory.md).
 
 ## Overview
 
@@ -245,7 +245,7 @@ Wired in `main.py` during `start()`:
 self._consolidation_service = ConsolidationService(config, episode_repo, memory_repo, user_repo)
 await self._consolidation_service.start()
 ```
-Uses **scheduler DB session** (separate from main handler) to avoid SQLite lock contention.
+Uses the shared session factory with session-per-operation pattern.
 
 Stopped in `shutdown()`:
 ```python

@@ -2,7 +2,7 @@
 
 > **Status**: Draft
 > **Date**: 2026-03-01
-> **Related spec**: [docs/memory-architecture.md](memory-architecture.md)
+> **Related concept**: [docs/concepts/memory.md](../concepts/memory.md)
 
 ---
 

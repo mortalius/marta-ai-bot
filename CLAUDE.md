@@ -71,6 +71,18 @@ Ideas, bugs, and research topics that come up during conversations but aren't im
 - Update status when a backlog item gets implemented
 - Don't force it - only suggest when genuinely useful
 
+## Concepts
+
+Human-readable documentation describing key concepts and systems in plain language — no deep technical details, just how things work from the user's perspective. Located in `docs/concepts/`.
+
+| Concept | Doc |
+|---------|-----|
+| Memory (4 layers, reflection, consolidation) | [docs/concepts/memory.md](docs/concepts/memory.md) |
+| Personas (characters, switching) | [docs/concepts/personas.md](docs/concepts/personas.md) |
+| Calendar (events, reminders, tasks) | [docs/concepts/calendar.md](docs/concepts/calendar.md) |
+| Notes (personal text storage, labels) | [docs/concepts/notes.md](docs/concepts/notes.md) |
+| Conversation (message flow, tools, progress) | [docs/concepts/conversation.md](docs/concepts/conversation.md) |
+
 ## Overview
 
 **Marta** — personal AI Telegram Bot powered by pydantic-ai (`pydantic-ai`) with multi-layer memory architecture (working/narrative/episodic/semantic), image support, voice message transcription, YouTube video summarization, scheduled triggers, and switchable personas. Default female persona ("Marta") with 5 available personas. Single Agent singleton shared across all users, with per-user DB-persisted message history (windowed). Background services: Reflection (narrative + episodic extraction) and Consolidation (old episodes → semantic facts). Native `@agent.tool` tools for web search/weather/memory/YouTube transcripts/triggers/personas. DB-based user authorization with admin dashboard.
@@ -90,6 +102,7 @@ python -m src.main
 
 ```
 docs/
+├── concepts/                   # Human-readable concept docs (calendar, etc.)
 ├── designdocs/                 # Technical design documents for features
 ├── backlog/
 │   ├── ideas/                  # New features, enhancements
@@ -107,8 +120,8 @@ src/
 │   ├── schema.sql              # PostgreSQL DDL (all tables, indexes, triggers)
 │   ├── migrations/             # Incremental SQL migrations (when needed)
 │   ├── engine.py               # Async + sync engine factories (asyncpg, psycopg2)
-│   ├── models.py               # SQLAlchemy ORM (8 tables: TIMESTAMPTZ, JSONB, CHECK constraints)
-│   └── repository.py           # Async repository pattern (8 repos + DatabaseManager, session-per-op)
+│   ├── models.py               # SQLAlchemy ORM (9 tables: TIMESTAMPTZ, JSONB, CHECK constraints)
+│   └── repository.py           # Async repository pattern (9 repos + DatabaseManager, session-per-op)
 ├── ai/
 │   ├── agent.py                # Agent singleton factory (create_agent, dynamic instructions)
 │   ├── deps.py                 # BotDeps dataclass - DI container for agent tools
@@ -116,7 +129,7 @@ src/
 │   └── personas/               # Persona .md files (marta, professional, rebel, philosopher, chaos)
 ├── bot/
 │   ├── handlers.py             # Telegram message handlers (text + photo + voice)
-│   ├── commands.py             # /start, /help, /memory, /stats, /reset, /triggers, /notes
+│   ├── commands.py             # /start, /help, /memory, /stats, /reset, /calendar (/triggers alias), /notes
 │   └── message_buffer.py       # Per-user debounce (merge rapid-fire messages)
 ├── services/
 │   ├── session_manager.py      # HistoryManager - per-user message history with async DB persistence
@@ -129,7 +142,7 @@ src/
 │   └── consolidation_service.py  # Consolidation: old episodes (>90d) → semantic memory facts
 ├── tools/
 │   ├── locks.py                # Per-user asyncio.Lock for concurrent tool serialization
-│   └── mcp_tools.py            # Native @agent.tool tools (16 tools)
+│   └── mcp_tools.py            # Native @agent.tool tools (20 tools: +4 event tools, renamed trigger tools)
 ├── admin/
 │   ├── app.py                  # Flask app factory (accepts sync session factory)
 │   ├── auth.py                 # Session-based auth decorator
@@ -154,14 +167,13 @@ Detailed docs for each subsystem. **You MUST read the linked doc before modifyin
 | Database schema & repos       | [docs/database.md](docs/database.md)                       | `src/database/engine.py`, `src/database/models.py`, `src/database/repository.py`                        |
 | User authorization            | [docs/authorization.md](docs/authorization.md)             | `src/database/repository.py`, `src/bot/handlers.py`                                                     |
 | Persona & system prompt       | [docs/persona-and-prompts.md](docs/persona-and-prompts.md) | `src/ai/prompts.py`, `src/ai/personas/`, `src/ai/agent.py`                                              |
-| Memory architecture (concept) | [docs/memory-architecture.md](docs/memory-architecture.md) | —                                                                                                       |
 | Memory services (impl)        | [docs/memory-services.md](docs/memory-services.md)         | `src/services/reflection_service.py`, `src/services/consolidation_service.py`                           |
 | Agent & history management    | [docs/session-management.md](docs/session-management.md)   | `src/ai/agent.py`, `src/ai/deps.py`, `src/services/session_manager.py`                                  |
 | Tools                         | [docs/mcp-tools.md](docs/mcp-tools.md)                     | `src/tools/mcp_tools.py`, `src/tools/locks.py`                                                          |
 | Telegram handlers & commands  | [docs/telegram-handlers.md](docs/telegram-handlers.md)     | `src/bot/handlers.py`, `src/bot/commands.py`                                                            |
 | Message buffer (debounce)     | [docs/message-buffer.md](docs/message-buffer.md)           | `src/bot/message_buffer.py`                                                                             |
 | Response formatting           | [docs/formatting.md](docs/formatting.md)                   | `src/utils/formatter.py`, `src/utils/telegram.py`                                                       |
-| Scheduled triggers            | [docs/triggers.md](docs/triggers.md)                       | `src/database/models.py`, `src/tools/mcp_tools.py`, `src/services/trigger_scheduler.py`                 |
+| Calendar (events, reminders, tasks) | [docs/triggers.md](docs/triggers.md)               | `src/database/models.py`, `src/tools/mcp_tools.py`, `src/services/trigger_scheduler.py`                 |
 | Tool progress & approval      | [docs/progress-tracking.md](docs/progress-tracking.md)     | `src/services/progress_tracker.py`, `src/services/approval_manager.py`, `src/services/agent_service.py` |
 | Admin dashboard               | [docs/admin-dashboard.md](docs/admin-dashboard.md)         | `src/admin/`                                                                                            |
 | Logging                       | [docs/logging.md](docs/logging.md)                         | `src/utils/logger.py`                                                                                   |

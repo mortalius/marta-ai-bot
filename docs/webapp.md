@@ -4,7 +4,7 @@
 
 ## Overview
 
-Telegram Mini App — embedded WebView UI for managing the bot without text commands. Opens via the Menu Button next to the chat input field. Provides visual management of personas, triggers, notes, memory, timezone, and changelog. No LLM tokens consumed.
+Telegram Mini App — embedded WebView UI for managing the bot without text commands. Opens via the Menu Button next to the chat input field. Provides visual management of personas, calendar events, reminders, tasks, notes, memory, timezone, and changelog. No LLM tokens consumed.
 
 ## Architecture
 
@@ -91,6 +91,15 @@ All endpoints return JSON. Authenticated endpoints require `X-Init-Data` header.
 | GET | `/api/personas` | Yes | List all personas with `is_current` flag |
 | POST | `/api/personas` | Yes | Switch persona. Body: `{"persona": "key"}`. Also updates menu button emoji via fire-and-forget async call. |
 
+### Events
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/events` | Yes | List events (optionally filtered by date range via `from` / `to` query params) |
+| POST | `/api/events` | Yes | Create an event. Body: `{"title", "start_at", "description?", "end_at?", "all_day?", "location?"}` |
+| PUT | `/api/events/<id>` | Yes | Update an event. Body: any subset of event fields |
+| DELETE | `/api/events/<id>` | Yes | Delete an event |
+
 ### Triggers
 
 | Method | Path | Auth | Description |
@@ -155,8 +164,8 @@ Single-file SPA with inline CSS/JS. Stack:
 
 | Tab | Content |
 |-----|---------|
-| Home | Quick stats, recent triggers, recent notes |
-| Triggers | Full trigger list with delete |
+| Home | Quick stats, recent events/reminders, recent notes |
+| Calendar | Calendar view with events, reminders, and tasks |
 | Notes | Note list, detail view, edit |
 | Memory | Fact list with delete, clear all |
 | Profile | User info, persona selector, timezone picker, changelog |

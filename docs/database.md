@@ -4,7 +4,7 @@
 
 ## Overview
 
-PostgreSQL database with async SQLAlchemy (asyncpg driver). 8 tables, 8 async repository classes using session-per-operation pattern. Schema DDL in `src/database/schema.sql`.
+PostgreSQL database with async SQLAlchemy (asyncpg driver). 9 tables, 9 async repository classes using session-per-operation pattern. Schema DDL in `src/database/schema.sql`.
 
 Two engine factories in `src/database/engine.py`:
 - `create_async_db(url)` — async engine (asyncpg) for main bot
@@ -54,12 +54,30 @@ Indexes: `idx_conversation_user_ts_desc(user_id, timestamp DESC)`
 | `memory_text` | TEXT NOT NULL DEFAULT '' | All facts as text, one per line with `- ` prefix |
 | `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
+### `events` — Calendar events
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | SERIAL PK | |
+| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `title` | VARCHAR(255) NOT NULL | Event title |
+| `description` | TEXT | Optional description |
+| `start_at` | TIMESTAMPTZ NOT NULL | Event start time (UTC) |
+| `end_at` | TIMESTAMPTZ | Optional event end time (UTC) |
+| `all_day` | BOOLEAN NOT NULL DEFAULT false | All-day event flag |
+| `location` | VARCHAR(500) | Optional location |
+| `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
+| `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
+
+Indexes: `idx_event_user_date(user_id, start_at)`
+
 ### `scheduled_triggers` — Scheduled proactive actions
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | SERIAL PK | |
 | `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `event_id` | INTEGER, nullable FK → events ON DELETE SET NULL | Associated calendar event |
 | `name` | VARCHAR(255) NOT NULL | Human-readable trigger name |
 | `action_type` | VARCHAR(50) NOT NULL CHECK IN ('send_message','agent_process') | |
 | `action_payload` | TEXT NOT NULL | Message text or agent prompt |
@@ -132,7 +150,7 @@ BEGIN NEW.updated_at = NOW(); RETURN NEW; END;
 $$ LANGUAGE plpgsql;
 ```
 
-Applied to: `users`, `user_memory`, `scheduled_triggers`, `user_notes`, `agent_message_history`, `user_narrative`.
+Applied to: `users`, `user_memory`, `events`, `scheduled_triggers`, `user_notes`, `agent_message_history`, `user_narrative`.
 
 ## DatabaseManager
 
@@ -169,6 +187,14 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - `await set_memory_text(user_id, text)` — upsert
 - `await append_to_memory(user_id, fact)` → updated text
 
+### EventRepository
+- `await create_event(user_id, title, description, start_at, end_at, all_day, location)` → Event
+- `await get_user_events(user_id, from_dt, to_dt)` → List[Event] — filter by date range
+- `await get_event(event_id, user_id)` → Event | None
+- `await update_event(event_id, user_id, **fields)` → Event | None — update provided fields only
+- `await delete_event(event_id, user_id)` → bool
+- `await count_user_events(user_id)` → int
+
 ### TriggerRepository
 - `await create_trigger(user_id, name, action_type, payload, next_fire_at, cron, max_fires)`
 - `await get_due_triggers(now_utc)` — active + pending + past `next_fire_at`
@@ -177,6 +203,7 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - `await get_user_triggers(user_id, active_only=True)`
 - `await cancel_trigger(trigger_id, user_id)` → bool
 - `await mark_fired(trigger_id, next_fire_at, error)` — updates count, deactivates if max reached
+- `await update_trigger_event(trigger_id, user_id, event_id)` → bool — associate trigger with a calendar event
 - `await recover_stale_firing()` — crash recovery
 - `await cleanup_inactive(days=30)` — delete old inactive triggers
 

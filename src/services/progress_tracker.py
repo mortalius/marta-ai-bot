@@ -24,10 +24,16 @@ TOOL_EMOJI_MAP: dict[str, tuple[str, str]] = {
     "youtube_transcript": ("\U0001f3ac", "смотрю видео"),
     # Weather
     "get_weather": ("\U0001f324", "гляжу в окно"),
-    # Triggers
-    "create_trigger": ("\u23f0", "кручу будильник"),
-    "list_triggers": ("\u23f0", "кручу будильник"),
-    "cancel_trigger": ("\u23f0", "кручу будильник"),
+    # Calendar — events
+    "create_event": ("\U0001f4c5", "записываю в календарь"),
+    "list_events": ("\U0001f4c5", "листаю календарь"),
+    "update_event": ("\U0001f4c5", "правлю календарь"),
+    "delete_event": ("\U0001f4c5", "чищу календарь"),
+    # Calendar — reminders & tasks
+    "create_reminder": ("\u23f0", "кручу будильник"),
+    "create_task": ("\u23f0", "кручу будильник"),
+    "list_schedule": ("\u23f0", "кручу будильник"),
+    "cancel_reminder": ("\u23f0", "кручу будильник"),
     # Timezone
     "set_timezone": ("\U0001f550", "сверяю часы"),
     # Notes

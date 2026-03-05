@@ -26,6 +26,7 @@ from .models import (
     User,
     Conversation,
     UserMemory,
+    Event,
     ScheduledTrigger,
     UserNote,
     AgentMessageHistory,
@@ -612,6 +613,139 @@ class TriggerRepository:
             )
             await session.commit()
             return result.rowcount
+
+    async def update_trigger_event(
+        self, trigger_id: int, user_id: int, event_id: int
+    ) -> bool:
+        """Link a trigger to an event."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(ScheduledTrigger).where(
+                    ScheduledTrigger.id == trigger_id,
+                    ScheduledTrigger.user_id == user_id,
+                )
+            )
+            trigger = result.scalar_one_or_none()
+            if not trigger:
+                return False
+            trigger.event_id = event_id
+            await session.commit()
+            return True
+
+
+# ---------------------------------------------------------------------------
+# EventRepository
+# ---------------------------------------------------------------------------
+class EventRepository:
+    """Repository for Event operations."""
+
+    def __init__(self, session_factory: async_sessionmaker[AsyncSession]):
+        self._session_factory = session_factory
+
+    async def create_event(
+        self,
+        user_id: int,
+        title: str,
+        start_at: datetime,
+        end_at: Optional[datetime] = None,
+        all_day: bool = False,
+        location: Optional[str] = None,
+        description: str = "",
+    ) -> Event:
+        async with self._session_factory() as session:
+            event = Event(
+                user_id=user_id,
+                title=title,
+                start_at=start_at,
+                end_at=end_at,
+                all_day=all_day,
+                location=location,
+                description=description,
+            )
+            session.add(event)
+            await session.commit()
+            await session.refresh(event)
+            logger.info(
+                "DB event created: id=%s user=%s title=%r",
+                event.id,
+                user_id,
+                title,
+            )
+            return event
+
+    async def get_user_events(
+        self,
+        user_id: int,
+        from_date: Optional[datetime] = None,
+        to_date: Optional[datetime] = None,
+    ) -> list[Event]:
+        """Get user events in a date range, ordered by start_at."""
+        async with self._session_factory() as session:
+            stmt = select(Event).where(Event.user_id == user_id)
+            if from_date:
+                stmt = stmt.where(Event.start_at >= from_date)
+            if to_date:
+                stmt = stmt.where(Event.start_at < to_date)
+            stmt = stmt.order_by(Event.start_at)
+            result = await session.execute(stmt)
+            return list(result.scalars().all())
+
+    async def get_event(self, event_id: int, user_id: int) -> Optional[Event]:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(Event).where(
+                    Event.id == event_id,
+                    Event.user_id == user_id,
+                )
+            )
+            return result.scalar_one_or_none()
+
+    async def update_event(
+        self, event_id: int, user_id: int, **kwargs
+    ) -> Optional[Event]:
+        """Partial update — only provided kwargs are applied."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(Event).where(
+                    Event.id == event_id,
+                    Event.user_id == user_id,
+                )
+            )
+            event = result.scalar_one_or_none()
+            if not event:
+                return None
+            for key, value in kwargs.items():
+                if hasattr(event, key):
+                    setattr(event, key, value)
+            await session.commit()
+            await session.refresh(event)
+            return event
+
+    async def delete_event(self, event_id: int, user_id: int) -> bool:
+        """Delete event. Linked reminders get event_id=NULL (ON DELETE SET NULL)."""
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(Event).where(
+                    Event.id == event_id,
+                    Event.user_id == user_id,
+                )
+            )
+            event = result.scalar_one_or_none()
+            if not event:
+                return False
+            await session.delete(event)
+            await session.commit()
+            logger.info("DB event deleted: id=%s user=%s", event_id, user_id)
+            return True
+
+    async def count_user_events(self, user_id: int) -> int:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(func.count())
+                .select_from(Event)
+                .where(Event.user_id == user_id)
+            )
+            return result.scalar() or 0
 
 
 # ---------------------------------------------------------------------------

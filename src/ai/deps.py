@@ -30,6 +30,7 @@ class BotDeps:
     history_manager: Any
 
     # Memory architecture repos (optional)
+    event_repo: Any = None
     narrative_repo: Any = None
     episode_repo: Any = None
 

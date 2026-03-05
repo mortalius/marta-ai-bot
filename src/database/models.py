@@ -141,11 +141,48 @@ class UserMemory(Base):
     user = relationship("User", backref="memory")
 
 
+class Event(Base):
+    """Calendar event — a time block in the user's schedule.
+
+    Events are NOT executed. They exist for reference (meetings, appointments,
+    deadlines). Linked reminders are ScheduledTrigger rows with event_id set.
+    """
+
+    __tablename__ = "events"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    user_id = Column(
+        Integer,
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=False, server_default="")
+    start_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    end_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    all_day = Column(Boolean, nullable=False, server_default="false")
+    location = Column(String(500), nullable=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at = Column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    user = relationship("User", backref="events")
+    reminders = relationship("ScheduledTrigger", backref="event", lazy="selectin")
+
+    __table_args__ = (
+        Index("idx_event_user_date", "user_id", "start_at"),
+    )
+
+
 class ScheduledTrigger(Base):
     """Scheduled trigger for proactive bot actions.
 
     Added columns (vs SQLite version):
     - last_fire_attempt_at: idempotency tracking for crash recovery
+    - event_id: optional FK to events (linked reminder)
     """
 
     __tablename__ = "scheduled_triggers"
@@ -168,6 +205,11 @@ class ScheduledTrigger(Base):
     fire_count = Column(Integer, default=0, nullable=False)
     last_error = Column(Text, nullable=True)
     max_fires = Column(Integer, nullable=True)  # NULL = unlimited (recurring)
+    event_id = Column(
+        Integer,
+        ForeignKey("events.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=func.now()
     )

@@ -86,6 +86,7 @@ class AgentService:
             session_factory=self.session_factory,
             memory_repo=self.history_manager.memory_repo,
             trigger_repo=getattr(self, '_trigger_repo', None),
+            event_repo=getattr(self, '_event_repo', None),
             user_repo=self.user_repo,
             note_repo=getattr(self, '_note_repo', None),
             narrative_repo=getattr(self, '_narrative_repo', None),

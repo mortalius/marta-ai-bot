@@ -8,6 +8,8 @@ and /help.
 from telegram import Update
 from telegram.ext import ContextTypes
 
+from datetime import timezone
+
 from ..database.repository import UserRepository, UserMemoryRepository, ConversationRepository
 from ..services.session_manager import HistoryManager
 from ..utils.config import Config
@@ -28,6 +30,7 @@ class CommandHandler:
         history_manager: HistoryManager = None,
         trigger_repo=None,
         note_repo=None,
+        event_repo=None,
     ):
         self.user_repository = user_repository
         self.memory_repo = memory_repo
@@ -36,6 +39,7 @@ class CommandHandler:
         self.history_manager = history_manager
         self.trigger_repo = trigger_repo
         self.note_repo = note_repo
+        self.event_repo = event_repo
         logger.info("CommandHandler initialized")
 
     async def _is_user_authorized(self, user_id: int) -> bool:
@@ -136,7 +140,7 @@ class CommandHandler:
             "/memory — факты, которые я о тебе помню\n"
             "/stats — статистика общения\n"
             "/notes — твои заметки\n"
-            "/triggers — активные напоминания и триггеры\n"
+            "/calendar — календарь, события и напоминания\n"
             "/reset — начать диалог заново (память сохраняется)\n"
             "/help — эта справка"
         )
@@ -228,26 +232,18 @@ class CommandHandler:
         )
 
 
-    async def triggers_command(
+    async def calendar_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
-        """Handle /triggers command — list active triggers."""
+        """Handle /calendar command — show upcoming events and active reminders/tasks."""
+        from datetime import datetime
         if not update.message or not update.effective_user:
             return
         user_id = update.effective_user.id
         if not await self._is_user_authorized(user_id):
             await update.message.reply_text("Доступ закрыт.")
             return
-        if not self.trigger_repo:
-            await update.message.reply_text("Триггеры не настроены.")
-            return
-        triggers = await self.trigger_repo.get_user_triggers(user_id, active_only=True)
-        if not triggers:
-            await update.message.reply_text(
-                "Нет активных триггеров.\n\n"
-                "Попроси меня напомнить о чём-нибудь или настроить регулярную отправку."
-            )
-            return
+
         # Get user timezone for local time display
         user = await self.user_repository.get_user(user_id)
         user_tz = None
@@ -258,23 +254,61 @@ class CommandHandler:
             except Exception:
                 pass
 
-        lines = ["<b>Активные триггеры:</b>\n"]
-        for t in triggers:
-            # Format next fire time
-            if user_tz and t.next_fire_at:
-                local_time = t.next_fire_at.astimezone(user_tz)
-                time_str = local_time.strftime("%d.%m %H:%M")
-            else:
-                time_str = t.next_fire_at.strftime("%d.%m %H:%M") + " UTC"
+        # Fetch events (future only)
+        events = []
+        if self.event_repo:
+            now_utc = datetime.now(timezone.utc)
+            events = await self.event_repo.get_user_events(user_id, from_date=now_utc)
 
-            schedule = f"🔁 {t.cron_expression}" if t.cron_expression else "один раз"
-            icon = "📋" if t.action_type == "agent_process" else "💬"
+        # Fetch active triggers
+        triggers = []
+        if self.trigger_repo:
+            triggers = await self.trigger_repo.get_user_triggers(user_id, active_only=True)
 
-            lines.append(
-                f"{icon} <b>{t.name}</b> — {schedule}\n"
-                f"    ⏰ {time_str}"
+        if not events and not triggers:
+            await update.message.reply_text(
+                "Календарь пуст. Попроси меня создать событие или напоминание!"
             )
-        await update.message.reply_text("\n\n".join(lines), parse_mode="HTML")
+            return
+
+        lines = ["<b>📅 Календарь</b>"]
+
+        # Events section
+        if events:
+            lines.append("\n🔵 <b>События:</b>")
+            for e in events:
+                if user_tz and e.start_at:
+                    start_local = e.start_at.astimezone(user_tz)
+                    time_str = start_local.strftime("%d.%m %H:%M")
+                    if e.end_at:
+                        end_local = e.end_at.astimezone(user_tz)
+                        time_str += f"–{end_local.strftime('%H:%M')}"
+                elif e.all_day:
+                    time_str = e.start_at.strftime("%d.%m") + " (весь день)"
+                else:
+                    time_str = e.start_at.strftime("%d.%m %H:%M") + " UTC"
+                    if e.end_at:
+                        time_str += f"–{e.end_at.strftime('%H:%M')} UTC"
+                loc = f", 📍 {e.location}" if e.location else ""
+                lines.append(f"  • <b>{e.title}</b> — {time_str}{loc}")
+
+        # Triggers section
+        if triggers:
+            lines.append("\n⏰ <b>Напоминания и задачи:</b>")
+            for t in triggers:
+                if user_tz and t.next_fire_at:
+                    local_time = t.next_fire_at.astimezone(user_tz)
+                    time_str = local_time.strftime("%d.%m %H:%M")
+                else:
+                    time_str = t.next_fire_at.strftime("%d.%m %H:%M") + " UTC"
+
+                schedule = f" 🔁 {t.cron_expression}" if t.cron_expression else ""
+                icon = "📋" if t.action_type == "agent_process" else "💬"
+                lines.append(
+                    f"  {icon} <b>{t.name}</b> — ⏰ {time_str}{schedule}"
+                )
+
+        await update.message.reply_text("\n".join(lines), parse_mode="HTML")
 
     async def notes_command(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
@@ -320,5 +354,6 @@ def create_command_handler(
     history_manager: HistoryManager = None,
     trigger_repo=None,
     note_repo=None,
+    event_repo=None,
 ) -> CommandHandler:
-    return CommandHandler(user_repository, memory_repo, conversation_repo, config, history_manager, trigger_repo, note_repo)
+    return CommandHandler(user_repository, memory_repo, conversation_repo, config, history_manager, trigger_repo, note_repo, event_repo)

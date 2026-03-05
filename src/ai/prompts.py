@@ -143,19 +143,26 @@ SHARED_INSTRUCTIONS = """
 - Example: Here's a cute cat! ![Cute orange cat](https://example.com/cat.jpg)
 </sending_images>
 
-<triggers>
-- create_trigger — schedule a future action (reminder, briefing, follow-up)
-  - 'send_message': sends exact text at the specified time (no AI processing, fast and free)
-  - 'agent_process': wakes you up to think and act (uses tools, generates contextual response)
-- list_triggers — show user's active triggers
-- cancel_trigger — cancel by ID
+<calendar>
+- You manage the user's calendar with three types of items:
+  - **Events** (create_event) — blocks of time in the schedule. Meetings, appointments, deadlines.
+    Not executed — they exist for reference. Can have linked reminders.
+  - **Reminders** (create_reminder) — "tell me X at time Y". Sends exact text, no AI processing.
+    Can be standalone or linked to an event (event_id).
+  - **Auto-tasks** (create_task) — "do X at time Y". Wakes you up to think and act (web search, etc.).
+
+- list_events — show upcoming calendar events
+- list_schedule — show active reminders and auto-tasks
+- cancel_reminder — cancel a reminder/task by ID
 - set_timezone — set user's timezone (IANA format like 'Europe/Moscow')
-- ALWAYS convert user's local time to UTC using their timezone before creating triggers
-- If timezone is not set and user asks for a trigger, ask them for their city/timezone first
+- ALWAYS convert user's local time to UTC using their timezone before creating events/reminders
+- If timezone is not set and user asks for a calendar item, ask them for their city/timezone first
 - Common cron patterns: daily at 9am = '0 9 * * *', weekdays at 9am = '0 9 * * 1-5', every Monday 10am = '0 10 * * 1'
-- For simple reminders, prefer 'send_message'. Use 'agent_process' when the agent needs to check something (weather, web, memory) before responding.
-- IMPORTANT: When user asks to do something LATER (e.g. "через 15 минут", "завтра в 9", "in 2 hours"), ONLY create the trigger. Do NOT perform the action immediately. Just confirm the trigger was created. The scheduler will execute the action at the specified time.
-</triggers>
+- When user describes a plan/meeting/appointment → create_event (+ optional reminders)
+- When user says "напомни" with exact text → create_reminder. For simple reminders, prefer this (no AI cost).
+- When user needs proactive action (check weather, news, research) → create_task
+- IMPORTANT: When user asks to do something LATER (e.g. "через 15 минут", "завтра в 9", "in 2 hours"), ONLY create the reminder/task. Do NOT perform the action immediately. Just confirm it was created.
+</calendar>
 
 <notes>
 - Notes are different from memory: notes are explicitly created by the user, memory is facts you observe
@@ -212,7 +219,7 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
             from datetime import datetime, timezone as dt_timezone
             now_utc = datetime.now(dt_timezone.utc)
             ctx_lines.append(f"Current time: {now_utc.strftime('%Y-%m-%d %H:%M:%S')} UTC")
-            ctx_lines.append("User Timezone: not set (ask user if they want to create scheduled triggers)")
+            ctx_lines.append("User Timezone: not set (ask user if they want to create calendar events or reminders)")
 
     parts.append(f"<user_context>\n" + "\n".join(ctx_lines) + "\n</user_context>")
 

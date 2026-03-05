@@ -29,6 +29,7 @@ from .database.repository import (
     ConversationRepository,
     UserMemoryRepository,
     TriggerRepository,
+    EventRepository,
     NoteRepository,
     MessageHistoryRepository,
     NarrativeRepository,
@@ -113,6 +114,7 @@ class TelegramAIBot:
         conversation_repository = ConversationRepository(session_factory)
         memory_repository = UserMemoryRepository(session_factory)
         trigger_repository = TriggerRepository(session_factory)
+        event_repository = EventRepository(session_factory)
         note_repository = NoteRepository(session_factory)
         history_repository = MessageHistoryRepository(session_factory)
         narrative_repository = NarrativeRepository(session_factory)
@@ -147,6 +149,7 @@ class TelegramAIBot:
             )
             # Wire additional repos needed by deps builder
             agent_service._trigger_repo = trigger_repository
+            agent_service._event_repo = event_repository
             agent_service._note_repo = note_repository
             agent_service._narrative_repo = narrative_repository
             agent_service._episode_repo = episode_repository
@@ -181,6 +184,7 @@ class TelegramAIBot:
 
             # Store repos for scheduler/consolidation (same session_factory, no separate session needed)
             self._trigger_repo = trigger_repository
+            self._event_repo = event_repository
             self._user_repo = user_repository
             self._memory_repo = memory_repository
             self._conversation_repo = conversation_repository
@@ -218,6 +222,7 @@ class TelegramAIBot:
                 history_manager=history_manager,
                 trigger_repo=trigger_repository,
                 note_repo=note_repository,
+                event_repo=event_repository,
             )
 
             self.application.add_handler(
@@ -236,7 +241,11 @@ class TelegramAIBot:
                 CommandHandler("reset", command_handler.reset_command)
             )
             self.application.add_handler(
-                CommandHandler("triggers", command_handler.triggers_command)
+                CommandHandler("calendar", command_handler.calendar_command)
+            )
+            # Keep /triggers as alias for backward compatibility
+            self.application.add_handler(
+                CommandHandler("triggers", command_handler.calendar_command)
             )
             self.application.add_handler(
                 CommandHandler("notes", command_handler.notes_command)
@@ -412,7 +421,7 @@ class TelegramAIBot:
                 BotCommand("memory", "Что я о тебе помню"),
                 BotCommand("stats", "Статистика общения"),
                 BotCommand("reset", "Начать диалог заново"),
-                BotCommand("triggers", "Управление триггерами"),
+                BotCommand("calendar", "Календарь и напоминания"),
                 BotCommand("notes", "Мои заметки"),
             ],
             scope=BotCommandScopeAllPrivateChats(),
