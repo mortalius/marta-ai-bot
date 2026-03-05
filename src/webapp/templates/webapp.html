@@ -63,6 +63,16 @@
         /* Persona cards */
         .persona-card-collapsed { max-height: 80px; overflow: hidden; transition: max-height 200ms ease, padding 200ms ease; }
         .persona-card-expanded { max-height: 500px; overflow: visible; transition: max-height 200ms ease, padding 200ms ease; }
+        /* Calendar form inputs — fix native dropdown icon alignment */
+        .cal-input::-webkit-calendar-picker-indicator {
+            filter: invert(0.6);
+            opacity: 0.6;
+            cursor: pointer;
+            padding: 0;
+            margin: 0;
+        }
+        .cal-input::-webkit-date-and-time-value { text-align: left; }
+        .cal-input::-webkit-inner-spin-button { display: none; }
     </style>
 </head>
 <body>
@@ -348,9 +358,10 @@
             var el = document.getElementById('dash-triggers-content');
             try {
                 var now = new Date();
-                var to = new Date(now.getTime() + 14 * 86400000).toISOString();
+                var todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                var to = new Date(todayStart.getTime() + 14 * 86400000).toISOString();
                 var results = await Promise.all([
-                    api('/api/events?from=' + encodeURIComponent(now.toISOString()) + '&to=' + encodeURIComponent(to)),
+                    api('/api/events?from=' + encodeURIComponent(todayStart.toISOString()) + '&to=' + encodeURIComponent(to)),
                     api('/api/triggers'),
                 ]);
                 var events = results[0] || [];
@@ -428,6 +439,8 @@
         var calendarTriggers = [];
         var calShowReminders = false;
         var calShowTasks = false;
+        var calSwipeStartX = 0;
+        var calMonthPickerOpen = false;
 
         function getWeekDays(centerDate) {
             // Return array of 7 dates for the week containing centerDate (Mon-Sun)
@@ -453,8 +466,10 @@
             container.innerHTML = '<div class="flex justify-center py-12"><div class="w-7 h-7 border-[3px] border-gray-600 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div></div>';
 
             var weekDays = getWeekDays(calendarDate);
-            var from = weekDays[0].toISOString();
-            var to = new Date(weekDays[6].getTime() + 86400000).toISOString();
+            var fromDate = new Date(weekDays[0].getFullYear(), weekDays[0].getMonth(), weekDays[0].getDate());
+            var toDate = new Date(weekDays[6].getFullYear(), weekDays[6].getMonth(), weekDays[6].getDate() + 1);
+            var from = fromDate.toISOString();
+            var to = toDate.toISOString();
 
             try {
                 var results = await Promise.all([
@@ -476,6 +491,7 @@
             var monthNames = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
 
             var monthYear = monthNames[calendarDate.getMonth()] + ' ' + calendarDate.getFullYear();
+            var isCurrentWeek = isSameDay(calendarDate, today);
 
             // Which days have events
             var daysWithEvents = {};
@@ -491,10 +507,10 @@
                 var hasEvent = !!daysWithEvents[d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()];
                 var dateNum = d.getDate();
                 var ts = d.getTime();
-                return '<button onclick="selectCalDay(' + ts + ')" class="flex flex-col items-center gap-0.5 py-2 px-1.5 rounded-xl transition-colors ' + (isSelected ? 'bg-accent/20 text-accent' : 'text-gray-400 hover:text-gray-200') + '">'
-                    + '<span class="text-[10px] uppercase">' + dayNames[i] + '</span>'
-                    + '<span class="text-sm font-semibold ' + (isToday && !isSelected ? 'text-white' : '') + '">' + dateNum + '</span>'
-                    + '<div class="w-1 h-1 rounded-full ' + (hasEvent ? (isSelected ? 'bg-accent' : 'bg-gray-500') : 'bg-transparent') + '"></div>'
+                return '<button onclick="selectCalDay(' + ts + ')" class="flex flex-col items-center gap-px py-1 px-1.5 rounded-lg transition-colors ' + (isSelected ? 'bg-accent/20 text-accent' : 'text-gray-400 hover:text-gray-200') + '">'
+                    + '<span class="text-[10px] uppercase leading-tight">' + dayNames[i] + '</span>'
+                    + '<span class="text-[13px] font-semibold leading-tight ' + (isToday && !isSelected ? 'text-white' : '') + '">' + dateNum + '</span>'
+                    + '<div class="w-1 h-1 rounded-full mt-px ' + (hasEvent ? (isSelected ? 'bg-accent' : 'bg-gray-500') : 'bg-transparent') + '"></div>'
                     + '</button>';
             }).join('');
 
@@ -521,16 +537,16 @@
                     var end = new Date(e.end_at);
                     timeStr += ' \u2013 ' + end.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
                 }
-                var locHtml = e.location ? '<div class="text-xs text-gray-500 mt-0.5">📍 ' + escapeHtml(e.location) + '</div>' : '';
+                var locHtml = e.location ? '<div class="text-xs text-gray-500 mt-0.5">\ud83d\udccd ' + escapeHtml(e.location) + '</div>' : '';
                 timelineHtml += '<div class="bg-surface border border-border rounded-xl p-3 mb-2 relative">'
                     + '<div class="flex items-start justify-between">'
                     + '<div class="flex-1 min-w-0">'
-                    + '<div class="text-sm font-medium">🔵 ' + escapeHtml(e.title) + '</div>'
+                    + '<div class="text-sm font-medium">\ud83d\udd35 ' + escapeHtml(e.title) + '</div>'
                     + '<div class="text-xs text-gray-400 mt-0.5">' + timeStr + '</div>'
                     + locHtml
                     + '</div>'
                     + '<div class="relative ml-2">'
-                    + '<button onclick="toggleMenu(\'menu-event-' + e.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">⋮</button>'
+                    + '<button onclick="toggleMenu(\'menu-event-' + e.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
                     + '<div id="menu-event-' + e.id + '" class="menu-popup">'
                     + '<div class="menu-item danger" onclick="deleteCalEvent(' + e.id + ',\'' + escapeAttr(e.title) + '\')">Удалить</div>'
                     + '</div>'
@@ -544,15 +560,15 @@
                 dayTriggers.filter(function(t) { return t.action_type === 'send_message'; }).forEach(function(t) {
                     var fire = new Date(t.next_fire_at);
                     var timeStr = fire.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
-                    var recurStr = t.is_recurring ? ' · 🔁' : '';
+                    var recurStr = t.is_recurring ? ' \u00b7 \ud83d\udd01' : '';
                     timelineHtml += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
                         + '<div class="flex items-start justify-between">'
                         + '<div class="flex-1 min-w-0">'
-                        + '<div class="text-sm font-medium text-gray-300">🔔 ' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-sm font-medium text-gray-300">\ud83d\udd14 ' + escapeHtml(t.name) + '</div>'
                         + '<div class="text-xs text-gray-500 mt-0.5">' + timeStr + recurStr + '</div>'
                         + '</div>'
                         + '<div class="relative ml-2">'
-                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">⋮</button>'
+                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
                         + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
                         + '<div class="menu-item danger" onclick="cancelTrigger(' + t.id + ',\'' + escapeAttr(t.name) + '\')">Отменить</div>'
                         + '</div>'
@@ -567,15 +583,15 @@
                 dayTriggers.filter(function(t) { return t.action_type === 'agent_process'; }).forEach(function(t) {
                     var fire = new Date(t.next_fire_at);
                     var timeStr = fire.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
-                    var recurStr = t.is_recurring ? ' · 🔁' : '';
+                    var recurStr = t.is_recurring ? ' \u00b7 \ud83d\udd01' : '';
                     timelineHtml += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
                         + '<div class="flex items-start justify-between">'
                         + '<div class="flex-1 min-w-0">'
-                        + '<div class="text-sm font-medium text-gray-300">⚡ ' + escapeHtml(t.name) + '</div>'
-                        + '<div class="text-xs text-gray-500 mt-0.5">' + timeStr + ' · автозадача' + recurStr + '</div>'
+                        + '<div class="text-sm font-medium text-gray-300">\u26a1 ' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-xs text-gray-500 mt-0.5">' + timeStr + ' \u00b7 автозадача' + recurStr + '</div>'
                         + '</div>'
                         + '<div class="relative ml-2">'
-                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">⋮</button>'
+                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
                         + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
                         + '<div class="menu-item danger" onclick="cancelTrigger(' + t.id + ',\'' + escapeAttr(t.name) + '\')">Отменить</div>'
                         + '</div>'
@@ -594,23 +610,42 @@
             var filtersHtml = '<div class="flex gap-3 mb-3">'
                 + '<label class="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer">'
                 + '<input type="checkbox" ' + (calShowReminders ? 'checked' : '') + ' onchange="calShowReminders=this.checked;renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
-                + ' 🔔 Напоминания'
+                + ' \ud83d\udd14 Напоминания'
                 + '</label>'
                 + '<label class="flex items-center gap-1.5 text-xs text-gray-400 cursor-pointer">'
                 + '<input type="checkbox" ' + (calShowTasks ? 'checked' : '') + ' onchange="calShowTasks=this.checked;renderCalendar(getWeekDays(calendarDate))" class="rounded border-border bg-surface text-accent w-3.5 h-3.5">'
-                + ' ⚡ Поручения'
+                + ' \u26a1 Поручения'
                 + '</label>'
                 + '</div>';
 
-            container.innerHTML = '<div class="flex items-center justify-between mb-3">'
-                + '<button onclick="calNavWeek(-1)" class="p-2 text-gray-400 hover:text-white">◀</button>'
-                + '<div class="text-sm font-semibold">' + monthYear + '</div>'
-                + '<button onclick="calNavWeek(1)" class="p-2 text-gray-400 hover:text-white">▶</button>'
+            // Today button (shown when not on current day)
+            var todayBtnHtml = !isCurrentWeek
+                ? '<button onclick="calGoToday()" class="text-[11px] text-accent font-medium px-2 py-0.5 rounded-md bg-accent/10 hover:bg-accent/20 transition-colors">Сегодня</button>'
+                : '';
+
+            container.innerHTML = '<div class="flex items-center justify-between mb-2">'
+                + '<button onclick="calNavWeek(-1)" class="p-1.5 text-gray-400 hover:text-white">\u25c0</button>'
+                + '<div class="flex items-center gap-2">'
+                + '<button onclick="toggleMonthPicker()" class="text-base font-bold tracking-tight text-white hover:text-accent transition-colors">' + monthYear + '</button>'
+                + todayBtnHtml
                 + '</div>'
-                + '<div class="flex justify-between mb-4 bg-surface rounded-xl px-1 py-1">' + dayStripHtml + '</div>'
+                + '<button onclick="calNavWeek(1)" class="p-1.5 text-gray-400 hover:text-white">\u25b6</button>'
+                + '</div>'
+                + '<div id="cal-month-picker" class="hidden mb-3"></div>'
+                + '<div id="cal-day-strip" class="flex justify-between mb-3 bg-surface rounded-xl px-1 py-0.5">' + dayStripHtml + '</div>'
                 + filtersHtml
                 + '<div>' + timelineHtml + '</div>'
                 + '<button onclick="showCreateEvent()" class="fixed bottom-24 right-4 w-12 h-12 bg-accent rounded-full flex items-center justify-center text-white text-2xl shadow-lg hover:bg-accent-dim transition-colors z-40">+</button>';
+
+            // Attach swipe handler to day strip
+            var strip = document.getElementById('cal-day-strip');
+            if (strip) {
+                strip.addEventListener('touchstart', function(e) { calSwipeStartX = e.touches[0].clientX; }, {passive: true});
+                strip.addEventListener('touchend', function(e) {
+                    var dx = e.changedTouches[0].clientX - calSwipeStartX;
+                    if (Math.abs(dx) > 50) { calNavWeek(dx < 0 ? 1 : -1); }
+                }, {passive: true});
+            }
         }
 
         function selectCalDay(timestamp) {
@@ -620,6 +655,53 @@
 
         function calNavWeek(dir) {
             calendarDate.setDate(calendarDate.getDate() + dir * 7);
+            loadCalendar();
+        }
+
+        function calGoToday() {
+            calendarDate = new Date();
+            loadCalendar();
+        }
+
+        function toggleMonthPicker() {
+            calMonthPickerOpen = !calMonthPickerOpen;
+            var el = document.getElementById('cal-month-picker');
+            if (!calMonthPickerOpen) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+            el.classList.remove('hidden');
+            var monthNamesShort = ['Янв','Фев','Мар','Апр','Май','Июн','Июл','Авг','Сен','Окт','Ноя','Дек'];
+            var curMonth = calendarDate.getMonth();
+            var curYear = calendarDate.getFullYear();
+            // Year selector
+            var yearHtml = '<div class="flex items-center justify-center gap-4 mb-2">'
+                + '<button onclick="calPickerYear(-1)" class="text-gray-400 hover:text-white p-1">\u25c0</button>'
+                + '<span id="cal-picker-year" class="text-sm font-semibold text-white">' + curYear + '</span>'
+                + '<button onclick="calPickerYear(1)" class="text-gray-400 hover:text-white p-1">\u25b6</button>'
+                + '</div>';
+            // Month grid
+            var gridHtml = '<div class="grid grid-cols-4 gap-1.5">';
+            for (var m = 0; m < 12; m++) {
+                var isCur = m === curMonth && curYear === calendarDate.getFullYear();
+                gridHtml += '<button onclick="calPickMonth(' + m + ')" class="py-1.5 rounded-lg text-xs font-medium transition-colors '
+                    + (isCur ? 'bg-accent/20 text-accent' : 'text-gray-400 hover:text-white hover:bg-surface') + '">'
+                    + monthNamesShort[m] + '</button>';
+            }
+            gridHtml += '</div>';
+            el.innerHTML = '<div class="bg-surface border border-border rounded-xl p-3">' + yearHtml + gridHtml + '</div>';
+        }
+
+        var calPickerYearValue;
+        function calPickerYear(dir) {
+            var el = document.getElementById('cal-picker-year');
+            var y = parseInt(el.textContent) + dir;
+            el.textContent = y;
+            calPickerYearValue = y;
+        }
+
+        function calPickMonth(month) {
+            var yearEl = document.getElementById('cal-picker-year');
+            var year = yearEl ? parseInt(yearEl.textContent) : calendarDate.getFullYear();
+            calendarDate = new Date(year, month, 1);
+            calMonthPickerOpen = false;
             loadCalendar();
         }
 
@@ -645,41 +727,47 @@
 
         function showCreateEvent() {
             var container = document.getElementById('screen-calendar');
-            var dateStr = calendarDate.toISOString().slice(0, 10);
-            container.innerHTML = '<div class="mb-4">'
-                + '<button onclick="loadCalendar()" class="text-gray-400 hover:text-white text-sm flex items-center gap-1">← Назад</button>'
+            var y = calendarDate.getFullYear();
+            var m = String(calendarDate.getMonth() + 1).padStart(2, '0');
+            var d = String(calendarDate.getDate()).padStart(2, '0');
+            var dateStr = y + '-' + m + '-' + d;
+            var inputCls = 'w-full bg-surface border border-border rounded-xl px-4 py-3 text-[15px] text-white focus:border-accent outline-none appearance-none';
+            container.innerHTML = '<div class="mb-5">'
+                + '<button onclick="loadCalendar()" class="text-gray-400 hover:text-white text-sm flex items-center gap-1.5">'
+                + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>'
+                + 'Назад</button>'
                 + '</div>'
-                + '<h2 class="text-lg font-semibold mb-4">Новое событие</h2>'
-                + '<div class="space-y-3">'
+                + '<h2 class="text-xl font-bold mb-5">Новое событие</h2>'
+                + '<div class="space-y-4">'
                 + '<div>'
-                + '<label class="text-xs text-gray-400 mb-1 block">Название</label>'
-                + '<input id="ev-title" type="text" maxlength="255" class="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:border-accent outline-none" placeholder="Обед с Леной">'
+                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Название</label>'
+                + '<input id="ev-title" type="text" maxlength="255" class="' + inputCls + '" placeholder="Обед с Леной">'
                 + '</div>'
                 + '<div>'
-                + '<label class="text-xs text-gray-400 mb-1 block">Дата</label>'
-                + '<input id="ev-date" type="date" value="' + dateStr + '" class="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:border-accent outline-none">'
+                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Дата</label>'
+                + '<input id="ev-date" type="date" value="' + dateStr + '" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '<div class="flex items-center gap-3">'
-                + '<label class="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">'
-                + '<input id="ev-allday" type="checkbox" onchange="document.getElementById(\'ev-times\').classList.toggle(\'hidden\', this.checked)" class="rounded border-border bg-surface text-accent">'
+                + '<label class="flex items-center gap-2.5 text-[15px] text-gray-300 cursor-pointer">'
+                + '<input id="ev-allday" type="checkbox" onchange="document.getElementById(\'ev-times\').classList.toggle(\'hidden\', this.checked)" class="rounded border-border bg-surface text-accent w-4 h-4">'
                 + ' Весь день'
                 + '</label>'
                 + '</div>'
                 + '<div id="ev-times" class="flex gap-3">'
                 + '<div class="flex-1">'
-                + '<label class="text-xs text-gray-400 mb-1 block">Начало</label>'
-                + '<input id="ev-start" type="time" class="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:border-accent outline-none">'
+                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Начало</label>'
+                + '<input id="ev-start" type="time" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '<div class="flex-1">'
-                + '<label class="text-xs text-gray-400 mb-1 block">Конец</label>'
-                + '<input id="ev-end" type="time" class="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:border-accent outline-none">'
+                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Конец</label>'
+                + '<input id="ev-end" type="time" class="' + inputCls + ' cal-input">'
                 + '</div>'
                 + '</div>'
                 + '<div>'
-                + '<label class="text-xs text-gray-400 mb-1 block">Место</label>'
-                + '<input id="ev-location" type="text" maxlength="500" class="w-full bg-surface border border-border rounded-lg px-3 py-2 text-sm text-white focus:border-accent outline-none" placeholder="Кафе на Тверской">'
+                + '<label class="text-xs font-medium text-gray-400 mb-1.5 block">Место</label>'
+                + '<input id="ev-location" type="text" maxlength="500" class="' + inputCls + '" placeholder="Кафе на Тверской">'
                 + '</div>'
-                + '<button onclick="submitCreateEvent()" class="w-full bg-accent hover:bg-accent-dim text-white font-medium py-2.5 rounded-lg transition-colors text-sm mt-2">Создать</button>'
+                + '<button onclick="submitCreateEvent()" class="w-full bg-accent hover:bg-accent-dim text-white font-semibold py-3 rounded-xl transition-colors text-[15px] mt-1">Создать</button>'
                 + '</div>';
         }
 
@@ -693,11 +781,11 @@
 
             var start_at, end_at = null;
             if (allDay) {
-                start_at = date + 'T00:00:00';
+                start_at = new Date(date + 'T00:00:00').toISOString();
             } else {
                 if (!startTime) { showError('Укажите время начала'); return; }
-                start_at = date + 'T' + startTime + ':00';
-                if (endTime) end_at = date + 'T' + endTime + ':00';
+                start_at = new Date(date + 'T' + startTime).toISOString();
+                if (endTime) end_at = new Date(date + 'T' + endTime).toISOString();
             }
 
             try {
