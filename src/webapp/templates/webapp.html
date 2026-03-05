@@ -101,7 +101,7 @@
     </div>
 
     <!-- Main app -->
-    <div id="app" class="hidden flex flex-col min-h-screen">
+    <div id="app" class="hidden flex flex-col h-screen">
         <!-- Content area (scrollable, padded for bottom nav) -->
         <div id="content-area" class="flex-1 pb-20 hide-scrollbar" style="overflow-y: auto;">
             <!-- Tab screens -->
@@ -564,6 +564,85 @@
             renderCalendar(getWeekDays(calendarDate));
         }
 
+        function _buildTimelineHtml() {
+            var dayEvents = calendarEvents.filter(function(e) {
+                return isSameDay(new Date(e.start_at), calendarDate);
+            });
+            var dayTriggers = calendarTriggers.filter(function(t) {
+                if (!t.next_fire_at) return false;
+                return isSameDay(new Date(t.next_fire_at), calendarDate);
+            });
+            var html = '';
+            var selectedDateStr = calendarDate.toLocaleDateString('ru-RU', {day: 'numeric', month: 'long', weekday: 'long'});
+            html += '<div class="text-center text-[13px] text-gray-500 mb-3">' + selectedDateStr.charAt(0).toUpperCase() + selectedDateStr.slice(1) + '</div>';
+            dayEvents.forEach(function(e) { html += renderEventCard(e); });
+            if (calShowReminders) {
+                dayTriggers.filter(function(t) { return t.action_type === 'send_message'; }).forEach(function(t) {
+                    var fire = new Date(t.next_fire_at);
+                    var timeStr = fire.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
+                    var recurStr = t.is_recurring ? ' \u00b7 \ud83d\udd01' : '';
+                    html += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
+                        + '<div class="flex items-start justify-between">'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="text-[15px] font-medium text-gray-300">\ud83d\udd14 ' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-[13px] text-gray-500 mt-0.5">' + timeStr + recurStr + '</div>'
+                        + '</div>'
+                        + '<div class="relative ml-2">'
+                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
+                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
+                        + '<div class="menu-item danger" onclick="cancelTrigger(' + t.id + ',\'' + escapeAttr(t.name) + '\')">Отменить</div>'
+                        + '</div>'
+                        + '</div>'
+                        + '</div>'
+                        + '</div>';
+                });
+            }
+            if (calShowTasks) {
+                dayTriggers.filter(function(t) { return t.action_type === 'agent_process'; }).forEach(function(t) {
+                    var fire = new Date(t.next_fire_at);
+                    var timeStr = fire.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
+                    var recurStr = t.is_recurring ? ' \u00b7 \ud83d\udd01' : '';
+                    html += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
+                        + '<div class="flex items-start justify-between">'
+                        + '<div class="flex-1 min-w-0">'
+                        + '<div class="text-[15px] font-medium text-gray-300">\u26a1 ' + escapeHtml(t.name) + '</div>'
+                        + '<div class="text-[13px] text-gray-500 mt-0.5">' + timeStr + ' \u00b7 автозадача' + recurStr + '</div>'
+                        + '</div>'
+                        + '<div class="relative ml-2">'
+                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
+                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
+                        + '<div class="menu-item danger" onclick="cancelTrigger(' + t.id + ',\'' + escapeAttr(t.name) + '\')">Отменить</div>'
+                        + '</div>'
+                        + '</div>'
+                        + '</div>'
+                        + '</div>';
+                });
+            }
+            var hasItems = dayEvents.length > 0 || (calShowReminders && dayTriggers.some(function(t){ return t.action_type === 'send_message'; })) || (calShowTasks && dayTriggers.some(function(t){ return t.action_type === 'agent_process'; }));
+            if (!hasItems) {
+                html += '<div class="text-center text-gray-500 py-6 text-[15px]">Нет событий</div>';
+                var upcoming = calendarEvents.filter(function(e) {
+                    return new Date(e.start_at) > calendarDate;
+                }).sort(function(a, b) { return new Date(a.start_at) - new Date(b.start_at); });
+                if (upcoming.length > 0) {
+                    html += '<div class="mt-2">'
+                        + '<div class="text-[13px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Ближайшие</div>';
+                    var shownDates = {};
+                    upcoming.slice(0, 5).forEach(function(e) {
+                        var d = new Date(e.start_at);
+                        var dayKey = d.toLocaleDateString('ru', {day: 'numeric', month: 'long'});
+                        if (!shownDates[dayKey]) {
+                            shownDates[dayKey] = true;
+                            html += '<div class="text-[13px] text-gray-500 mt-3 mb-1">' + dayKey + '</div>';
+                        }
+                        html += renderEventCard(e);
+                    });
+                    html += '</div>';
+                }
+            }
+            return html;
+        }
+
         function renderCalendar(weekDays) {
             var container = document.getElementById('screen-calendar');
             var today = new Date();
@@ -596,97 +675,7 @@
                     + '</button>';
             }).join('');
 
-            // Filter selected day events
-            var dayEvents = calendarEvents.filter(function(e) {
-                return isSameDay(new Date(e.start_at), calendarDate);
-            });
-
-            // Filter triggers for selected day
-            var dayTriggers = calendarTriggers.filter(function(t) {
-                if (!t.next_fire_at) return false;
-                return isSameDay(new Date(t.next_fire_at), calendarDate);
-            });
-
-            // Build timeline items
-            var timelineHtml = '';
-
-            // Date header
-            var selectedDateStr = calendarDate.toLocaleDateString('ru-RU', {day: 'numeric', month: 'long', weekday: 'long'});
-            timelineHtml += '<div class="text-center text-[13px] text-gray-500 mb-3">' + selectedDateStr.charAt(0).toUpperCase() + selectedDateStr.slice(1) + '</div>';
-
-            // Events (always shown)
-            dayEvents.forEach(function(e) { timelineHtml += renderEventCard(e); });
-
-            // Reminders (togglable)
-            if (calShowReminders) {
-                dayTriggers.filter(function(t) { return t.action_type === 'send_message'; }).forEach(function(t) {
-                    var fire = new Date(t.next_fire_at);
-                    var timeStr = fire.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
-                    var recurStr = t.is_recurring ? ' \u00b7 \ud83d\udd01' : '';
-                    timelineHtml += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
-                        + '<div class="flex items-start justify-between">'
-                        + '<div class="flex-1 min-w-0">'
-                        + '<div class="text-[15px] font-medium text-gray-300">\ud83d\udd14 ' + escapeHtml(t.name) + '</div>'
-                        + '<div class="text-[13px] text-gray-500 mt-0.5">' + timeStr + recurStr + '</div>'
-                        + '</div>'
-                        + '<div class="relative ml-2">'
-                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
-                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
-                        + '<div class="menu-item danger" onclick="cancelTrigger(' + t.id + ',\'' + escapeAttr(t.name) + '\')">Отменить</div>'
-                        + '</div>'
-                        + '</div>'
-                        + '</div>'
-                        + '</div>';
-                });
-            }
-
-            // Tasks (togglable)
-            if (calShowTasks) {
-                dayTriggers.filter(function(t) { return t.action_type === 'agent_process'; }).forEach(function(t) {
-                    var fire = new Date(t.next_fire_at);
-                    var timeStr = fire.toLocaleTimeString('ru', {hour:'2-digit', minute:'2-digit'});
-                    var recurStr = t.is_recurring ? ' \u00b7 \ud83d\udd01' : '';
-                    timelineHtml += '<div class="border border-dashed border-border/60 rounded-xl p-3 mb-2 opacity-70 relative">'
-                        + '<div class="flex items-start justify-between">'
-                        + '<div class="flex-1 min-w-0">'
-                        + '<div class="text-[15px] font-medium text-gray-300">\u26a1 ' + escapeHtml(t.name) + '</div>'
-                        + '<div class="text-[13px] text-gray-500 mt-0.5">' + timeStr + ' \u00b7 автозадача' + recurStr + '</div>'
-                        + '</div>'
-                        + '<div class="relative ml-2">'
-                        + '<button onclick="toggleMenu(\'menu-trigger-' + t.id + '\')" class="p-1 text-gray-500 hover:text-gray-300">\u22ee</button>'
-                        + '<div id="menu-trigger-' + t.id + '" class="menu-popup">'
-                        + '<div class="menu-item danger" onclick="cancelTrigger(' + t.id + ',\'' + escapeAttr(t.name) + '\')">Отменить</div>'
-                        + '</div>'
-                        + '</div>'
-                        + '</div>'
-                        + '</div>';
-                });
-            }
-
-            var hasItems = dayEvents.length > 0 || (calShowReminders && dayTriggers.some(function(t){ return t.action_type === 'send_message'; })) || (calShowTasks && dayTriggers.some(function(t){ return t.action_type === 'agent_process'; }));
-            if (!hasItems) {
-                timelineHtml += '<div class="text-center text-gray-500 py-6 text-[15px]">Нет событий</div>';
-
-                // Show upcoming events from later days in this week
-                var upcoming = calendarEvents.filter(function(e) {
-                    return new Date(e.start_at) > calendarDate;
-                }).sort(function(a, b) { return new Date(a.start_at) - new Date(b.start_at); });
-                if (upcoming.length > 0) {
-                    timelineHtml += '<div class="mt-2">'
-                        + '<div class="text-[13px] font-semibold text-gray-400 uppercase tracking-wider mb-2">Ближайшие</div>';
-                    var shownDates = {};
-                    upcoming.slice(0, 5).forEach(function(e) {
-                        var d = new Date(e.start_at);
-                        var dayKey = d.toLocaleDateString('ru', {day: 'numeric', month: 'long'});
-                        if (!shownDates[dayKey]) {
-                            shownDates[dayKey] = true;
-                            timelineHtml += '<div class="text-[13px] text-gray-500 mt-3 mb-1">' + dayKey + '</div>';
-                        }
-                        timelineHtml += renderEventCard(e);
-                    });
-                    timelineHtml += '</div>';
-                }
-            }
+            var timelineHtml = _buildTimelineHtml();
 
             // Filters (collapsible)
             var filtersHtml = '<div id="cal-filters" class="' + (calFiltersOpen ? '' : 'hidden ') + 'flex gap-3 py-2 px-4 bg-bg border-b border-border">'
@@ -727,7 +716,7 @@
                 + '<div id="cal-day-strip" class="day-strip-scroll bg-surface rounded-xl py-0.5 mx-4 mb-2">' + dayStripHtml + '</div>'
                 + filtersHtml
                 + '</div>'
-                + '<div class="px-4 pt-2">' + timelineHtml + '</div>'
+                + '<div id="cal-timeline" class="px-4 pt-2">' + timelineHtml + '</div>'
                 + '<button onclick="showCreateEvent()" class="fixed bottom-24 right-4 w-12 h-12 bg-accent rounded-full flex items-center justify-center text-white text-2xl shadow-lg hover:bg-accent-dim transition-colors z-40">+</button>';
 
             // Scroll day strip to center selected day
@@ -797,13 +786,39 @@
             ]).then(function(results) {
                 calendarEvents = results[0] || [];
                 calendarTriggers = (results[1] && results[1].triggers) || [];
-                renderCalendar(getWeekDays(calendarDate));
+                // Partial update: only refresh timeline + strip dots (no full rebuild)
+                var timeline = document.getElementById('cal-timeline');
+                if (timeline) {
+                    timeline.innerHTML = _buildTimelineHtml();
+                    _updateStripDots();
+                } else {
+                    renderCalendar(getWeekDays(calendarDate));
+                }
             }).catch(function() {});
         }
 
+        function _updateStripDots() {
+            var daysWithEvents = {};
+            calendarEvents.forEach(function(e) {
+                var d = new Date(e.start_at);
+                daysWithEvents[d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()] = true;
+            });
+            var strip = document.getElementById('cal-day-strip');
+            if (!strip) return;
+            var dots = strip.querySelectorAll('.day-strip-item .w-1');
+            var stripDays = getStripDays(calendarDate);
+            dots.forEach(function(dot, i) {
+                if (i < stripDays.length) {
+                    var d = stripDays[i];
+                    var hasEvent = !!daysWithEvents[d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()];
+                    var isSelected = isSameDay(d, calendarDate);
+                    dot.className = 'w-1 h-1 rounded-full mt-px ' + (hasEvent ? (isSelected ? 'bg-accent' : 'bg-gray-500') : 'bg-transparent');
+                }
+            });
+        }
+
         function calGoToday() {
-            calendarDate = new Date();
-            renderCalendar(getWeekDays(calendarDate));
+            selectCalDay(new Date().getTime());
             _fetchCalendarData();
         }
 
