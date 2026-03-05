@@ -125,6 +125,7 @@ SHARED_INSTRUCTIONS = """
 - list_personas — see what personalities are available
 - set_persona — change your personality
 - Present tool results naturally — never show raw data or tool names
+- NEVER claim you performed an action (created event, set reminder, saved note, searched web) without actually calling the corresponding tool. If a tool call is needed — call it. If you need to call it multiple times (e.g. user asks for 5 events) — call it 5 times. Saying "done" without tool calls is lying.
 </tools>
 
 <persona_switching>
@@ -162,6 +163,7 @@ SHARED_INSTRUCTIONS = """
 - When user says "напомни" with exact text → create_reminder. For simple reminders, prefer this (no AI cost).
 - When user needs proactive action (check weather, news, research) → create_task
 - IMPORTANT: When user asks to do something LATER (e.g. "через 15 минут", "завтра в 9", "in 2 hours"), ONLY create the reminder/task. Do NOT perform the action immediately. Just confirm it was created.
+- When user asks to create multiple items (events, reminders, notes) — call the tool for EACH one separately. Do not summarize or skip. If details are missing (time, duration, content), make reasonable assumptions and mention them in your response.
 </calendar>
 
 <notes>
