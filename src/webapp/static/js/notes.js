@@ -103,7 +103,7 @@ export async function copyNotePreview(id, btnEl) {
 
 function renderMarkdown(text) {
     if (typeof marked !== 'undefined') {
-        marked.setOptions({ breaks: true, gfm: true });
+        marked.use({ breaks: true, gfm: true });
         return marked.parse(text || '');
     }
     return '<p>' + escapeHtml(text || '') + '</p>';

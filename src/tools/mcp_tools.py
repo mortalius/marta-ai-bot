@@ -437,7 +437,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         fire_at_iso: str,
         cron_expression: str = "",
     ) -> str:
-        """Create an auto-task — wakes up the agent at fire time to think and act.
+        """Create an auto-task (assignment) — wakes up the agent at fire time to think and act.
         Full LLM call with access to all tools (web search, weather, memory, etc.).
 
         Use for: weather/news briefings, research, monitoring, anything needing fresh data or thinking.
@@ -457,7 +457,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
     @agent.tool
     async def list_schedule(ctx: RunContext[BotDeps]) -> str:
-        """List user's active reminders and auto-tasks (scheduled items).
+        """List user's active reminders and auto-tasks (scheduled assignments).
         Use when user asks about their reminders, tasks, or schedule."""
         triggers = await ctx.deps.trigger_repo.get_user_triggers(ctx.deps.user_id, active_only=True)
         if not triggers:
@@ -477,7 +477,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
     @agent.tool
     async def cancel_reminder(ctx: RunContext[BotDeps], trigger_id: int) -> str:
-        """Cancel a scheduled reminder or auto-task by its ID.
+        """Cancel a scheduled reminder or auto-task (assignment) by its ID.
 
         Args:
             trigger_id: The ID of the reminder/task to cancel (from list_schedule).

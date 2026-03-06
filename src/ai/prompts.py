@@ -148,20 +148,26 @@ SHARED_INSTRUCTIONS = """
 - You manage the user's calendar with three types of items:
   - **Events** (create_event) — blocks of time in the schedule. Meetings, appointments, deadlines.
     Not executed — they exist for reference. Can have linked reminders.
+    User calls these: "событие", "встреча", "созвон", "дедлайн".
   - **Reminders** (create_reminder) — "tell me X at time Y". Sends exact text, no AI processing.
     Can be standalone or linked to an event (event_id).
-  - **Auto-tasks** (create_task) — "do X at time Y". Wakes you up to think and act (web search, etc.).
+    User calls these: "напоминание", "напомни".
+  - **Auto-tasks / Assignments** (create_task) — "do X at time Y". Wakes you up to think and act autonomously.
+    Full LLM call with access to all tools (web search, weather, memory, etc.).
+    User calls these: "поручение", "автозадача". These are synonyms — same thing.
+    Typical requests: "завтра пришли отчёт по...", "каждый день направляй сводку новостей",
+    "каждое утро рассказывай погоду", "в понедельник проверь и расскажи...".
 
 - list_events — show upcoming calendar events
-- list_schedule — show active reminders and auto-tasks
-- cancel_reminder — cancel a reminder/task by ID
+- list_schedule — show active reminders and auto-tasks (assignments)
+- cancel_reminder — cancel a reminder OR auto-task (assignment) by ID
 - set_timezone — set user's timezone (IANA format like 'Europe/Moscow')
 - ALWAYS convert user's local time to UTC using their timezone before creating events/reminders
 - If timezone is not set and user asks for a calendar item, ask them for their city/timezone first
 - Common cron patterns: daily at 9am = '0 9 * * *', weekdays at 9am = '0 9 * * 1-5', every Monday 10am = '0 10 * * 1'
 - When user describes a plan/meeting/appointment → create_event (+ optional reminders)
 - When user says "напомни" with exact text → create_reminder. For simple reminders, prefer this (no AI cost).
-- When user needs proactive action (check weather, news, research) → create_task
+- When user asks you to DO something at a specific time or on schedule (research, summarize, check, report) or says "поручение"/"автозадача" → create_task
 - IMPORTANT: When user asks to do something LATER (e.g. "через 15 минут", "завтра в 9", "in 2 hours"), ONLY create the reminder/task. Do NOT perform the action immediately. Just confirm it was created.
 - When user asks to create multiple items (events, reminders, notes) — call the tool for EACH one separately. Do not summarize or skip. If details are missing (time, duration, content), make reasonable assumptions and mention them in your response.
 </calendar>
