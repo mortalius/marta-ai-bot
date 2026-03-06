@@ -1,5 +1,4 @@
 import { api, tg, escapeHtml, escapeAttr, formatDate, showError, spinnerHtml } from './core.js';
-import { marked } from 'https://cdn.jsdelivr.net/npm/marked/lib/marked.esm.js';
 
 var currentNoteId = null;
 var _currentNote = null;
@@ -102,10 +101,27 @@ export async function copyNotePreview(id, btnEl) {
     }
 }
 
-marked.use({ breaks: true, gfm: true });
+var _marked = null;
+
+async function loadMarked() {
+    if (_marked) return _marked;
+    try {
+        var mod = await import('https://cdn.jsdelivr.net/npm/marked/lib/marked.esm.js');
+        mod.marked.use({ breaks: true, gfm: true });
+        _marked = mod.marked;
+        return _marked;
+    } catch (e) {
+        console.error('Failed to load marked:', e);
+        return null;
+    }
+}
 
 function renderMarkdown(text) {
-    return marked.parse(text || '');
+    if (_marked) {
+        return _marked.parse(text || '');
+    }
+    // Fallback: escape HTML and convert newlines to <br>
+    return escapeHtml(text || '').replace(/\n/g, '<br>');
 }
 
 function buildLabelsHtml(note) {
@@ -196,6 +212,7 @@ export async function openNote(id) {
         var note = await api('/api/notes/' + id);
         if (!note) return;
         _currentNote = note;
+        await loadMarked();
         renderNoteView(note);
     } catch (e) {
         detailContainer.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';

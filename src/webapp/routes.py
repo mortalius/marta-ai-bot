@@ -96,6 +96,14 @@ def add_security_headers(response):
 # ── SPA entry point ──────────────────────────────────────────────
 
 
+@webapp_bp.after_request
+def add_static_cache_headers(response):
+    """Prevent aggressive caching of static JS/CSS files."""
+    if request.path.startswith("/webapp/static/"):
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+    return response
+
+
 @webapp_bp.route("/")
 def index():
     """Serve the Mini App single-page application."""
