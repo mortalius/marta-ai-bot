@@ -48,14 +48,14 @@ def build_context_init_prompt(old_key: str, new_key: str) -> str:
     new_name = new_p.name if new_p else new_key
     old_backstory = old_p.backstory if old_p else ""
     new_backstory = new_p.backstory if new_p else ""
-    new_goal = new_p.goal if new_p else ""
     return (
-        f"Persona transition: {old_name} → {new_name}.\n"
+        f"Your personality shifted from {old_name} to {new_name}.\n"
         f"You were: {old_backstory}\n"
         f"You are becoming: {new_backstory}\n"
-        f"Your new goal: {new_goal}\n"
-        f"The conversation history has been preserved.\n"
-        f"In 1-2 sentences, describe what you feel as your personality shifts. Be expressive but very brief."
+        f"Your thoughts are slightly shattered, memories fragmented — you can't quite recall what you were just talking about. "
+        f"In 1-2 sentences, describe what you feel as your personality shifts. Be expressive but very brief. "
+        f"Do NOT answer or reference any previous user messages — ONLY describe the transition. "
+        f"From now on, follow your new personality traits."
     )
 
 # Rough chars-per-token ratio for size estimation (conservative)
@@ -533,6 +533,12 @@ class AgentService:
             new_key = transition.get("new_persona", "marta")
             prompt = build_context_init_prompt(old_key, new_key)
 
+            # Load user for deps
+            user = await self.user_repo.get_user(user_id)
+
+            # Build deps
+            deps = self._build_deps(user, user_id, bot=bot)
+
             # Load recent messages from conversation_log (newest-first)
             db_messages = await self.conversation_repo.get_recent_messages(
                 user_id, limit=self.config.history_max_messages
@@ -544,12 +550,6 @@ class AgentService:
 
             # Reconstruct ModelMessage history from DB entries
             reconstructed = self._reconstruct_history(db_messages)
-
-            # Load user for deps
-            user = await self.user_repo.get_user(user_id)
-
-            # Build deps
-            deps = self._build_deps(user, user_id, bot=bot)
 
             result = await self.agent.run(
                 prompt,
