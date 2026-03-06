@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### CDN-скрипты не работают в Telegram WebView — бандли локально
+- **Ошибка:** Подключал `marked.js` через CDN (`cdn.jsdelivr.net`). В обычном браузере работает, но в Telegram Mini App (WebView) скрипт молча не загружался — `window.marked` оставался `undefined`. Пробовал ESM import (статический и динамический) — тоже блокируется.
+- **Правильный подход:** Для JS-библиотек в Telegram Mini App — скачивать UMD-бандл и класть в `static/js/` как локальный файл. Telegram WebView может блокировать или не загружать CDN-скрипты без видимых ошибок. Tailwind CDN работает (видимо, в whitelist), но другие CDN — не гарантировано.
+- **Контекст:** `src/webapp/templates/webapp.html`, `src/webapp/static/js/marked.umd.js`
+
 ### Dataclass field ordering: defaults must come after non-defaults
 - **Ошибка:** При добавлении `event_repo: Any = None` в середину `BotDeps` dataclass, оно попало перед полем `config: Config` (без default). Python dataclass выбросил `TypeError: non-default argument 'config' follows default argument`.
 - **Правильный подход:** Всегда добавлять optional fields (с default=None) **после** всех required fields в dataclass. Группировать optional поля вместе.

@@ -192,6 +192,7 @@ main.js       ← all modules
 ### Stack
 
 - **Tailwind CSS** (CDN) — styling
+- **marked.js** v15.0.12 (local UMD bundle in `static/js/marked.umd.js`) — markdown rendering in notes view. Bundled locally because CDN scripts may not load in Telegram WebView.
 - **Inter / JetBrains Mono** (Google Fonts) — typography
 - **Telegram WebApp SDK** — theme colors, initData, haptic feedback
 - **ES Modules** — no bundler, native browser support (Chrome 61+, Safari 10.1+)
