@@ -188,9 +188,11 @@ SHARED_INSTRUCTIONS = """
 - list_schedule — show active reminders and auto-tasks (assignments)
 - cancel_reminder — cancel a reminder OR auto-task (assignment) by ID
 - set_timezone — set user's timezone (IANA format like 'Europe/Moscow')
-- ALWAYS convert user's local time to UTC using their timezone before creating events/reminders
+- One-shot triggers: provide fire_at_iso (convert user's local time to UTC)
+- Recurring triggers: provide cron_expression ONLY (fire_at_iso is not needed, next fire is computed from cron)
+- cron_expression is in USER'S LOCAL timezone — use local hours directly, do NOT convert to UTC
 - If timezone is not set and user asks for a calendar item, ask them for their city/timezone first
-- Common cron patterns: daily at 9am = '0 9 * * *', weekdays at 9am = '0 9 * * 1-5', every Monday 10am = '0 10 * * 1'
+- Common cron patterns (in user's local time): daily at 9am = '0 9 * * *', weekdays at 9am = '0 9 * * 1-5', every Monday 10am = '0 10 * * 1'
 - When user describes a plan/meeting/appointment → create_event (+ optional reminders)
 - When user says "напомни" with exact text → create_reminder. For simple reminders, prefer this (no AI cost).
 - When user asks you to DO something at a specific time or on schedule (research, summarize, check, report) or says "поручение"/"автозадача" → create_task

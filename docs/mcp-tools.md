@@ -56,8 +56,8 @@ The calendar system has three entities: **events** (calendar entries), **reminde
 
 | Tool | Args | Description |
 |---|---|---|
-| `create_reminder` | `name, message, fire_at_iso, cron_expression="", event_id=0` | Create a reminder — delivers a fixed message at scheduled time. No LLM call, cheap. Optional `event_id` links to a calendar event. |
-| `create_task` | `name, instruction, fire_at_iso, cron_expression` | Create a scheduled task — wakes up the agent to execute an instruction with full tool access. |
+| `create_reminder` | `name, message, fire_at_iso="", cron_expression="", event_id=0` | Create a reminder — delivers a fixed message at scheduled time. One-shot: `fire_at_iso` (UTC). Recurring: `cron_expression` only (user's **local timezone**, `fire_at_iso` ignored). Optional `event_id` links to a calendar event. |
+| `create_task` | `name, instruction, fire_at_iso="", cron_expression=""` | Create a scheduled task — wakes up the agent to execute an instruction with full tool access. One-shot: `fire_at_iso` (UTC). Recurring: `cron_expression` only (user's **local timezone**). |
 | `list_schedule` | -- | List user's active reminders and tasks. |
 | `cancel_reminder` | `trigger_id: int` | Cancel a reminder or task by ID. |
 

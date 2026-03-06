@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### Cron-выражения для триггеров — в LOCAL timezone, fire_at_iso не нужен для recurring
+- **Ошибка:** Docstring говорил крон в UTC, `_compute_next_fire` интерпретировал в local. Агент путался, первый запуск шёл по `fire_at_iso` (UTC), все последующие — из крона (local). Получался сдвиг на UTC offset при первом запуске.
+- **Правильный подход:** Для recurring триггеров `fire_at_iso` не нужен — `next_fire_at` всегда вычисляется из крона через croniter с user_tz. `fire_at_iso` только для one-shot. Общая функция `_compute_next_fire_from_cron()` используется и при создании, и в scheduler'е.
+- **Контекст:** `src/tools/mcp_tools.py` (`_validate_and_create_trigger`, `_compute_next_fire_from_cron`), `src/services/trigger_scheduler.py` (`_compute_next_fire`), `src/ai/prompts.py`
+
 ### Webapp persona switch: нужен тот же флоу что в чате
 - **Ошибка:** Webapp `POST /api/personas` обновлял только `user.persona` в БД. Хотя `build_instructions` читает новую персону из БД, старая history (полная ответов предыдущей персоны) сильно влияет на модель — она продолжает в старом стиле. В чате `set_persona` tool дополнительно вызывает `mark_context_init` → `initialize_session_with_context` (summary → clear history → init новой персоной → сообщение пользователю).
 - **Правильный подход:** Любой путь смены персоны (чат, webapp, будущие) должен вызывать context preservation. Передать `agent_service` в Flask и вызывать тот же `initialize_session_with_context` через `run_coroutine_threadsafe`.

@@ -208,7 +208,8 @@ On startup, `recover_stale_firing()` finds triggers stuck in `"firing"` state (b
 
 ## Gotchas
 
-- **All times UTC**: `next_fire_at` and `last_fired_at` are UTC. Agent must handle timezone conversion.
+- **`next_fire_at` is UTC**: Stored as TIMESTAMPTZ in UTC. Agent converts `fire_at_iso` to UTC.
+- **Cron is in user's LOCAL timezone**: `cron_expression` hours are interpreted in the user's timezone (not UTC). `_compute_next_fire` and `_validate_and_create_trigger` both use user timezone for croniter. Do NOT convert cron hours to UTC.
 - **Cron interval enforcement**: Cron expressions with intervals < `TRIGGER_MIN_CRON_INTERVAL_MINUTES` are rejected
 - **Crash recovery**: `recover_stale_firing()` resets triggers stuck in `"firing"` status after process crash
 - **Per-user limit**: Creating triggers beyond `TRIGGER_MAX_PER_USER` returns error to agent

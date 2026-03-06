@@ -339,6 +339,7 @@ class TelegramAIBot:
                     history_manager=self._history_manager,
                     bot=self.application.bot,
                     event_loop=asyncio.get_running_loop(),
+                    agent_service=agent_service,
                 )
                 admin_thread = threading.Thread(
                     target=admin_app.run,

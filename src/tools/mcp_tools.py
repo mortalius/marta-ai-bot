@@ -27,10 +27,35 @@ def _parse_datetime(iso_str: str, field_name: str):
         raise ModelRetry(f"Invalid {field_name}: {iso_str}")
 
 
+async def _compute_next_fire_from_cron(cron_expr: str, user_timezone: str | None):
+    """Compute next fire time from cron expression in user's local timezone. Returns UTC datetime."""
+    from datetime import datetime as dt
+    from croniter import croniter
+    import pytz
+
+    if user_timezone:
+        user_tz = pytz.timezone(user_timezone)
+        now_local = dt.now(user_tz)
+        next_local = croniter(cron_expr, now_local).get_next(dt)
+        return next_local.astimezone(pytz.utc)
+    else:
+        from datetime import timezone as tz
+        now_utc = dt.now(tz.utc)
+        next_utc = croniter(cron_expr, now_utc).get_next(dt)
+        if next_utc.tzinfo is None:
+            next_utc = next_utc.replace(tzinfo=tz.utc)
+        return next_utc
+
+
 async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_type: str,
-                                       payload: str, fire_at_iso: str, cron_expression: str = "",
+                                       payload: str, fire_at_iso: str = "",
+                                       cron_expression: str = "",
                                        event_id: int = None) -> str:
-    """Shared validation + creation for trigger tools. Returns formatted result string."""
+    """Shared validation + creation for trigger tools. Returns formatted result string.
+
+    For one-shot triggers: fire_at_iso is required.
+    For recurring triggers: cron_expression is required, fire_at_iso is ignored.
+    """
     from datetime import datetime as dt, timezone as tz
 
     if not name.strip() or not payload.strip():
@@ -44,17 +69,10 @@ async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, acti
             "Cancel some existing ones first via cancel_reminder."
         )
 
-    try:
-        fire_at = dt.fromisoformat(fire_at_iso.strip().replace("Z", "+00:00"))
-        if fire_at.tzinfo:
-            fire_at = fire_at.astimezone(tz.utc)
-        else:
-            fire_at = fire_at.replace(tzinfo=tz.utc)
-    except (ValueError, AttributeError):
-        raise ModelRetry(f"Invalid fire_at_iso: {fire_at_iso}")
-
     cron_expr = cron_expression.strip() or None
+
     if cron_expr:
+        # Recurring: compute next_fire_at from cron (in user's local timezone)
         try:
             from croniter import croniter
             cron = croniter(cron_expr)
@@ -68,6 +86,20 @@ async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, acti
                 )
         except (ValueError, KeyError) as e:
             raise ModelRetry(f"Invalid cron: {e}")
+
+        fire_at = await _compute_next_fire_from_cron(cron_expr, ctx.deps.user_timezone)
+    else:
+        # One-shot: fire_at_iso is required
+        if not fire_at_iso.strip():
+            raise ModelRetry("fire_at_iso is required for one-shot triggers (no cron_expression).")
+        try:
+            fire_at = dt.fromisoformat(fire_at_iso.strip().replace("Z", "+00:00"))
+            if fire_at.tzinfo:
+                fire_at = fire_at.astimezone(tz.utc)
+            else:
+                fire_at = fire_at.replace(tzinfo=tz.utc)
+        except (ValueError, AttributeError):
+            raise ModelRetry(f"Invalid fire_at_iso: {fire_at_iso}")
 
     trigger = await ctx.deps.trigger_repo.create_trigger(
         user_id=ctx.deps.user_id, name=name.strip(), action_type=action_type,
@@ -400,7 +432,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         ctx: RunContext[BotDeps],
         name: str,
         message: str,
-        fire_at_iso: str,
+        fire_at_iso: str = "",
         cron_expression: str = "",
         event_id: int = 0,
     ) -> str:
@@ -408,15 +440,18 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         Use for: notifications, greetings, simple reminders where exact text is known.
         Can be linked to a calendar event (e.g., "remind 1 hour before meeting").
 
-        fire_at_iso: UTC datetime (ISO 8601). CONVERT user's local time to UTC!
-        cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am UTC).
+        One of fire_at_iso or cron_expression is required:
+        - One-shot: provide fire_at_iso (UTC ISO 8601). CONVERT user's local time to UTC!
+        - Recurring: provide cron_expression only. fire_at_iso is ignored.
+          Cron is in USER'S LOCAL timezone (e.g. '0 9 * * 1-5' = weekdays 9am local).
+          Do NOT convert cron hours to UTC.
         If user's timezone is not set, ask them first and use set_timezone.
 
         Args:
             name: Short descriptive name.
             message: The exact text to deliver at fire time.
-            fire_at_iso: When to fire, UTC datetime in ISO 8601 format.
-            cron_expression: Optional cron for recurring reminders.
+            fire_at_iso: When to fire (one-shot only), UTC datetime in ISO 8601 format.
+            cron_expression: 5-field cron in user's local timezone (recurring only).
             event_id: Optional event ID to link this reminder to a calendar event.
         """
         linked_event_id = event_id if event_id else None
@@ -434,7 +469,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         ctx: RunContext[BotDeps],
         name: str,
         instruction: str,
-        fire_at_iso: str,
+        fire_at_iso: str = "",
         cron_expression: str = "",
     ) -> str:
         """Create an auto-task (assignment) — wakes up the agent at fire time to think and act.
@@ -443,15 +478,18 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         Use for: weather/news briefings, research, monitoring, anything needing fresh data or thinking.
         Examples: "каждое утро рассказывай погоду", "каждый понедельник обзор новостей по AI".
 
-        fire_at_iso: UTC datetime (ISO 8601). CONVERT user's local time to UTC!
-        cron_expression: 5-field cron for recurring (e.g. '0 9 * * 1-5' = weekdays 9am UTC).
+        One of fire_at_iso or cron_expression is required:
+        - One-shot: provide fire_at_iso (UTC ISO 8601). CONVERT user's local time to UTC!
+        - Recurring: provide cron_expression only. fire_at_iso is ignored.
+          Cron is in USER'S LOCAL timezone (e.g. '0 9 * * 1-5' = weekdays 9am local).
+          Do NOT convert cron hours to UTC.
         If user's timezone is not set, ask them first and use set_timezone.
 
         Args:
             name: Short descriptive name.
             instruction: What the agent should do at fire time (e.g. "Check weather and report forecast").
-            fire_at_iso: When to fire, UTC datetime in ISO 8601 format.
-            cron_expression: Optional cron for recurring tasks.
+            fire_at_iso: When to fire (one-shot only), UTC datetime in ISO 8601 format.
+            cron_expression: 5-field cron in user's local timezone (recurring only).
         """
         return await _validate_and_create_trigger(ctx, name, "agent_process", instruction, fire_at_iso, cron_expression)
 

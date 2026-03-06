@@ -259,30 +259,15 @@ class TriggerScheduler:
     async def _compute_next_fire(self, trigger: ScheduledTrigger) -> Optional[datetime]:
         """Compute the next fire time for a cron-based trigger.
 
-        TIMEZONE FIX: Keep timezone-aware datetimes throughout.
-        No more replace(tzinfo=None) — TIMESTAMPTZ columns require tz-aware values.
+        Cron is in user's local timezone. Result is UTC (tz-aware).
         """
         if not trigger.cron_expression:
             return None
         try:
-            from croniter import croniter
-            import pytz
+            from ..tools.mcp_tools import _compute_next_fire_from_cron
             user = await self.user_repo.get_user(trigger.user_id)
-            if user and user.timezone:
-                user_tz = pytz.timezone(user.timezone)
-                now_local = datetime.now(user_tz)
-                cron = croniter(trigger.cron_expression, now_local)
-                next_local = cron.get_next(datetime)
-                # Convert to UTC, keep timezone-aware (no replace(tzinfo=None))
-                return next_local.astimezone(pytz.utc)
-            else:
-                now_utc = datetime.now(timezone.utc)
-                cron = croniter(trigger.cron_expression, now_utc)
-                next_utc = cron.get_next(datetime)
-                # Ensure timezone-aware
-                if next_utc.tzinfo is None:
-                    next_utc = next_utc.replace(tzinfo=timezone.utc)
-                return next_utc
+            user_tz = user.timezone if user else None
+            return await _compute_next_fire_from_cron(trigger.cron_expression, user_tz)
         except Exception as e:
             logger.error(f"Failed to compute next fire for trigger #{trigger.id}: {e}")
             return None

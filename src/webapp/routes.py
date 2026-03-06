@@ -203,15 +203,13 @@ def _update_menu_button_async(chat_id: int, persona: str) -> None:
         return
     from ..utils.telegram import update_menu_button_emoji
     try:
-        future = asyncio.run_coroutine_threadsafe(
+        asyncio.run_coroutine_threadsafe(
             update_menu_button_emoji(bot, chat_id, persona, webapp_url),
             loop,
         )
-        # Wait for the result to surface errors (up to 5 seconds)
-        future.result(timeout=5)
-        logger.debug("Menu button updated for chat %s → %s", chat_id, persona)
+        logger.debug("Menu button update scheduled for chat %s → %s", chat_id, persona)
     except Exception as e:
-        logger.error("Failed to update menu button for chat %s: %s", chat_id, e)
+        logger.error("Failed to schedule menu button update for chat %s: %s", chat_id, e)
 
 
 def _trigger_context_preservation(user_id: int) -> None:
@@ -268,6 +266,7 @@ def api_list_triggers():
             "next_fire_at": t.next_fire_at.isoformat() if t.next_fire_at else None,
             "fire_count": t.fire_count,
             "is_recurring": bool(t.cron_expression),
+            "event_id": t.event_id,
         })
     return jsonify({"triggers": result})
 
