@@ -1,4 +1,5 @@
 import { api, tg, escapeHtml, escapeAttr, formatDate, showError, spinnerHtml } from './core.js';
+import { marked } from 'https://cdn.jsdelivr.net/npm/marked/lib/marked.esm.js';
 
 var currentNoteId = null;
 var _currentNote = null;
@@ -101,12 +102,10 @@ export async function copyNotePreview(id, btnEl) {
     }
 }
 
+marked.use({ breaks: true, gfm: true });
+
 function renderMarkdown(text) {
-    if (typeof marked !== 'undefined') {
-        marked.use({ breaks: true, gfm: true });
-        return marked.parse(text || '');
-    }
-    return '<p>' + escapeHtml(text || '') + '</p>';
+    return marked.parse(text || '');
 }
 
 function buildLabelsHtml(note) {
