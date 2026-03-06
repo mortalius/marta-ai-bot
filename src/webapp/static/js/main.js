@@ -2,7 +2,7 @@
 import { tg, api, setCurrentUser, setCurrentTab, showError, toggleMenu, closeAllMenus } from './core.js';
 import { loadDashboard } from './home.js';
 import { loadCalendar, toggleEventCard, selectCalDay, calNavWeek, calGoToday, toggleCalFilters, calToggleFilter, toggleMonthPicker, calPickerYear, calPickMonth, deleteCalEvent, showCreateEvent, editCalEvent, submitCreateEvent, updateEvDescCounter, cancelTrigger } from './calendar.js';
-import { loadNotes, openNote, closeNote, saveNote, deleteNote, openCreateNote, createNote, copyNotePreview, showLabelFilter, toggleNoteFilter, removeNoteFilter, showLabelPicker, pickLabel, pickLabelCustom, removeLabelFromNote, showCreateNoteLabelPicker, pickCreateNoteLabel, pickCreateNoteLabelCustom, removeCreateNoteLabel, updateCharCounter, resetNoteView } from './notes.js';
+import { loadNotes, openNote, closeNote, saveNote, deleteNote, openCreateNote, createNote, copyNotePreview, showLabelFilter, toggleNoteFilter, removeNoteFilter, showLabelPicker, pickLabel, pickLabelCustom, removeLabelFromNote, showCreateNoteLabelPicker, pickCreateNoteLabel, pickCreateNoteLabelCustom, removeCreateNoteLabel, updateCharCounter, resetNoteView, switchToEditMode, switchToViewMode } from './notes.js';
 import { loadMemory, toggleFact, deleteFact, clearAllMemory } from './memory.js';
 import { loadProfile, toggleProfilePersona, handlePersonaTap, toggleProfileTimezone, filterTimezones, toggleChangelog, selectTimezone } from './profile.js';
 
@@ -56,6 +56,8 @@ window.pickCreateNoteLabel = pickCreateNoteLabel;
 window.pickCreateNoteLabelCustom = pickCreateNoteLabelCustom;
 window.removeCreateNoteLabel = removeCreateNoteLabel;
 window.updateCharCounter = updateCharCounter;
+window.switchToEditMode = switchToEditMode;
+window.switchToViewMode = switchToViewMode;
 
 // Memory
 window.loadMemory = loadMemory;

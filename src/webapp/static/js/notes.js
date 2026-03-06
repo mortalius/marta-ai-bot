@@ -1,11 +1,13 @@
 import { api, tg, escapeHtml, escapeAttr, formatDate, showError, spinnerHtml } from './core.js';
 
 var currentNoteId = null;
+var _currentNote = null;
 var activeNoteLabels = [];
 var createNoteLabels = [];
 
 export function resetNoteView() {
     currentNoteId = null;
+    _currentNote = null;
     document.getElementById('notes-list').style.display = '';
     document.getElementById('note-detail').classList.add('hidden');
 }
@@ -99,6 +101,91 @@ export async function copyNotePreview(id, btnEl) {
     }
 }
 
+function renderMarkdown(text) {
+    if (typeof marked !== 'undefined') {
+        marked.setOptions({ breaks: true, gfm: true });
+        return marked.parse(text || '');
+    }
+    return '<p>' + escapeHtml(text || '') + '</p>';
+}
+
+function buildLabelsHtml(note) {
+    var html = '<div class="flex flex-wrap gap-1 mb-3" id="note-labels-container">';
+    (note.labels || []).forEach(function(l) {
+        html += '<span class="text-[10px] px-2 py-1 bg-accent/20 text-accent rounded-full flex items-center gap-1">'
+            + escapeHtml(l)
+            + '<button onclick="removeLabelFromNote(' + note.id + ', \'' + escapeAttr(l) + '\')" class="hover:text-white">&times;</button>'
+            + '</span>';
+    });
+    html += '<button onclick="showLabelPicker(' + note.id + ')" '
+        + 'class="text-[10px] px-2 py-1 bg-surface border border-dashed border-gray-600 text-gray-500 rounded-full hover:border-accent hover:text-accent transition-colors duration-150">'
+        + '+ метка</button>';
+    html += '</div>';
+    return html;
+}
+
+function renderNoteView(note) {
+    var detailContainer = document.getElementById('note-detail');
+    detailContainer.innerHTML =
+        '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
+        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
+        + 'Назад'
+        + '</button>'
+        + '<div class="flex items-center justify-between mb-3">'
+        + '<h2 class="text-lg font-semibold text-white">' + escapeHtml(note.title) + '</h2>'
+        + '<button onclick="switchToEditMode()" class="flex items-center gap-1 px-2.5 py-1.5 text-xs text-gray-400 bg-surface border border-border rounded-md hover:text-accent hover:border-accent transition-colors duration-150">'
+        + '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>'
+        + 'Редактировать'
+        + '</button>'
+        + '</div>'
+        + buildLabelsHtml(note)
+        + '<div class="note-markdown bg-surface border border-border rounded-md p-3">'
+        + renderMarkdown(note.content)
+        + '</div>'
+        + '<div class="text-[11px] text-gray-600 mt-2">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+        + '<div class="flex gap-2 mt-4">'
+        + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + note.id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
+        + '</div>';
+}
+
+function renderNoteEdit(note) {
+    var detailContainer = document.getElementById('note-detail');
+    detailContainer.innerHTML =
+        '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
+        + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
+        + 'Назад'
+        + '</button>'
+        + '<div class="flex items-center justify-between mb-3">'
+        + '<input id="note-edit-title" class="flex-1 text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
+        + '<button onclick="switchToViewMode()" class="flex items-center gap-1 px-2.5 py-1.5 ml-3 text-xs text-gray-400 bg-surface border border-border rounded-md hover:text-accent hover:border-accent transition-colors duration-150 flex-shrink-0">'
+        + '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>'
+        + 'Просмотр'
+        + '</button>'
+        + '</div>'
+        + buildLabelsHtml(note)
+        + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150 font-mono" oninput="updateCharCounter(this)">'
+        + escapeHtml(note.content) + '</textarea>'
+        + '<div class="flex justify-between mt-1"><div class="text-[11px] text-gray-600">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
+        + '<span id="char-counter" class="text-[11px] text-gray-600">' + (note.content || '').length + ' / 2000</span></div>'
+        + '<div class="flex gap-2 mt-4">'
+        + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveNote(' + note.id + ')">Сохранить</button>'
+        + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + note.id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
+        + '</div>';
+}
+
+export function switchToEditMode() {
+    if (_currentNote) renderNoteEdit(_currentNote);
+}
+
+export function switchToViewMode() {
+    if (!_currentNote) return;
+    var titleEl = document.getElementById('note-edit-title');
+    var contentEl = document.getElementById('note-edit-content');
+    if (titleEl) _currentNote.title = titleEl.value.trim() || _currentNote.title;
+    if (contentEl) _currentNote.content = contentEl.value;
+    renderNoteView(_currentNote);
+}
+
 export async function openNote(id) {
     currentNoteId = id;
     var listContainer = document.getElementById('notes-list');
@@ -109,33 +196,8 @@ export async function openNote(id) {
     try {
         var note = await api('/api/notes/' + id);
         if (!note) return;
-        var labelsEditHtml = '<div class="flex flex-wrap gap-1 mb-3" id="note-labels-container">';
-        (note.labels || []).forEach(function(l) {
-            labelsEditHtml += '<span class="text-[10px] px-2 py-1 bg-accent/20 text-accent rounded-full flex items-center gap-1">'
-                + escapeHtml(l)
-                + '<button onclick="removeLabelFromNote(' + note.id + ', \'' + escapeAttr(l) + '\')" class="hover:text-white">&times;</button>'
-                + '</span>';
-        });
-        labelsEditHtml += '<button onclick="showLabelPicker(' + note.id + ')" '
-            + 'class="text-[10px] px-2 py-1 bg-surface border border-dashed border-gray-600 text-gray-500 rounded-full hover:border-accent hover:text-accent transition-colors duration-150">'
-            + '+ метка</button>';
-        labelsEditHtml += '</div>';
-
-        detailContainer.innerHTML =
-            '<button class="flex items-center gap-1 text-accent text-sm mb-4 hover:underline" onclick="closeNote()">'
-            + '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>'
-            + 'Назад'
-            + '</button>'
-            + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" value="' + escapeAttr(note.title) + '">'
-            + labelsEditHtml
-            + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" oninput="updateCharCounter(this)">'
-            + escapeHtml(note.content) + '</textarea>'
-            + '<div class="flex justify-between mt-1"><div class="text-[11px] text-gray-600">Создана: ' + formatDate(note.created_at) + ' &middot; Обновлена: ' + formatDate(note.updated_at) + '</div>'
-            + '<span id="char-counter" class="text-[11px] text-gray-600">' + (note.content || '').length + ' / 2000</span></div>'
-            + '<div class="flex gap-2 mt-4">'
-            + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="saveNote(' + id + ')">Сохранить</button>'
-            + '<button class="flex-1 py-2.5 bg-surface border border-border text-red-400 text-sm font-medium rounded-md hover:bg-red-400/10 transition-colors duration-150" onclick="deleteNote(' + id + ', \'' + escapeAttr(note.title) + '\')">Удалить</button>'
-            + '</div>';
+        _currentNote = note;
+        renderNoteView(note);
     } catch (e) {
         detailContainer.innerHTML = '<div class="text-red-400 text-sm text-center py-8">' + escapeHtml(e.message) + '</div>';
     }
@@ -143,6 +205,7 @@ export async function openNote(id) {
 
 export function closeNote() {
     currentNoteId = null;
+    _currentNote = null;
     var listContainer = document.getElementById('notes-list');
     var detailContainer = document.getElementById('note-detail');
     detailContainer.classList.add('hidden');
@@ -267,7 +330,7 @@ export function openCreateNote() {
         + '</button>'
         + '<input id="note-edit-title" class="w-full text-lg font-semibold bg-transparent border-b border-border text-white outline-none pb-2 mb-3 focus:border-accent transition-colors duration-150" placeholder="Заголовок заметки">'
         + '<div class="flex flex-wrap gap-1 mb-3" id="create-note-labels"></div>'
-        + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150" placeholder="Текст заметки..." oninput="updateCharCounter(this)"></textarea>'
+        + '<textarea id="note-edit-content" class="w-full min-h-[200px] text-sm bg-surface border border-border text-gray-200 rounded-md p-3 outline-none resize-y leading-relaxed focus:border-accent transition-colors duration-150 font-mono" placeholder="Текст заметки..." oninput="updateCharCounter(this)"></textarea>'
         + '<div class="flex justify-end mt-1"><span id="char-counter" class="text-[11px] text-gray-600">0 / 2000</span></div>'
         + '<div class="flex gap-2 mt-3">'
         + '<button class="flex-1 py-2.5 bg-accent text-white text-sm font-medium rounded-md hover:bg-accent-dim transition-colors duration-150" onclick="createNote()">Создать</button>'

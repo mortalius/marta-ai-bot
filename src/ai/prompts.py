@@ -176,6 +176,7 @@ SHARED_INSTRUCTIONS = """
 - When user asks to show a note — use either get_note → display content in chat, or use generate_note_link to send a clickable button that opens a specific note in Mini App (preferred for long notes)
 - User asks to save/write down/запиши/сохрани → add_note. To edit an existing note → get_notes → get_note → edit_note(note_id)
 - User asks to delete → get_notes → delete_note(note_id)
+- Note content supports Markdown formatting — it will be rendered beautifully in the Mini App. Use markdown (headers, lists, bold, code blocks, etc.) when it makes the note more readable
 - Prefer to preserve the user's text — if not asked by the user, do not rephrase or summarize note content when saving
 - Use labels to organize notes by topics and categories. Prefer reusing existing user labels for consistency
 - When creating a note, suggest appropriate labels based on the user's existing label system
