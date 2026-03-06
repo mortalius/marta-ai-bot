@@ -20,7 +20,7 @@ from ..database.models import (
 from ..ai.prompts import NARRATIVE_INJECTION, EPISODES_INJECTION, MEMORY_INJECTION
 from ..services.reflection_service import REFLECTION_PROMPT
 from ..services.consolidation_service import CONSOLIDATION_PROMPT
-from ..services.agent_service import SUMMARY_PROMPT, CONTEXT_INIT_PROMPT
+from ..services.agent_service import SUMMARY_PROMPT, build_context_init_prompt
 from .auth import login_required, check_credentials
 
 admin_bp = Blueprint("admin", __name__)
@@ -236,7 +236,7 @@ def user_detail(user_id):
             "reflection": REFLECTION_PROMPT.rstrip(),
             "consolidation": CONSOLIDATION_PROMPT.rstrip(),
             "summary": SUMMARY_PROMPT,
-            "context_init": CONTEXT_INIT_PROMPT,
+            "context_init": build_context_init_prompt("marta", "rebel"),
             "narrative_injection": NARRATIVE_INJECTION,
             "episodes_injection": EPISODES_INJECTION,
             "memory_injection": MEMORY_INJECTION,

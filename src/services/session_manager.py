@@ -1,6 +1,6 @@
 """History manager for pydantic-ai — per-user message history with DB persistence."""
 
-from typing import Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
 
 from pydantic_ai.messages import (
     ModelMessage, ModelMessagesTypeAdapter,
@@ -42,7 +42,7 @@ class HistoryManager:
         self.history_repo = history_repo
         self.conversation_repo = conversation_repo
         self._cache: Dict[int, List[ModelMessage]] = {}
-        self._pending_context_init: Set[int] = set()
+        self._pending_context_init: Dict[int, Dict[str, Any]] = {}
 
     async def get_message_history(self, user_id: int) -> List[ModelMessage]:
         """Load message history from cache or DB."""
@@ -190,17 +190,17 @@ class HistoryManager:
             await self.conversation_repo.delete_user_conversations(user_id)
         logger.info(f"Full history reset for user {user_id}")
 
-    def mark_context_init(self, user_id: int) -> None:
-        """Mark user for context preservation on next session creation."""
-        self._pending_context_init.add(user_id)
-        logger.info(f"Marked user {user_id} for context preservation")
+    def mark_context_init(self, user_id: int, old_persona: str = "marta", new_persona: str = "marta") -> None:
+        """Mark user for context preservation with persona transition info."""
+        self._pending_context_init[user_id] = {
+            "old_persona": old_persona,
+            "new_persona": new_persona,
+        }
+        logger.info(f"Marked user {user_id} for context preservation: {old_persona} → {new_persona}")
 
-    def pop_context_init(self, user_id: int) -> bool:
-        """Check and clear context init flag. Returns True if flag was set."""
-        if user_id in self._pending_context_init:
-            self._pending_context_init.discard(user_id)
-            return True
-        return False
+    def pop_context_init(self, user_id: int) -> Optional[Dict[str, Any]]:
+        """Check and clear context init flag. Returns transition info or None."""
+        return self._pending_context_init.pop(user_id, None)
 
     async def close_all(self) -> None:
         """Flush all cached histories to DB on shutdown."""

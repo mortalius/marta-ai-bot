@@ -109,10 +109,20 @@ async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, acti
         await ctx.deps.trigger_repo.update_trigger_event(trigger.id, ctx.deps.user_id, event_id)
     type_label = "reminder" if action_type == "send_message" else "task"
     logger.info("Trigger %s created: id=%s max_fires=%s", type_label, trigger.id, trigger.max_fires)
+
+    # Show next fire in user's local time if timezone is known
+    user_tz_name = ctx.deps.user_timezone
+    if user_tz_name:
+        import pytz
+        fire_local = fire_at.astimezone(pytz.timezone(user_tz_name))
+        time_str = f"{fire_local.strftime('%Y-%m-%d %H:%M')} ({user_tz_name})"
+    else:
+        time_str = f"{fire_at.strftime('%Y-%m-%d %H:%M')} UTC"
+
     return (
         f"Trigger #{trigger.id} created: '{name.strip()}'\n"
         f"Type: {type_label}\n"
-        f"Next fire: {fire_at.strftime('%Y-%m-%d %H:%M')} UTC\n"
+        f"Next fire: {time_str}\n"
         f"Recurring: {'yes (' + cron_expr + ')' if cron_expr else 'no (one-shot)'}"
     )
 
@@ -501,14 +511,24 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         if not triggers:
             return "No active reminders or tasks."
         type_label = {"send_message": "reminder", "agent_process": "task"}
+        # Show times in user's local timezone if available
+        user_tz_name = ctx.deps.user_timezone
+        user_tz_obj = None
+        if user_tz_name:
+            import pytz
+            user_tz_obj = pytz.timezone(user_tz_name)
         lines = []
         for t in triggers:
             label = type_label.get(t.action_type, t.action_type)
             schedule = f"cron: {t.cron_expression}" if t.cron_expression else "one-shot"
             fired = f", fired {t.fire_count}x" if t.fire_count > 0 else ""
+            if user_tz_obj and t.next_fire_at:
+                fire_str = t.next_fire_at.astimezone(user_tz_obj).strftime('%Y-%m-%d %H:%M')
+            else:
+                fire_str = f"{t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC" if t.next_fire_at else "N/A"
             lines.append(
                 f"- Header: '{t.name}', Text: \"{t.action_payload}\", "
-                f"Type: {label}, Next fire: {t.next_fire_at.strftime('%Y-%m-%d %H:%M')} UTC, "
+                f"Type: {label}, Next fire: {fire_str}, "
                 f"{schedule}{fired} (id={t.id})"
             )
         return "\n".join(lines)
@@ -566,10 +586,19 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             location=location.strip() or None,
             description=description.strip(),
         )
+        # Show time in user's local timezone
+        user_tz_name = ctx.deps.user_timezone
+        if user_tz_name:
+            import pytz
+            tz_obj = pytz.timezone(user_tz_name)
+            start_str = start_at.astimezone(tz_obj).strftime('%Y-%m-%d %H:%M')
+            end_str = f" – {end_at.astimezone(tz_obj).strftime('%H:%M')}" if end_at else ""
+        else:
+            start_str = f"{start_at.strftime('%Y-%m-%d %H:%M')} UTC"
+            end_str = f" – {end_at.strftime('%H:%M')} UTC" if end_at else ""
         return (
             f"Event #{event.id} created: '{title.strip()}'\n"
-            f"When: {start_at.strftime('%Y-%m-%d %H:%M')} UTC"
-            + (f" – {end_at.strftime('%H:%M')} UTC" if end_at else "")
+            f"When: {start_str}{end_str}"
             + (f"\nLocation: {location.strip()}" if location.strip() else "")
         )
 
@@ -595,17 +624,29 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         if not events:
             return f"No events in the next {days_ahead} days."
 
+        # Show times in user's local timezone
+        user_tz_name = ctx.deps.user_timezone
+        tz_obj = None
+        if user_tz_name:
+            import pytz
+            tz_obj = pytz.timezone(user_tz_name)
+
         lines = []
         for e in events:
-            time_str = (
-                e.start_at.strftime("%Y-%m-%d") + " (all day)"
-                if e.all_day
-                else e.start_at.strftime("%Y-%m-%d %H:%M")
-            )
-            if e.end_at and not e.all_day:
-                time_str += f" – {e.end_at.strftime('%H:%M')}"
+            if e.all_day:
+                time_str = e.start_at.strftime("%Y-%m-%d") + " (all day)"
+            elif tz_obj:
+                local_start = e.start_at.astimezone(tz_obj)
+                time_str = local_start.strftime("%Y-%m-%d %H:%M")
+                if e.end_at:
+                    time_str += f" – {e.end_at.astimezone(tz_obj).strftime('%H:%M')}"
+            else:
+                time_str = e.start_at.strftime("%Y-%m-%d %H:%M")
+                if e.end_at:
+                    time_str += f" – {e.end_at.strftime('%H:%M')}"
+                time_str += " UTC"
             loc = f", {e.location}" if e.location else ""
-            lines.append(f"- '{e.title}', {time_str} UTC{loc} (id={e.id})")
+            lines.append(f"- '{e.title}', {time_str}{loc} (id={e.id})")
         return "\n".join(lines)
 
     @agent.tool
@@ -1018,22 +1059,13 @@ def register_tools(agent: Agent[BotDeps]) -> None:
             from ..utils.telegram import update_menu_button_emoji
             await update_menu_button_emoji(ctx.deps.bot, ctx.deps.chat_id, name, ctx.deps.config.webapp_url)
 
-        # Mark for context preservation (optional — history will pick up new persona via instructions)
+        # Mark for context preservation — the transformation message
+        # will be sent by initialize_session_with_context
         try:
-            ctx.deps.history_manager.mark_context_init(ctx.deps.user_id)
+            ctx.deps.history_manager.mark_context_init(ctx.deps.user_id, old_name, name)
         except Exception as e:
             logger.error(f"Failed to mark context init for user {ctx.deps.user_id}: {e}")
 
-        old_p = PERSONAS.get(old_name)
-        old_display = old_p.name if old_p else old_name
-        old_desc = old_p.description if old_p else ""
-
         logger.info(f"set_persona for user {ctx.deps.user_id}: {old_name} -> {name}")
 
-        return (
-            f"Persona transition: {old_display} -> {new_p.name}.\n"
-            f"You were: {old_desc}\n"
-            f"You are becoming: {new_p.description}\n"
-            f"Describe your experience of this transition — what you feel as your personality shifts. "
-            f"Share your sensations with the user briefly."
-        )
+        return f"Persona switched from {PERSONAS[old_name].name} to {new_p.name}. Acknowledge the switch in one short sentence — the detailed transformation message will be sent separately."

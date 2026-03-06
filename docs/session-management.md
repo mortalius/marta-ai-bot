@@ -24,7 +24,7 @@ HistoryManager(config, user_repo, memory_repo, history_repo)
 ### State
 
 - `_cache: Dict[int, List[ModelMessage]]` — in-memory message history per user ID
-- `_pending_context_init: Set[int]` — user IDs pending context preservation after persona switch
+- `_pending_context_init: Dict[int, Dict]` — user IDs pending context preservation after persona switch, with transition info (`old_persona`, `new_persona`)
 
 ### Key Methods
 
@@ -44,8 +44,8 @@ HistoryManager(config, user_repo, memory_repo, history_repo)
 #### `clear_history(user_id)`
 Remove from cache and DB. Used by `/reset` command and context preservation flow.
 
-#### `mark_context_init(user_id)` / `pop_context_init(user_id) -> bool`
-Flag-based mechanism for context preservation on persona switches. `mark_context_init` adds user to `_pending_context_init` set. `pop_context_init` checks and clears the flag, returning `True` if it was set. Used by `set_persona` tool.
+#### `mark_context_init(user_id, old_persona, new_persona)` / `pop_context_init(user_id) -> Optional[Dict]`
+Dict-based mechanism for context preservation on persona switches. `mark_context_init` stores transition info (`old_persona`, `new_persona`) keyed by user ID. `pop_context_init` returns the transition dict and removes it, or `None` if not set. Used by `set_persona` tool and WebApp persona switch.
 
 #### `close_all()`
 Flush all cached histories to DB on shutdown. Iterates `_cache`, serializes each, and persists. Called from `TelegramAIBot.shutdown()`.
@@ -79,24 +79,35 @@ Messages are stored in the `agent_message_history` table as a single JSON blob p
 
 ## Context Preservation on Persona Switch
 
-When the user switches personas via `set_persona`, the full conversation history is reconstructed from the conversation log and passed to the new persona as `message_history`.
+When the user switches personas (via `set_persona` tool or WebApp UI), the full conversation history is reconstructed from the conversation log and passed to the new persona as `message_history`.
 
 ### Flow
-1. `set_persona` tool calls `history_manager.mark_context_init(user_id)` before returning
-2. The current agent run finishes and sends the persona transition response to the user
-3. Handler detects the pending context init flag
-4. Background `asyncio.create_task` fires `AgentService.initialize_session_with_context()`:
-   a. Loads last `HISTORY_MAX_MESSAGES` entries from `conversations` table (newest-first, then reversed)
-   b. Reconstructs `ModelMessage` list: user → `ModelRequest(UserPromptPart)`, assistant → `ModelResponse(TextPart)`, each truncated to 500 chars
-   c. Runs the agent with `CONTEXT_INIT_PROMPT` and `message_history=reconstructed` (new persona via dynamic instructions)
-   d. Saves new history from the result
-   e. Sends the agent's acknowledgment to the user
+
+**Tool-based** (`set_persona` in chat):
+1. `set_persona` tool updates persona in DB, calls `history_manager.mark_context_init(user_id, old, new)`
+2. Tool returns short acknowledgment; agent sends brief confirmation to user
+3. On next message, handler detects the pending context init flag via `_maybe_launch_context_init`
+4. Background `asyncio.create_task` fires `AgentService.initialize_session_with_context()`
+
+**WebApp** (Profile → persona card):
+1. `POST /api/personas` updates persona in DB, calls `_trigger_context_preservation(user_id, old, new)`
+2. `mark_context_init` stores transition info, then `initialize_session_with_context` is scheduled via `asyncio.run_coroutine_threadsafe`
+
+**Shared `initialize_session_with_context()` flow:**
+   a. Pops transition info (`old_persona`, `new_persona`) from `_pending_context_init`
+   b. Builds transition prompt via `build_context_init_prompt(old_key, new_key)` — includes persona names, backstories, and goal
+   c. Loads last `HISTORY_MAX_MESSAGES` entries from `conversations` table (newest-first, then reversed)
+   d. Reconstructs `ModelMessage` list: user → `ModelRequest(UserPromptPart)`, assistant → `ModelResponse(TextPart)`, each truncated to 500 chars
+   e. Runs the agent with the transition prompt and `message_history=reconstructed` (new persona via dynamic instructions)
+   f. Saves new history from the result
+   g. Sends the agent's transformation message to the user
 
 ### Key Design Points
+- **Unified prompt** — `build_context_init_prompt()` is the single transformation prompt used by both tool and webapp paths
 - **No summary LLM call** — full history is reconstructed directly, no extra model invocation
 - **Background task** — doesn't block the handler; user gets persona switch response immediately
 - **History from DB** (not working memory) — the `conversations` table holds the flat text log; tool calls are not preserved but dialogue context is
-- **Flag-based** — simple `Set[int]` in memory, no DB changes needed
+- **Dict-based** — `Dict[int, Dict]` in memory stores transition info (old/new persona keys), no DB changes needed
 - **Only persona switches** — `/reset` command does NOT set the flag (intentional fresh start)
 
 ## How System Prompt Works (No Session Restart Needed)

@@ -85,3 +85,13 @@
 - **Ошибка:** При добавлении `static_folder` к Flask Blueprint, `before_request` хук пытается валидировать `X-Init-Data` для запросов к `/static/*` (CSS/JS файлы). Браузер не отправляет кастомные заголовки для `<script src>` и `<link href>` — запросы фейлятся с 401.
 - **Правильный подход:** Добавить `"webapp.static"` в список пропускаемых endpoints в `before_request`. Это стандартное имя endpoint для Blueprint static: `{blueprint_name}.static`.
 - **Контекст:** `src/webapp/routes.py` (authenticate_and_check_approval)
+
+### WebApp blueprint в admin app не получает все config-ключи
+- **Ошибка:** Когда `WEBAPP_PORT` не задан, webapp blueprint встраивается в admin Flask app. Но `admin/app.py:create_app()` не передавал `AGENT_SERVICE` в config. Результат: `_trigger_context_preservation` всегда получал `None` и молча пропускал context preservation при смене персоны из WebApp.
+- **Правильный подход:** При добавлении нового config-ключа в webapp routes, проверить ОБА пути создания Flask app: standalone (`webapp/__init__.py`) и embedded в admin (`admin/app.py`). Оба должны получать одинаковые ключи.
+- **Контекст:** `src/admin/app.py`, `src/webapp/routes.py` (_trigger_context_preservation)
+
+### Дублирование промптов при смене персоны
+- **Ошибка:** `set_persona` tool возвращал полный промпт трансформации как tool result (агент отвечал пользователю), а затем `initialize_session_with_context` отправлял второе сообщение с почти идентичным промптом. Пользователь получал два сообщения о трансформации.
+- **Правильный подход:** Единый промпт трансформации (`build_context_init_prompt`) только в `initialize_session_with_context`. Tool return — краткий факт переключения. Не дублировать логику отправки сообщений пользователю.
+- **Контекст:** `src/tools/mcp_tools.py` (set_persona), `src/services/agent_service.py` (build_context_init_prompt)

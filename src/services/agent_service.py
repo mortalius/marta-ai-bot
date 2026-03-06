@@ -39,12 +39,24 @@ SUMMARY_PROMPT = (
     "the conversation is in. Focus on key topics, decisions, and important context."
 )
 
-CONTEXT_INIT_PROMPT = (
-    "[Service session initialization]\n"
-    "This is an internal reload — the user did NOT perform a reset.\n"
-    "The conversation history has been preserved.\n"
-    "Briefly confirm readiness in your new persona style. Do not mention technical details of the reload."
-)
+def build_context_init_prompt(old_key: str, new_key: str) -> str:
+    """Build the context init prompt for persona transition."""
+    from ..ai.prompts import PERSONAS
+    old_p = PERSONAS.get(old_key)
+    new_p = PERSONAS.get(new_key)
+    old_name = old_p.name if old_p else old_key
+    new_name = new_p.name if new_p else new_key
+    old_backstory = old_p.backstory if old_p else ""
+    new_backstory = new_p.backstory if new_p else ""
+    new_goal = new_p.goal if new_p else ""
+    return (
+        f"Persona transition: {old_name} → {new_name}.\n"
+        f"You were: {old_backstory}\n"
+        f"You are becoming: {new_backstory}\n"
+        f"Your new goal: {new_goal}\n"
+        f"The conversation history has been preserved.\n"
+        f"In 1-2 sentences, describe what you feel as your personality shifts. Be expressive but very brief."
+    )
 
 # Rough chars-per-token ratio for size estimation (conservative)
 _CHARS_PER_TOKEN = 4
@@ -507,13 +519,19 @@ class AgentService:
         Reconstructs full conversation history from conversation_log,
         runs agent with new persona, and delivers acknowledgment to user.
         """
-        if not self.history_manager.pop_context_init(user_id):
+        transition = self.history_manager.pop_context_init(user_id)
+        if transition is None:
             return
 
         logger.debug(f"Starting context preservation for user {user_id}")
 
         try:
             t0 = time.monotonic()
+
+            # Build transition prompt from stored persona keys
+            old_key = transition.get("old_persona", "marta")
+            new_key = transition.get("new_persona", "marta")
+            prompt = build_context_init_prompt(old_key, new_key)
 
             # Load recent messages from conversation_log (newest-first)
             db_messages = await self.conversation_repo.get_recent_messages(
@@ -534,7 +552,7 @@ class AgentService:
             deps = self._build_deps(user, user_id, bot=bot)
 
             result = await self.agent.run(
-                CONTEXT_INIT_PROMPT,
+                prompt,
                 deps=deps,
                 message_history=reconstructed,
                 usage_limits=UsageLimits(request_limit=5),

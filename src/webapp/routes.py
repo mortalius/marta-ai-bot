@@ -175,7 +175,7 @@ def api_set_persona():
     _update_menu_button_async(g.webapp_user_id, persona_key)
 
     # Trigger context preservation (summary → clear history → init with new persona)
-    _trigger_context_preservation(g.webapp_user_id)
+    _trigger_context_preservation(g.webapp_user_id, old or "marta", persona_key)
 
     return jsonify({
         "ok": True,
@@ -212,7 +212,7 @@ def _update_menu_button_async(chat_id: int, persona: str) -> None:
         logger.error("Failed to schedule menu button update for chat %s: %s", chat_id, e)
 
 
-def _trigger_context_preservation(user_id: int) -> None:
+def _trigger_context_preservation(user_id: int, old_persona: str, new_persona: str) -> None:
     """Mark user for context preservation and schedule it on the bot's event loop.
 
     Same flow as the in-chat set_persona tool: summarize old conversation,
@@ -228,7 +228,7 @@ def _trigger_context_preservation(user_id: int) -> None:
             bool(agent_service), bool(bot), bool(loop),
         )
         return
-    agent_service.history_manager.mark_context_init(user_id)
+    agent_service.history_manager.mark_context_init(user_id, old_persona, new_persona)
     try:
         asyncio.run_coroutine_threadsafe(
             agent_service.initialize_session_with_context(user_id, bot),

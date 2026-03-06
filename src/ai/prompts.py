@@ -191,6 +191,7 @@ SHARED_INSTRUCTIONS = """
 - One-shot triggers: provide fire_at_iso (convert user's local time to UTC)
 - Recurring triggers: provide cron_expression ONLY (fire_at_iso is not needed, next fire is computed from cron)
 - cron_expression is in USER'S LOCAL timezone — use local hours directly, do NOT convert to UTC
+- ALWAYS communicate times to the user in their LOCAL timezone, never in UTC
 - If timezone is not set and user asks for a calendar item, ask them for their city/timezone first
 - Common cron patterns (in user's local time): daily at 9am = '0 9 * * *', weekdays at 9am = '0 9 * * 1-5', every Monday 10am = '0 10 * * 1'
 - When user describes a plan/meeting/appointment → create_event (+ optional reminders)

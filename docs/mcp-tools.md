@@ -191,4 +191,4 @@ Some tools can require user confirmation before executing. When configured, the 
 - **`remember_fact` enforces limit**: raises `ModelRetry` if `memory_max_facts` reached, instructing agent to consolidate via `replace_memory`
 - **`replace_memory` enforces limit**: raises `ModelRetry` if new text exceeds `memory_max_facts` lines
 - **`create_reminder`/`create_task` validate**: per-user limit, cron interval minimum, ISO datetime parsing
-- **`set_persona` context reinit**: Calls `history_manager.mark_context_init()` so the next message picks up the new persona system prompt
+- **`set_persona` context reinit**: Calls `history_manager.mark_context_init(user_id, old, new)` to store transition info; `initialize_session_with_context` then sends the transformation message via `build_context_init_prompt`
