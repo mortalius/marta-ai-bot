@@ -106,7 +106,7 @@ All endpoints return JSON. Authenticated endpoints require `X-Init-Data` header.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/triggers` | Yes | List active triggers (sorted by next_fire_at) |
+| GET | `/api/triggers` | Yes | List active triggers (sorted by next_fire_at). Response includes `event_id` for linked reminders. |
 | DELETE | `/api/triggers/<id>` | Yes | Cancel a trigger (sets `is_active=false`) |
 
 ### Notes

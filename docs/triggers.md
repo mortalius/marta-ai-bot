@@ -201,10 +201,14 @@ On startup, `recover_stale_firing()` finds triggers stuck in `"firing"` state (b
 
 ### Next Fire Computation
 
-`_compute_next_fire(trigger)`:
+`_compute_next_fire(trigger)` → delegates to shared `_compute_next_fire_from_cron()`:
 - If no `cron_expression` → `None` (one-shot, deactivates)
 - If user has timezone → compute next fire in user's local time via `croniter`, convert to UTC
 - If no timezone → compute in UTC
+
+**Creation flow:**
+- One-shot: `fire_at_iso` (UTC) required, `cron_expression` empty
+- Recurring: `cron_expression` required, `fire_at_iso` ignored — `next_fire_at` computed from cron via `_compute_next_fire_from_cron()`
 
 ## Gotchas
 
