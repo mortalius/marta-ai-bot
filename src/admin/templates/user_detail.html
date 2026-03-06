@@ -188,6 +188,34 @@
                             <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.summary }}</pre>
                         </div>
                     </div>
+                    <!-- Conversation Log -->
+                    <div class="list-group-item">
+                        <div class="d-flex align-items-center mb-1">
+                            <i class="bi bi-database fs-5 me-2" style="color: #0d6efd;"></i>
+                            <strong>Conversation Log</strong>
+                            <span class="badge ms-auto" style="background-color: #0d6efd;">{{ message_count }} records</span>
+                        </div>
+                        <small class="text-muted">
+                            Полный текстовый лог всех сообщений user/assistant в PostgreSQL (таблица <code>conversations</code>).
+                            Без tool calls — только финальный текст. Растёт без ограничений.
+                        </small>
+                        <div class="mt-1">
+                            <small class="text-muted">
+                                <strong>Используется:</strong>
+                                1) <strong>Reflection</strong> — берёт последние <code>{{ memory_config.reflection_max_messages }}</code> записей для анализа.
+                                2) <strong>Context Preservation</strong> — при смене персоны реконструирует историю из последних
+                                <code>{{ memory_config.history_max_messages }}</code> записей (каждая обрезана до 500 символов).
+                                3) <strong>Admin Summary</strong> — генерация саммари в дашборде.
+                            </small>
+                        </div>
+                        <div class="mt-1">
+                            <small class="text-muted">
+                                <strong>Отличие от Working Memory:</strong> Working Memory — это pydantic-ai <code>ModelMessage</code>
+                                (с tool calls, бинарными данными), хранится в Redis/памяти и обрезается до окна.
+                                Conversation Log — плоский текст в PostgreSQL, постоянное хранилище.
+                            </small>
+                        </div>
+                    </div>
                     <!-- Narrative Memory -->
                     <div class="list-group-item">
                         <div class="d-flex align-items-center mb-1">
@@ -364,6 +392,44 @@
                                     Детали стираются, знание остаётся.
                                     Переключается через <code>MEMORY_CONSOLIDATION_ENABLED</code>.
                                 </small>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Context Preservation (Persona Switch) -->
+                    <div class="row g-3 mt-1">
+                        <div class="col-12">
+                            <div class="d-flex align-items-center mb-1">
+                                <i class="bi bi-shuffle me-1" style="color: #d63384;"></i>
+                                <strong class="small">Context Preservation (Persona Switch)</strong>
+                                <span class="badge ms-auto" style="background-color: #d63384;">on-demand</span>
+                            </div>
+                            <small class="text-muted">
+                                Запускается при смене персоны (из чата через <code>set_persona</code> или из Mini App).
+                                Цель — перенести контекст разговора в новую персону без потери ключевых деталей.
+                            </small>
+                            <div class="mt-1">
+                                <small class="text-muted">
+                                    <strong>Процесс:</strong>
+                                    1) Берёт последние <code>{{ memory_config.history_max_messages }}</code> сообщений из conversation_log
+                                    (каждое обрезано до 500 символов).
+                                    2) Реконструирует полную историю как <code>ModelMessage</code> (user → <code>ModelRequest</code>, assistant → <code>ModelResponse</code>).
+                                    3) Агент запускается с новой персоной и реконструированной историей (без LLM-суммаризации).
+                                    4) Ответ агента отправляется пользователю в чат — пользователь видит «трансформацию».
+                                </small>
+                            </div>
+                            <div class="mt-1">
+                                <small class="text-muted">
+                                    <strong>Что сохраняется:</strong> Полная история диалога (в пределах окна),
+                                    Semantic Memory, Episodic Memory, Narrative Memory — всё остаётся нетронутым.
+                                </small>
+                            </div>
+                            <div class="mt-1">
+                                <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-ctx-init" role="button">
+                                    <i class="bi bi-code-square"></i> Context init prompt
+                                </a>
+                            </div>
+                            <div class="collapse" id="prompt-ctx-init">
+                                <pre class="mt-1 p-2 bg-light rounded small mb-0" style="white-space: pre-wrap; font-size: 0.75rem;">{{ prompts.context_init }}</pre>
                             </div>
                         </div>
                     </div>

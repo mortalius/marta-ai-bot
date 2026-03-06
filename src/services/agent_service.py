@@ -14,8 +14,10 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     PartDeltaEvent,
+    TextPart,
     TextPartDelta,
     ToolCallPart,
+    UserPromptPart,
 )
 from pydantic_core import to_json
 from sqlalchemy import update, func
@@ -32,7 +34,17 @@ from ..utils.telegram import send_formatted_message
 
 logger = get_logger(__name__)
 
-SUMMARY_MESSAGES_LIMIT = 20
+SUMMARY_PROMPT = (
+    "Summarize this conversation in 2-3 sentences in the same language "
+    "the conversation is in. Focus on key topics, decisions, and important context."
+)
+
+CONTEXT_INIT_PROMPT = (
+    "[Service session initialization]\n"
+    "This is an internal reload — the user did NOT perform a reset.\n"
+    "The conversation history has been preserved.\n"
+    "Briefly confirm readiness in your new persona style. Do not mention technical details of the reload."
+)
 
 # Rough chars-per-token ratio for size estimation (conservative)
 _CHARS_PER_TOKEN = 4
@@ -473,56 +485,27 @@ class AgentService:
         except Exception as e:
             logger.error(f"Background reflection failed for user {user_id}: {e}", exc_info=True)
 
-    def _resolve_summary_model(self) -> str:
-        """Resolve the model string for summary generation.
+    def _reconstruct_history(self, db_messages) -> List[ModelMessage]:
+        """Reconstruct ModelMessage list from conversation_log DB entries.
 
-        Uses OPENROUTER_SUMMARY_MODEL if set, otherwise falls back to main model.
+        Each message content is truncated to 500 chars.
+        db_messages are expected newest-first (from get_recent_messages) — reversed here.
         """
-        model = self.config.openrouter_summary_model or self.config.openrouter_model
-        return f"openrouter:{model}"
-
-    async def _generate_summary(self, user_id: int) -> Optional[str]:
-        """Generate a brief summary of recent conversation."""
-        messages = await self.conversation_repo.get_recent_messages(user_id, limit=SUMMARY_MESSAGES_LIMIT)
-        if not messages:
-            return None
-
-        conv_lines = []
-        for msg in messages:
-            role = "User" if msg.message_role == "user" else "Assistant"
-            conv_lines.append(f"{role}: {msg.message_content[:500]}")
-        conversation_text = "\n".join(conv_lines)
-
-        # Duplicated in admin dashboard — see src/admin/routes.py
-        prompt = (
-            "Summarize this conversation in 2-3 sentences in the same language "
-            "the conversation is in. Focus on key topics, decisions, and important context.\n\n"
-            f"{conversation_text}"
-        )
-
-        try:
-            summary_model = self._resolve_summary_model()
-            summary_agent = Agent(
-                summary_model,
-                model_settings={
-                    "temperature": 0.3,
-                    "extra_body": {"reasoning": {"enabled": False}},
-                },
-            )
-            result = await summary_agent.run(prompt)
-            summary = result.output
-            logger.info(f"Generated context summary for user {user_id}: {len(summary)} chars (model={summary_model})")
-            return summary
-        except Exception as e:
-            logger.error(f"Failed to generate summary for user {user_id}: {e}", exc_info=True)
-            return None
+        history: List[ModelMessage] = []
+        for msg in reversed(db_messages):
+            content = (msg.message_content or "")[:500]
+            if msg.message_role == "user":
+                history.append(ModelRequest(parts=[UserPromptPart(content=content)]))
+            elif msg.message_role == "assistant":
+                history.append(ModelResponse(parts=[TextPart(content=content)]))
+        return history
 
     async def initialize_session_with_context(self, user_id: int, bot) -> None:
         """Initialize a new session with context from previous conversation.
 
         Called as a background task after persona switch.
-        Generates summary, clears history, runs agent with summary as first message,
-        and delivers acknowledgment to user.
+        Reconstructs full conversation history from conversation_log,
+        runs agent with new persona, and delivers acknowledgment to user.
         """
         if not self.history_manager.pop_context_init(user_id):
             return
@@ -531,15 +514,18 @@ class AgentService:
 
         try:
             t0 = time.monotonic()
-            summary = await self._generate_summary(user_id)
-            t1 = time.monotonic()
 
-            if not summary:
+            # Load recent messages from conversation_log (newest-first)
+            db_messages = await self.conversation_repo.get_recent_messages(
+                user_id, limit=self.config.history_max_messages
+            )
+
+            if not db_messages:
                 logger.info(f"No conversation history to preserve for user {user_id}")
                 return
 
-            # Clear history for fresh start with new persona
-            await self.history_manager.clear_history(user_id)
+            # Reconstruct ModelMessage history from DB entries
+            reconstructed = self._reconstruct_history(db_messages)
 
             # Load user for deps
             user = await self.user_repo.get_user(user_id)
@@ -547,22 +533,12 @@ class AgentService:
             # Build deps
             deps = self._build_deps(user, user_id, bot=bot)
 
-            # Send context restoration message
-            init_message = (
-                "[Service session initialization]\n"
-                "This is an internal reload — the user did NOT perform a reset.\n"
-                "Summary of the previous conversation:\n"
-                f"{summary}\n\n"
-                "Briefly confirm readiness. Do not mention technical details of the reload."
-            )
-
             result = await self.agent.run(
-                init_message,
+                CONTEXT_INIT_PROMPT,
                 deps=deps,
-                message_history=[],
+                message_history=reconstructed,
                 usage_limits=UsageLimits(request_limit=5),
             )
-            t2 = time.monotonic()
 
             response_text = result.output
 
@@ -574,7 +550,7 @@ class AgentService:
                 chat_id = user_id
                 await send_formatted_message(bot, chat_id, response_text)
 
-            logger.info(f"Context preservation for user {user_id} done in {t2 - t0:.1f}s")
+            logger.info(f"Context preservation for user {user_id} done in {time.monotonic() - t0:.1f}s")
 
         except Exception as e:
             logger.error(f"Context preservation failed for user {user_id}: {e}", exc_info=True)

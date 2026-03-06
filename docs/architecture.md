@@ -75,7 +75,7 @@ All models are accessed via [OpenRouter](https://openrouter.ai), configured with
 
 Two model roles:
 1. **Main model** (`OPENROUTER_MODEL`) — chat + tool calling
-2. **Summary model** (`OPENROUTER_SUMMARY_MODEL`, optional) — lightweight summaries for context preservation on persona switch. Falls back to main model if not set.
+2. **Summary model** (`OPENROUTER_SUMMARY_MODEL`, optional) — used by Reflection and Consolidation background services. Falls back to main model if not set.
 
 ### Agent Singleton
 
@@ -156,10 +156,10 @@ Telegram update
       → [timer expires] → _process_buffered()
         → agent_service.process_message(text)
           → history_manager.get_message_history(user_id)
-          → ToolProgressTracker.start() → sends 💭 to chat
+          → ToolProgressTracker.start() → starts typing indicator loop
           → agent.iter(user_prompt, deps=BotDeps, message_history=history)
-            → on each CallToolsNode: tracker.track_tool() → updates emoji status
-          → ToolProgressTracker.finish() → deletes status message
+            → on each CallToolsNode: tracker.track_tool() → sends/updates emoji status
+          → ToolProgressTracker.finish() → stops typing, deletes status message
           → history_manager.save_message_history(user_id, result.all_messages())
           → conversation_repo.add_message() (backup + analytics)
         → _send_response_with_images()
@@ -180,7 +180,7 @@ Telegram update
       → [timer expires] → _process_buffered()
         → agent_service.process_message(text, bot=bot, chat_id=chat_id)
           → history_manager.get_message_history(user_id)
-          → StreamingResponder.start() → sends 💭 to chat
+          → StreamingResponder.start() → starts typing indicator loop
           → agent.run_stream_events(user_prompt, deps=BotDeps, message_history=history)
             → FunctionToolCallEvent: responder.track_tool() → updates emoji status
             → PartDeltaEvent + TextPartDelta: responder.append_text_delta()
@@ -256,13 +256,14 @@ TriggerScheduler._run_loop() (every 30s)
 
 When the agent processes a message, a `ToolProgressTracker` shows real-time emoji status in the Telegram chat:
 
-1. **Start**: Sends a `💭` (thinking) message before agent iteration begins
-2. **Tool calls**: As `agent.iter()` yields `CallToolsNode` nodes, each `ToolCallPart` triggers an emoji update (e.g., `🌤 checking weather...`, `🌤🔍 searching the web...`)
-3. **Finish**: The status message is deleted once the agent completes (in a `finally` block)
+1. **Start**: Starts a background typing indicator loop (`send_chat_action("typing")` every 4s)
+2. **Tool calls**: As `agent.iter()` yields `CallToolsNode` nodes, each `ToolCallPart` triggers an emoji status message (e.g., `🌤 гляжу в окно...`, `🌤🔍 шуршу по интернету...`). The message is created on the first tool call.
+3. **Finish**: Typing loop is cancelled and the status message is deleted once the agent completes (in a `finally` block)
 
 Key properties:
 - **Non-blocking**: All Telegram API errors are caught and logged — the tracker never breaks the main flow
 - **Rate-limited**: Minimum 1 second between message edits to respect Telegram API limits
+- **Lazy status message**: Tool emoji message only appears when tools are actually called
 - **Optional**: Tracker is only created when `bot` and `chat_id` are available (skipped for trigger context)
 - **Centralized**: Uses `agent.iter()` graph iteration instead of decorating individual tools
 

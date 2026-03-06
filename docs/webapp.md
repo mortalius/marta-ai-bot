@@ -26,6 +26,7 @@ create_webapp_app(
     sync_session_factory=None,  # SQLAlchemy sync sessionmaker
     bot=None,                   # Telegram Bot instance (for menu button updates)
     event_loop=None,            # asyncio loop (for cross-thread async calls)
+    agent_service=None,         # AgentService (for persona switch context preservation)
 ) -> Flask
 ```
 
@@ -35,6 +36,7 @@ Flask app config keys:
 - `WEBAPP_URL` — Mini App URL (for menu button updates)
 - `TELEGRAM_BOT` — Bot instance (for `set_chat_menu_button` calls)
 - `EVENT_LOOP` — asyncio loop from the bot thread
+- `AGENT_SERVICE` — AgentService instance (for context preservation on persona switch)
 
 ## Authentication
 
@@ -89,7 +91,7 @@ All endpoints return JSON. Authenticated endpoints require `X-Init-Data` header.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/personas` | Yes | List all personas with `is_current` flag |
-| POST | `/api/personas` | Yes | Switch persona. Body: `{"persona": "key"}`. Also updates menu button emoji via fire-and-forget async call. |
+| POST | `/api/personas` | Yes | Switch persona. Body: `{"persona": "key"}`. Also updates menu button emoji and triggers context preservation (reconstruct history from conversation_log → run agent with new persona → send transformation message to chat) via fire-and-forget async calls. |
 
 ### Events
 
@@ -148,7 +150,7 @@ All endpoints return JSON. Authenticated endpoints require `X-Init-Data` header.
 
 ## Menu Button Emoji
 
-The Menu Button emoji changes per-user based on the active persona. When a persona is switched via the webapp's `POST /api/personas`, the endpoint calls `_update_menu_button_async()` which uses `asyncio.run_coroutine_threadsafe()` to invoke `update_menu_button_emoji()` on the bot's event loop. This is fire-and-forget — failures are silently ignored.
+The Menu Button emoji changes per-user based on the active persona. When a persona is switched via the webapp's `POST /api/personas`, the endpoint calls `_update_menu_button_async()` which uses `asyncio.run_coroutine_threadsafe()` to invoke `update_menu_button_emoji()` on the bot's event loop. Additionally, `_trigger_context_preservation()` schedules context preservation: reconstructs full conversation history from conversation_log (truncated to 500 chars per message), runs the agent with the new persona and reconstructed history, and sends the transformation message. Both are fire-and-forget — failures are logged but don't block the response.
 
 See [persona-and-prompts.md](persona-and-prompts.md) for the emoji mapping and all update trigger points.
 
@@ -212,7 +214,7 @@ main.js       ← all modules
 - **API calls**: `api(path, options)` wrapper in `core.js` that injects `X-Init-Data` header
 - **Window bindings**: `main.js` assigns ~50 functions to `window.*` for `onclick` handlers in generated HTML
 - **Shared state**: `core.js` exports `currentUser`, `currentTab`, `PERSONA_EMOJIS` with setter functions
-- **Persona selection**: Two-tap — first tap expands description, second tap switches. Rendered by `renderPersonaList()` in `profile.js`.
+- **Persona selection**: Two-tap — first tap expands description, second tap shows native confirmation dialog, then switches. Confirmation warns that conversation details may be lost. Rendered by `renderPersonaList()` in `profile.js`.
 - **Timezone picker**: Hardcoded `TIMEZONE_DATA` array in `timezones.js`, grouped by region, with search filter
 - **Error handling**: `showError()` toast, `tg.showAlert()` for confirmations
 

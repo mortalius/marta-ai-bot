@@ -174,6 +174,9 @@ def api_set_persona():
     # Update menu button emoji (fire-and-forget via bot's event loop)
     _update_menu_button_async(g.webapp_user_id, persona_key)
 
+    # Trigger context preservation (summary → clear history → init with new persona)
+    _trigger_context_preservation(g.webapp_user_id)
+
     return jsonify({
         "ok": True,
         "old_persona": old,
@@ -209,6 +212,33 @@ def _update_menu_button_async(chat_id: int, persona: str) -> None:
         logger.debug("Menu button updated for chat %s → %s", chat_id, persona)
     except Exception as e:
         logger.error("Failed to update menu button for chat %s: %s", chat_id, e)
+
+
+def _trigger_context_preservation(user_id: int) -> None:
+    """Mark user for context preservation and schedule it on the bot's event loop.
+
+    Same flow as the in-chat set_persona tool: summarize old conversation,
+    clear history, initialize new persona session, send transformation message.
+    """
+    import asyncio
+    agent_service = current_app.config.get("AGENT_SERVICE")
+    bot = current_app.config.get("TELEGRAM_BOT")
+    loop = current_app.config.get("EVENT_LOOP")
+    if not agent_service or not bot or not loop:
+        logger.warning(
+            "Cannot trigger context preservation: agent_service=%s, bot=%s, loop=%s",
+            bool(agent_service), bool(bot), bool(loop),
+        )
+        return
+    agent_service.history_manager.mark_context_init(user_id)
+    try:
+        asyncio.run_coroutine_threadsafe(
+            agent_service.initialize_session_with_context(user_id, bot),
+            loop,
+        )
+        logger.debug("Context preservation scheduled for user %s", user_id)
+    except Exception as e:
+        logger.error("Failed to schedule context preservation for user %s: %s", user_id, e)
 
 
 # ── API: Triggers ────────────────────────────────────────────────

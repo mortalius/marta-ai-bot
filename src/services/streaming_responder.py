@@ -18,7 +18,7 @@ from ..utils.formatter import (
     split_html_message,
 )
 from ..utils.logger import get_logger
-from .progress_tracker import TOOL_EMOJI_MAP, DEFAULT_EMOJI, THINKING_EMOJI
+from .progress_tracker import TOOL_EMOJI_MAP, DEFAULT_EMOJI
 
 logger = get_logger(__name__)
 
@@ -30,6 +30,8 @@ CURSOR = "▌"
 
 class StreamingResponder:
     """Manages streaming text to Telegram via sendMessageDraft with editMessageText fallback."""
+
+    TYPING_INTERVAL = 4.0  # seconds between typing action refreshes
 
     def __init__(self, bot: Any, chat_id: int):
         self.bot = bot
@@ -44,36 +46,49 @@ class StreamingResponder:
         self._tool_label: str = ""
         self._use_drafts: bool = True  # False after first draft failure → editMessageText
         self._pending_task: Optional[asyncio.Task] = None
+        self._typing_task: Optional[asyncio.Task] = None
 
     async def start(self) -> None:
-        """Send initial thinking status message."""
+        """Start typing indicator loop."""
+        self._phase = "thinking"
+        self._typing_task = asyncio.create_task(self._typing_loop())
+        logger.debug(f"Streaming responder started for chat {self.chat_id}")
+
+    async def _typing_loop(self) -> None:
+        """Send 'typing' chat action periodically until cancelled."""
         try:
-            msg = await self.bot.send_message(self.chat_id, THINKING_EMOJI)
-            self._tool_message_id = msg.message_id
-            self._last_update_time = time.monotonic()
-            self._phase = "thinking"
-            logger.debug(f"Streaming responder started for chat {self.chat_id}")
+            while True:
+                await self.bot.send_chat_action(chat_id=self.chat_id, action="typing")
+                await asyncio.sleep(self.TYPING_INTERVAL)
+        except asyncio.CancelledError:
+            pass
         except Exception as e:
-            logger.warning(f"Failed to send thinking message: {e}")
-            self._tool_message_id = None
+            logger.debug(f"Typing loop ended: {e}")
 
     async def track_tool(self, tool_name: str) -> None:
         """Add emoji for a tool call and update the status message."""
-        if self._tool_message_id is None:
-            return
-
         self._phase = "tools"
         emoji, label = TOOL_EMOJI_MAP.get(tool_name, DEFAULT_EMOJI)
         self._tool_emojis.append(emoji)
         self._tool_label = label
+
+        text = "".join(self._tool_emojis) + f" {self._tool_label}..."
+
+        if self._tool_message_id is None:
+            # First tool call — send a new status message
+            try:
+                msg = await self.bot.send_message(self.chat_id, text)
+                self._tool_message_id = msg.message_id
+                self._last_update_time = time.monotonic()
+            except Exception as e:
+                logger.warning(f"Failed to send tool progress: {e}")
+            return
 
         # Rate limit edits
         now = time.monotonic()
         elapsed = now - self._last_update_time
         if elapsed < EDIT_MIN_INTERVAL:
             await asyncio.sleep(EDIT_MIN_INTERVAL - elapsed)
-
-        text = "".join(self._tool_emojis) + f" {self._tool_label}..."
 
         try:
             await self.bot.edit_message_text(
@@ -102,11 +117,18 @@ class StreamingResponder:
 
         await self._send_text_update()
 
+    def _stop_typing(self) -> None:
+        """Cancel the typing indicator loop."""
+        if self._typing_task and not self._typing_task.done():
+            self._typing_task.cancel()
+            self._typing_task = None
+
     async def _transition_to_streaming(self) -> None:
         """Delete tool message and start streaming phase."""
         self._phase = "streaming"
+        self._stop_typing()
 
-        # Delete the tool/thinking message
+        # Delete the tool message
         if self._tool_message_id is not None:
             try:
                 await self.bot.delete_message(
@@ -188,6 +210,7 @@ class StreamingResponder:
     async def finalize(self, full_text: str) -> None:
         """Send the final formatted response, replacing the draft/stream message."""
         self._phase = "done"
+        self._stop_typing()
 
         # Extract images before formatting
         cleaned_text, images = extract_image_markers(full_text)
@@ -318,6 +341,7 @@ class StreamingResponder:
 
     async def cancel(self) -> None:
         """Clean up on error: delete tool/stream messages."""
+        self._stop_typing()
         if self._pending_task and not self._pending_task.done():
             self._pending_task.cancel()
 

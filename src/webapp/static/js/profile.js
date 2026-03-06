@@ -222,19 +222,26 @@ export function handlePersonaTap(key) {
 }
 
 async function doSwitchPersona(key) {
-    try {
-        var data = await api('/api/personas', {
-            method: 'POST',
-            body: JSON.stringify({ persona: key }),
-        });
-        if (!data) return;
-        tg.showAlert('Персона изменена: ' + data.display_name);
-        expandedPersonaKey = null;
-        profilePersonaExpanded = false;
-        loadProfile();
-    } catch (e) {
-        showError(e.message);
-    }
+    var firstName = (currentUser && currentUser.first_name) || '';
+    var confirmMsg = firstName
+        ? firstName + ', смена сознания — процесс деликатный. Часть разговора может забыться. Переключить?'
+        : 'Смена сознания — процесс деликатный. Часть разговора может забыться. Переключить?';
+    tg.showConfirm(confirmMsg, async function(confirmed) {
+        if (!confirmed) return;
+        try {
+            var data = await api('/api/personas', {
+                method: 'POST',
+                body: JSON.stringify({ persona: key }),
+            });
+            if (!data) return;
+            tg.showAlert('Персона изменена: ' + data.display_name);
+            expandedPersonaKey = null;
+            profilePersonaExpanded = false;
+            loadProfile();
+        } catch (e) {
+            showError(e.message);
+        }
+    });
 }
 
 export function toggleProfileTimezone() {

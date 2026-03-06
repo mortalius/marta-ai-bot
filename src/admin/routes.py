@@ -17,43 +17,11 @@ from ..database.models import (
     User, Conversation, UserMemory, UserNote, ScheduledTrigger,
     UserNarrative, UserEpisode,
 )
+from ..ai.prompts import NARRATIVE_INJECTION, EPISODES_INJECTION, MEMORY_INJECTION
 from ..services.reflection_service import REFLECTION_PROMPT
 from ..services.consolidation_service import CONSOLIDATION_PROMPT
+from ..services.agent_service import SUMMARY_PROMPT, CONTEXT_INIT_PROMPT
 from .auth import login_required, check_credentials
-
-# Cross-references: canonical prompt sources
-#   REFLECTION_PROMPT  ← src/services/reflection_service.py:18
-#   CONSOLIDATION_PROMPT ← src/services/consolidation_service.py:18
-#   _SUMMARY_PROMPT    ← src/services/agent_service.py:253  (duplicated to avoid heavy import)
-#   _*_INJECTION        ← src/ai/prompts.py:164-193  build_system_prompt()
-
-_SUMMARY_PROMPT = (
-    "Summarize this conversation in 2-3 sentences in the same language "
-    "the conversation is in. Focus on key topics, decisions, and important context."
-)
-
-_NARRATIVE_INJECTION = (
-    '<narrative>\n'
-    'Summary of your recent conversation with this user:\n'
-    '{narrative_text}\n'
-    "Use this context naturally — don't reference it explicitly.\n"
-    '</narrative>'
-)
-
-_EPISODES_INJECTION = (
-    '<episodes>\n'
-    "Significant moments from this user's life (recent history):\n"
-    '{episode_lines}\n'
-    'Refer to these naturally when relevant — show that you remember.\n'
-    '</episodes>'
-)
-
-_MEMORY_INJECTION = (
-    '<memory>\n'
-    '{memory_text}\n'
-    'Use these facts naturally to personalize your response.\n'
-    '</memory>'
-)
 
 admin_bp = Blueprint("admin", __name__)
 
@@ -267,10 +235,11 @@ def user_detail(user_id):
         prompts = {
             "reflection": REFLECTION_PROMPT.rstrip(),
             "consolidation": CONSOLIDATION_PROMPT.rstrip(),
-            "summary": _SUMMARY_PROMPT,
-            "narrative_injection": _NARRATIVE_INJECTION,
-            "episodes_injection": _EPISODES_INJECTION,
-            "memory_injection": _MEMORY_INJECTION,
+            "summary": SUMMARY_PROMPT,
+            "context_init": CONTEXT_INIT_PROMPT,
+            "narrative_injection": NARRATIVE_INJECTION,
+            "episodes_injection": EPISODES_INJECTION,
+            "memory_injection": MEMORY_INJECTION,
         }
 
         memory_max_facts = current_app.config.get("MEMORY_MAX_FACTS", 200)

@@ -79,23 +79,23 @@ Messages are stored in the `agent_message_history` table as a single JSON blob p
 
 ## Context Preservation on Persona Switch
 
-When the user switches personas via `set_persona`, the conversation history is cleared and rebuilt with a summary so the new persona has context.
+When the user switches personas via `set_persona`, the full conversation history is reconstructed from the conversation log and passed to the new persona as `message_history`.
 
 ### Flow
 1. `set_persona` tool calls `history_manager.mark_context_init(user_id)` before returning
 2. The current agent run finishes and sends the persona transition response to the user
 3. Handler detects the pending context init flag
 4. Background `asyncio.create_task` fires `AgentService.initialize_session_with_context()`:
-   a. Generates summary via Anthropic Haiku from last 20 DB messages (`conversations` table)
-   b. Clears message history via `history_manager.clear_history()`
-   c. Runs the agent with the summary as the first message (empty `message_history`)
+   a. Loads last `HISTORY_MAX_MESSAGES` entries from `conversations` table (newest-first, then reversed)
+   b. Reconstructs `ModelMessage` list: user → `ModelRequest(UserPromptPart)`, assistant → `ModelResponse(TextPart)`, each truncated to 500 chars
+   c. Runs the agent with `CONTEXT_INIT_PROMPT` and `message_history=reconstructed` (new persona via dynamic instructions)
    d. Saves new history from the result
    e. Sends the agent's acknowledgment to the user
 
 ### Key Design Points
-- **Haiku for summarization** — cheapest/fastest model, sufficient for summary quality
+- **No summary LLM call** — full history is reconstructed directly, no extra model invocation
 - **Background task** — doesn't block the handler; user gets persona switch response immediately
-- **Summary from DB** (not message history) — the `conversations` table holds recent messages since the last Reflection
+- **History from DB** (not working memory) — the `conversations` table holds the flat text log; tool calls are not preserved but dialogue context is
 - **Flag-based** — simple `Set[int]` in memory, no DB changes needed
 - **Only persona switches** — `/reset` command does NOT set the flag (intentional fresh start)
 

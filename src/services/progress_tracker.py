@@ -51,12 +51,13 @@ TOOL_EMOJI_MAP: dict[str, tuple[str, str]] = {
 }
 
 DEFAULT_EMOJI = ("\U0001f527", "кручу шестерёнки")
-THINKING_EMOJI = "\U0001f4ad"
 MIN_EDIT_INTERVAL = 1.0  # seconds between Telegram edits
 
 
 class ToolProgressTracker:
     """Tracks tool calls during agent execution and shows emoji progress in Telegram."""
+
+    TYPING_INTERVAL = 4.0  # seconds between typing action refreshes
 
     def __init__(self, bot: Any, chat_id: int):
         self.bot = bot
@@ -65,34 +66,53 @@ class ToolProgressTracker:
         self.emojis: list[str] = []
         self.last_label: str = ""
         self._last_edit_time: float = 0.0
+        self._typing_task: Optional[asyncio.Task] = None
 
     async def start(self) -> None:
-        """Send initial thinking status message."""
+        """Start typing indicator loop."""
+        self._typing_task = asyncio.create_task(self._typing_loop())
+        logger.debug(f"Progress tracker started for chat {self.chat_id}")
+
+    async def _typing_loop(self) -> None:
+        """Send 'typing' chat action periodically until cancelled."""
         try:
-            msg = await self.bot.send_message(self.chat_id, THINKING_EMOJI)
-            self.message_id = msg.message_id
-            self._last_edit_time = time.monotonic()
-            logger.debug(f"Progress tracker started for chat {self.chat_id}, msg_id={self.message_id}")
+            while True:
+                await self.bot.send_chat_action(chat_id=self.chat_id, action="typing")
+                await asyncio.sleep(self.TYPING_INTERVAL)
+        except asyncio.CancelledError:
+            pass
         except Exception as e:
-            logger.warning(f"Failed to send progress message: {e}")
-            self.message_id = None
+            logger.debug(f"Typing loop ended: {e}")
+
+    def _stop_typing(self) -> None:
+        """Cancel the typing indicator loop."""
+        if self._typing_task and not self._typing_task.done():
+            self._typing_task.cancel()
+            self._typing_task = None
 
     async def track_tool(self, tool_name: str) -> None:
         """Add emoji for a tool call and update the status message."""
-        if self.message_id is None:
-            return
-
         emoji, label = TOOL_EMOJI_MAP.get(tool_name, DEFAULT_EMOJI)
         self.emojis.append(emoji)
         self.last_label = label
+
+        text = "".join(self.emojis) + f" {self.last_label}..."
+
+        if self.message_id is None:
+            # First tool call — send a new status message
+            try:
+                msg = await self.bot.send_message(self.chat_id, text)
+                self.message_id = msg.message_id
+                self._last_edit_time = time.monotonic()
+            except Exception as e:
+                logger.warning(f"Failed to send progress message: {e}")
+            return
 
         # Rate limit edits
         now = time.monotonic()
         elapsed = now - self._last_edit_time
         if elapsed < MIN_EDIT_INTERVAL:
             await asyncio.sleep(MIN_EDIT_INTERVAL - elapsed)
-
-        text = "".join(self.emojis) + f" {self.last_label}..."
 
         try:
             await self.bot.edit_message_text(
@@ -107,7 +127,9 @@ class ToolProgressTracker:
                 logger.warning(f"Failed to edit progress message: {e}")
 
     async def finish(self) -> None:
-        """Delete the status message."""
+        """Stop typing and delete the status message."""
+        self._stop_typing()
+
         if self.message_id is None:
             return
 

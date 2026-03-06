@@ -45,6 +45,32 @@ def load_all_personas() -> dict[str, Persona]:
 PERSONAS: dict[str, Persona] = load_all_personas()
 
 
+# ── Injection templates (used in build_system_prompt, displayed in admin dashboard) ──
+
+NARRATIVE_INJECTION = (
+    "<narrative>\n"
+    "Summary of your recent conversation with this user:\n"
+    "{narrative_text}\n"
+    "Use this context naturally — don't reference it explicitly.\n"
+    "</narrative>"
+)
+
+EPISODES_INJECTION = (
+    "<episodes>\n"
+    "Significant moments from this user's life (recent history):\n"
+    "{episode_lines}\n"
+    "Refer to these naturally when relevant — show that you remember.\n"
+    "</episodes>"
+)
+
+MEMORY_INJECTION = (
+    "<memory>\n"
+    "{memory_text}\n"
+    "Use these facts naturally to personalize your response.\n"
+    "</memory>"
+)
+
+
 def load_persona(name: str) -> Persona:
     """Get a Persona by key name. Falls back to 'marta' if not found."""
     if name in PERSONAS:
@@ -232,15 +258,9 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
 
     parts.append(f"<user_context>\n" + "\n".join(ctx_lines) + "\n</user_context>")
 
-    # 4. Narrative memory  (injection templates duplicated in src/admin/routes.py)
+    # 4. Narrative memory
     if narrative_text:
-        parts.append(
-            f"<narrative>\n"
-            f"Summary of your recent conversation with this user:\n"
-            f"{narrative_text}\n"
-            f"Use this context naturally — don't reference it explicitly.\n"
-            f"</narrative>"
-        )
+        parts.append(NARRATIVE_INJECTION.format(narrative_text=narrative_text))
 
     # 4b. Episodic memory
     if episodes:
@@ -249,20 +269,11 @@ def build_system_prompt(user, memory_text: str, extra_context: str = None,
             date_str = ep.event_date.strftime("%d %b %Y") if hasattr(ep, 'event_date') else str(ep.get('date', ''))
             content = ep.content if hasattr(ep, 'content') else ep.get('content', '')
             episode_lines.append(f"- {date_str}: {content}")
-        parts.append(
-            f"<episodes>\n"
-            f"Significant moments from this user's life (recent history):\n"
-            + "\n".join(episode_lines) + "\n"
-            f"Refer to these naturally when relevant — show that you remember.\n"
-            f"</episodes>"
-        )
+        parts.append(EPISODES_INJECTION.format(episode_lines="\n".join(episode_lines)))
 
     # 5. Memory
     if memory_text:
-        parts.append(
-            f"<memory>\n{memory_text}\n"
-            "Use these facts naturally to personalize your response.\n</memory>"
-        )
+        parts.append(MEMORY_INJECTION.format(memory_text=memory_text))
 
     # 6. Notes catalog (titles + labels only — full content via tools)
     if notes:

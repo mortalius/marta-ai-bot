@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### Webapp persona switch: нужен тот же флоу что в чате
+- **Ошибка:** Webapp `POST /api/personas` обновлял только `user.persona` в БД. Хотя `build_instructions` читает новую персону из БД, старая history (полная ответов предыдущей персоны) сильно влияет на модель — она продолжает в старом стиле. В чате `set_persona` tool дополнительно вызывает `mark_context_init` → `initialize_session_with_context` (summary → clear history → init новой персоной → сообщение пользователю).
+- **Правильный подход:** Любой путь смены персоны (чат, webapp, будущие) должен вызывать context preservation. Передать `agent_service` в Flask и вызывать тот же `initialize_session_with_context` через `run_coroutine_threadsafe`.
+- **Контекст:** `src/webapp/routes.py`, `src/tools/mcp_tools.py` (set_persona), `src/services/agent_service.py`
+
 ### CDN-скрипты не работают в Telegram WebView — бандли локально
 - **Ошибка:** Подключал `marked.js` через CDN (`cdn.jsdelivr.net`). В обычном браузере работает, но в Telegram Mini App (WebView) скрипт молча не загружался — `window.marked` оставался `undefined`. Пробовал ESM import (статический и динамический) — тоже блокируется.
 - **Правильный подход:** Для JS-библиотек в Telegram Mini App — скачивать UMD-бандл и класть в `static/js/` как локальный файл. Telegram WebView может блокировать или не загружать CDN-скрипты без видимых ошибок. Tailwind CDN работает (видимо, в whitelist), но другие CDN — не гарантировано.

@@ -42,6 +42,8 @@ def create_app(config: Config, sync_session_factory=None, history_manager=None,
     app.config["CONSOLIDATION_ENABLED"] = config.memory_consolidation_enabled
     app.config["CONSOLIDATION_INTERVAL_HOURS"] = config.memory_consolidation_interval_hours
     app.config["CONSOLIDATION_EPISODE_AGE_DAYS"] = config.memory_consolidation_episode_age_days
+    app.config["OPENROUTER_SUMMARY_MODEL"] = config.openrouter_summary_model
+    app.config["OPENROUTER_MODEL"] = config.openrouter_model
 
     if history_manager is not None:
         app.config["HISTORY_MANAGER"] = history_manager

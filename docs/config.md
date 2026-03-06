@@ -50,7 +50,7 @@ Called once in `main.py` at startup.
 |---|---|---|
 | `OPENROUTER_TEMPERATURE` | `0.7` | `openrouter_temperature` — sampling temperature (0.0–2.0) |
 | `OPENROUTER_REASONING` | `false` | `openrouter_reasoning` — enable reasoning/thinking for models that support it (passed as `reasoning.enabled` in OpenRouter extra_body) |
-| `OPENROUTER_SUMMARY_MODEL` | None | `openrouter_summary_model` — separate model for summaries/context preservation. Falls back to main `OPENROUTER_MODEL` if not set. |
+| `OPENROUTER_SUMMARY_MODEL` | None | `openrouter_summary_model` — separate model for reflection and consolidation. Falls back to main `OPENROUTER_MODEL` if not set. |
 
 ### Tools
 
