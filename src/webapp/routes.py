@@ -14,7 +14,7 @@ from .auth import validate_init_data
 
 logger = get_logger(__name__)
 
-webapp_bp = Blueprint("webapp", __name__, template_folder="templates")
+webapp_bp = Blueprint("webapp", __name__, template_folder="templates", static_folder="static", static_url_path="/static")
 
 # Directory containing persona avatar images (_512.png files).
 _PERSONAS_DIR = os.path.join(os.path.dirname(__file__), "..", "ai", "personas")
@@ -34,14 +34,14 @@ def _get_db():
 def authenticate_and_check_approval():
     """Authenticate via initData and check user approval for all API routes.
 
-    Skips the SPA index route (no auth needed to serve the HTML).
+    Skips the SPA index route, static assets, and public endpoints.
     For API routes: validates X-Init-Data header, extracts user_id,
     then verifies the user is approved and not blocked.
 
     Stores the DB user object in g.db_user so endpoints can reuse it
     without a redundant query.
     """
-    if request.endpoint in ("webapp.index", "webapp.persona_image", "webapp.api_changelog"):
+    if request.endpoint in ("webapp.index", "webapp.persona_image", "webapp.api_changelog", "webapp.static"):
         return None
 
     # 1. Validate initData from header

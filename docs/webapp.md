@@ -1,6 +1,6 @@
 # Telegram Mini App (WebApp)
 
-**Files:** `src/webapp/__init__.py`, `src/webapp/routes.py`, `src/webapp/auth.py`, `src/webapp/templates/webapp.html`
+**Files:** `src/webapp/__init__.py`, `src/webapp/routes.py`, `src/webapp/auth.py`, `src/webapp/templates/webapp.html`, `src/webapp/static/`
 
 ## Overview
 
@@ -40,7 +40,7 @@ Flask app config keys:
 
 **File:** `src/webapp/auth.py`
 
-All API endpoints (except `/`, `/img/persona/`, `/api/changelog`) require the `X-Init-Data` header containing Telegram's `initData` string.
+All API endpoints (except `/`, `/static/*`, `/img/persona/`, `/api/changelog`) require the `X-Init-Data` header containing Telegram's `initData` string.
 
 ### Validation Flow (`validate_init_data`)
 
@@ -54,7 +54,7 @@ All API endpoints (except `/`, `/img/persona/`, `/api/changelog`) require the `X
 
 ### Request Lifecycle (`before_request`)
 
-1. Skip auth for SPA index, persona images, changelog
+1. Skip auth for SPA index, static assets, persona images, changelog
 2. Validate `X-Init-Data` header → 401 if invalid/missing
 3. Extract `user_id` from validated data → store in `g.webapp_user_id`
 4. Query DB for user → 403 if not approved or blocked
@@ -142,6 +142,7 @@ All endpoints return JSON. Authenticated endpoints require `X-Init-Data` header.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/` | No | Serve the SPA (`webapp.html`) |
+| GET | `/static/*` | No | Static JS/CSS assets (`src/webapp/static/`) |
 | GET | `/img/persona/<key>.png` | No | Persona avatar image (from `src/ai/personas/`) |
 | GET | `/api/changelog` | No | Build-time changelog from `src/webapp/changelog.json` |
 
@@ -153,28 +154,65 @@ See [persona-and-prompts.md](persona-and-prompts.md) for the emoji mapping and a
 
 ## Frontend (SPA)
 
-**File:** `src/webapp/templates/webapp.html`
+Modular SPA using ES Modules (no bundler). Flask serves static JS/CSS files, browser loads them via `<script type="module">`.
 
-Single-file SPA with inline CSS/JS. Stack:
+### File Structure
+
+```
+src/webapp/
+├── static/
+│   ├── css/
+│   │   └── webapp.css          # Extracted styles
+│   └── js/
+│       ├── timezones.js        # TIMEZONE_DATA constant (no imports)
+│       ├── core.js             # State, API wrapper, utilities, tg globals (no imports)
+│       ├── home.js             # Home/dashboard tab (← core)
+│       ├── calendar.js         # Calendar tab (← core)
+│       ├── notes.js            # Notes + labels tab (← core)
+│       ├── memory.js           # Memory tab (← core)
+│       ├── profile.js          # Profile + persona + tz + changelog (← core, timezones)
+│       └── main.js             # Entry point: imports, window bindings, init (← all)
+├── templates/
+│   └── webapp.html             # Slim HTML skeleton (~95 lines)
+```
+
+### Module Dependencies
+
+```
+timezones.js  (no imports)
+core.js       (no imports)
+home.js       ← core
+calendar.js   ← core
+notes.js      ← core
+memory.js     ← core
+profile.js    ← core, timezones
+main.js       ← all modules
+```
+
+### Stack
+
 - **Tailwind CSS** (CDN) — styling
 - **Inter / JetBrains Mono** (Google Fonts) — typography
 - **Telegram WebApp SDK** — theme colors, initData, haptic feedback
+- **ES Modules** — no bundler, native browser support (Chrome 61+, Safari 10.1+)
 
 ### Tabs
 
-| Tab | Content |
-|-----|---------|
-| Home | Quick stats, recent events/reminders, recent notes |
-| Calendar | Calendar view with events, reminders, and tasks |
-| Notes | Note list, detail view, edit |
-| Memory | Fact list with delete, clear all |
-| Profile | User info, persona selector, timezone picker, changelog |
+| Tab | Module | Content |
+|-----|--------|---------|
+| Home | `home.js` | Quick stats, recent events/reminders, recent notes |
+| Calendar | `calendar.js` | Calendar view with events, reminders, and tasks |
+| Notes | `notes.js` | Note list, detail view, edit, labels |
+| Memory | `memory.js` | Fact list with delete, clear all |
+| Profile | `profile.js` | User info, persona selector, timezone picker, changelog |
 
 ### Key Frontend Patterns
 
-- **API calls**: `api(path, options)` wrapper that injects `X-Init-Data` header
-- **Persona selection**: Two-tap — first tap expands description, second tap switches. Rendered by `renderPersonaList()`.
-- **Timezone picker**: Hardcoded `TIMEZONE_DATA` array grouped by region, with search filter
+- **API calls**: `api(path, options)` wrapper in `core.js` that injects `X-Init-Data` header
+- **Window bindings**: `main.js` assigns ~50 functions to `window.*` for `onclick` handlers in generated HTML
+- **Shared state**: `core.js` exports `currentUser`, `currentTab`, `PERSONA_EMOJIS` with setter functions
+- **Persona selection**: Two-tap — first tap expands description, second tap switches. Rendered by `renderPersonaList()` in `profile.js`.
+- **Timezone picker**: Hardcoded `TIMEZONE_DATA` array in `timezones.js`, grouped by region, with search filter
 - **Error handling**: `showError()` toast, `tg.showAlert()` for confirmations
 
 ## Configuration

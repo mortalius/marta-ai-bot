@@ -152,8 +152,20 @@ src/
     ├── __init__.py             # Telegram Mini App package
     ├── auth.py                 # HMAC validation of Telegram WebApp initData
     ├── routes.py               # Flask Blueprint with JSON API endpoints
+    ├── static/
+    │   ├── css/
+    │   │   └── webapp.css      # Extracted styles
+    │   └── js/
+    │       ├── timezones.js    # TIMEZONE_DATA constant
+    │       ├── core.js         # State, API wrapper, utilities, tg globals
+    │       ├── home.js         # Home/dashboard tab
+    │       ├── calendar.js     # Calendar tab
+    │       ├── notes.js        # Notes + labels tab
+    │       ├── memory.js       # Memory tab
+    │       ├── profile.js      # Profile + persona + tz + changelog
+    │       └── main.js         # Entry point: imports, window bindings, init
     └── templates/
-        └── webapp.html         # Single-page Mini App (HTML + CSS + JS)
+        └── webapp.html         # Slim HTML skeleton (~95 lines)
 ```
 
 ## System Specifications

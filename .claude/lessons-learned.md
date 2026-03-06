@@ -65,3 +65,8 @@
 - **Ошибка:** Backend API (`/webapp/api/me`) возвращает `total_messages`, а фронтенд обращался к `currentUser.message_count`. Поле молча возвращало 0, баг незаметен визуально.
 - **Правильный подход:** При добавлении нового UI, который читает API-данные — сначала проверить точные имена полей в `routes.py`, не полагаться на догадки. Использовать fallback: `currentUser.total_messages || currentUser.message_count`.
 - **Контекст:** `src/webapp/routes.py` (api_me), `src/webapp/templates/webapp.html` (Profile screen)
+
+### ES Module split: Flask Blueprint static files need auth bypass
+- **Ошибка:** При добавлении `static_folder` к Flask Blueprint, `before_request` хук пытается валидировать `X-Init-Data` для запросов к `/static/*` (CSS/JS файлы). Браузер не отправляет кастомные заголовки для `<script src>` и `<link href>` — запросы фейлятся с 401.
+- **Правильный подход:** Добавить `"webapp.static"` в список пропускаемых endpoints в `before_request`. Это стандартное имя endpoint для Blueprint static: `{blueprint_name}.static`.
+- **Контекст:** `src/webapp/routes.py` (authenticate_and_check_approval)
