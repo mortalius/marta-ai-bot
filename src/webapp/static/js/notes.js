@@ -103,12 +103,21 @@ export async function copyNotePreview(id, btnEl) {
 
 function renderMarkdown(text) {
     if (!text) return '';
-    if (typeof window.marked !== 'undefined' && window.marked.parse) {
-        window.marked.use({ breaks: true, gfm: true });
-        return window.marked.parse(text);
+    try {
+        if (typeof window.marked !== 'undefined' && typeof window.marked.parse === 'function') {
+            window.marked.use({ breaks: true, gfm: true });
+            return window.marked.parse(text);
+        }
+    } catch (e) {
+        console.error('marked.parse error:', e);
+        return '<p class="text-red-400 text-xs mb-2">Markdown error: ' + escapeHtml(e.message) + '</p>'
+            + '<p>' + escapeHtml(text).replace(/\n/g, '<br>') + '</p>';
     }
-    console.warn('marked not available, using plain text fallback');
-    return '<p>' + escapeHtml(text).replace(/\n/g, '<br>') + '</p>';
+    // Diagnostic: show why marked isn't available
+    var status = window._markedStatus || 'unknown';
+    console.warn('marked not available, status:', status);
+    return '<p class="text-yellow-400 text-xs mb-2">⚠ marked: ' + escapeHtml(status) + '</p>'
+        + '<p>' + escapeHtml(text).replace(/\n/g, '<br>') + '</p>';
 }
 
 function buildLabelsHtml(note) {
