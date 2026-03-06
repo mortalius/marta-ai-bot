@@ -8,7 +8,7 @@ CREATE EXTENSION IF NOT EXISTS citext;
 -- users
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE users (
-    user_id         INTEGER PRIMARY KEY,
+    user_id         BIGINT PRIMARY KEY,
     username        VARCHAR(32),
     first_name      VARCHAR(255),
     last_name       VARCHAR(255),
@@ -30,7 +30,7 @@ CREATE INDEX idx_user_last_message ON users(last_message_timestamp DESC NULLS LA
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE conversations (
     id              SERIAL PRIMARY KEY,
-    user_id         INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id         BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     message_role    VARCHAR(20) NOT NULL
                     CHECK (message_role IN ('user', 'assistant')),
     message_content TEXT NOT NULL,
@@ -45,7 +45,7 @@ CREATE INDEX idx_conversation_user_ts_desc
 -- user_memory (semantic facts)
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE user_memory (
-    user_id     INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id     BIGINT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
     memory_text TEXT NOT NULL DEFAULT '',
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -55,7 +55,7 @@ CREATE TABLE user_memory (
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE events (
     id          SERIAL PRIMARY KEY,
-    user_id     INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     title       VARCHAR(255) NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     start_at    TIMESTAMPTZ NOT NULL,
@@ -73,7 +73,7 @@ CREATE INDEX idx_event_user_date ON events(user_id, start_at);
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE scheduled_triggers (
     id              SERIAL PRIMARY KEY,
-    user_id         INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id         BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     name            VARCHAR(255) NOT NULL,
     action_type     VARCHAR(50) NOT NULL
                     CHECK (action_type IN ('send_message', 'agent_process')),
@@ -105,7 +105,7 @@ CREATE INDEX idx_trigger_user_active
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE user_notes (
     id          SERIAL PRIMARY KEY,
-    user_id     INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     title       CITEXT NOT NULL,
     content     TEXT NOT NULL DEFAULT '',
     labels      JSONB NOT NULL DEFAULT '[]',
@@ -119,7 +119,7 @@ CREATE UNIQUE INDEX idx_note_user_title ON user_notes(user_id, title);
 -- agent_message_history
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE agent_message_history (
-    user_id         INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id         BIGINT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
     messages_json   JSONB NOT NULL DEFAULT '[]'::jsonb,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -128,7 +128,7 @@ CREATE TABLE agent_message_history (
 -- user_narrative
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE user_narrative (
-    user_id                 INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id                 BIGINT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
     narrative_text          TEXT NOT NULL DEFAULT '',
     message_count_at_update INTEGER NOT NULL DEFAULT 0,
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -139,7 +139,7 @@ CREATE TABLE user_narrative (
 -- ═══════════════════════════════════════════════════════════
 CREATE TABLE user_episodes (
     id          SERIAL PRIMARY KEY,
-    user_id     INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    user_id     BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     event_date  TIMESTAMPTZ NOT NULL,
     content     TEXT NOT NULL,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()

@@ -16,7 +16,7 @@ Two engine factories in `src/database/engine.py`:
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | INTEGER PK | Telegram user ID |
+| `user_id` | BIGINT PK | Telegram user ID (BIGINT — TG IDs exceed int32) |
 | `username` | VARCHAR(32) | @username (Telegram limit) |
 | `first_name` | VARCHAR(255) | |
 | `last_name` | VARCHAR(255) | |
@@ -36,7 +36,7 @@ Indexes: `idx_user_username(username) WHERE username IS NOT NULL`, `idx_user_las
 | Column | Type | Notes |
 |---|---|---|
 | `id` | SERIAL PK | |
-| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `user_id` | BIGINT NOT NULL FK → users ON DELETE CASCADE | |
 | `message_role` | VARCHAR(20) NOT NULL CHECK IN ('user','assistant') | |
 | `message_content` | TEXT NOT NULL | |
 | `timestamp` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |
@@ -50,7 +50,7 @@ Indexes: `idx_conversation_user_ts_desc(user_id, timestamp DESC)`
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | INTEGER PK FK → users ON DELETE CASCADE | |
+| `user_id` | BIGINT PK FK → users ON DELETE CASCADE | |
 | `memory_text` | TEXT NOT NULL DEFAULT '' | All facts as text, one per line with `- ` prefix |
 | `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
@@ -59,7 +59,7 @@ Indexes: `idx_conversation_user_ts_desc(user_id, timestamp DESC)`
 | Column | Type | Notes |
 |---|---|---|
 | `id` | SERIAL PK | |
-| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `user_id` | BIGINT NOT NULL FK → users ON DELETE CASCADE | |
 | `title` | VARCHAR(255) NOT NULL | Event title |
 | `description` | TEXT | Optional description |
 | `start_at` | TIMESTAMPTZ NOT NULL | Event start time (UTC) |
@@ -76,7 +76,7 @@ Indexes: `idx_event_user_date(user_id, start_at)`
 | Column | Type | Notes |
 |---|---|---|
 | `id` | SERIAL PK | |
-| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `user_id` | BIGINT NOT NULL FK → users ON DELETE CASCADE | |
 | `event_id` | INTEGER, nullable FK → events ON DELETE SET NULL | Associated calendar event |
 | `name` | VARCHAR(255) NOT NULL | Human-readable trigger name |
 | `action_type` | VARCHAR(50) NOT NULL CHECK IN ('send_message','agent_process') | |
@@ -100,7 +100,7 @@ Indexes: `idx_trigger_due(next_fire_at) WHERE is_active = true AND fire_status =
 | Column | Type | Notes |
 |---|---|---|
 | `id` | SERIAL PK | |
-| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `user_id` | BIGINT NOT NULL FK → users ON DELETE CASCADE | |
 | `title` | CITEXT NOT NULL | Case-insensitive via CITEXT extension |
 | `content` | TEXT NOT NULL DEFAULT '' | Note body |
 | `labels` | JSONB NOT NULL DEFAULT '[]' | Array of label strings |
@@ -113,7 +113,7 @@ Indexes: `idx_note_user_title(user_id, title)` — unique
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | INTEGER PK FK → users ON DELETE CASCADE | One row per user |
+| `user_id` | BIGINT PK FK → users ON DELETE CASCADE | One row per user |
 | `messages_json` | JSONB NOT NULL DEFAULT '[]' | JSON-serialized `List[ModelMessage]` from pydantic-ai |
 | `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
 
@@ -123,7 +123,7 @@ Used by `HistoryManager` to persist/restore pydantic-ai conversation state acros
 
 | Column | Type | Notes |
 |---|---|---|
-| `user_id` | INTEGER PK FK → users ON DELETE CASCADE | One row per user |
+| `user_id` | BIGINT PK FK → users ON DELETE CASCADE | One row per user |
 | `narrative_text` | TEXT NOT NULL DEFAULT '' | Free-form narrative |
 | `message_count_at_update` | INTEGER NOT NULL DEFAULT 0 | Total user message count at last update |
 | `updated_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | Auto-updated by PG trigger |
@@ -133,7 +133,7 @@ Used by `HistoryManager` to persist/restore pydantic-ai conversation state acros
 | Column | Type | Notes |
 |---|---|---|
 | `id` | SERIAL PK | |
-| `user_id` | INTEGER NOT NULL FK → users ON DELETE CASCADE | |
+| `user_id` | BIGINT NOT NULL FK → users ON DELETE CASCADE | |
 | `event_date` | TIMESTAMPTZ NOT NULL | When the event occurred |
 | `content` | TEXT NOT NULL | Description of the episode |
 | `created_at` | TIMESTAMPTZ NOT NULL DEFAULT NOW() | |

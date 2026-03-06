@@ -12,6 +12,7 @@ Note: All `updated_at` columns rely on PostgreSQL triggers for auto-update
 from sqlalchemy import (
     Column,
     Integer,
+    BigInteger,
     String,
     Text,
     Boolean,
@@ -39,7 +40,7 @@ class User(Base):
 
     __tablename__ = "users"
 
-    user_id = Column(Integer, primary_key=True)
+    user_id = Column(BigInteger, primary_key=True)
     username = Column(String(32), nullable=True)  # Telegram limit is 32 chars
     first_name = Column(String(255), nullable=True)
     last_name = Column(String(255), nullable=True)
@@ -91,7 +92,7 @@ class Conversation(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -129,7 +130,7 @@ class UserMemory(Base):
     __tablename__ = "user_memory"
 
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         primary_key=True,
     )
@@ -152,7 +153,7 @@ class Event(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -189,7 +190,7 @@ class ScheduledTrigger(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -249,7 +250,7 @@ class UserNarrative(Base):
     __tablename__ = "user_narrative"
 
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         primary_key=True,
     )
@@ -269,7 +270,7 @@ class UserEpisode(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -294,7 +295,7 @@ class AgentMessageHistory(Base):
     __tablename__ = "agent_message_history"
 
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         primary_key=True,
     )
@@ -313,7 +314,7 @@ class UserNote(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     user_id = Column(
-        Integer,
+        BigInteger,
         ForeignKey("users.user_id", ondelete="CASCADE"),
         nullable=False,
     )

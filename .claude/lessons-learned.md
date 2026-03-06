@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### Telegram user_id не вмещается в INTEGER (int32)
+- **Ошибка:** `user_id` был `INTEGER` (max 2,147,483,647). Реальные Telegram user ID (e.g. 5257291845) превышают int32 range → `asyncpg.exceptions.DataError: value out of int32 range`.
+- **Правильный подход:** Использовать `BIGINT` / `BigInteger` для всех `user_id` колонок (PK + FK). Telegram не гарантирует что user ID поместится в int32.
+- **Контекст:** `src/database/models.py`, `src/database/schema.sql`
+
 ### Cron-выражения для триггеров — в LOCAL timezone, fire_at_iso не нужен для recurring
 - **Ошибка:** Docstring говорил крон в UTC, `_compute_next_fire` интерпретировал в local. Агент путался, первый запуск шёл по `fire_at_iso` (UTC), все последующие — из крона (local). Получался сдвиг на UTC offset при первом запуске.
 - **Правильный подход:** Для recurring триггеров `fire_at_iso` не нужен — `next_fire_at` всегда вычисляется из крона через croniter с user_tz. `fire_at_iso` только для one-shot. Общая функция `_compute_next_fire_from_cron()` используется и при создании, и в scheduler'е.
