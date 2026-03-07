@@ -130,7 +130,7 @@ export async function loadProfile() {
             + '<div class="profile-section-title">Разработчик</div>'
             + '<div class="bg-surface border border-border rounded-md p-3">'
             + '<div class="flex items-center gap-3" onclick="window.Telegram && Telegram.WebApp.openTelegramLink(\'https://t.me/mmmmmort\')" style="cursor:pointer">'
-            + '<img src="https://avatars.githubusercontent.com/u/4574441?v=4" class="w-9 h-9 rounded-full flex-shrink-0" alt="Mortalius">'
+            + '<img src="/webapp/static/img/dev-avatar.jpg" class="w-9 h-9 rounded-full flex-shrink-0" alt="Mortalius">'
             + '<div class="flex-1 min-w-0">'
             + '<div class="text-sm font-medium">Mortalius</div>'
             + '<div class="text-xs text-accent">@mmmmort</div>'
