@@ -1,5 +1,5 @@
 # Исследование системы памяти: Short Term / Long Term / Entity
-> Status: open
+> Status: done (findings applied: Working/Narrative/Episodic/Semantic memory layers, no embeddings or entity graphs)
 
 ## Description
 

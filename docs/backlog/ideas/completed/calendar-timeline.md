@@ -1,6 +1,6 @@
 # Календарь — единая система организации жизни
 
-> Status: open
+> Status: done
 > Created: 2026-03-05
 > Source: Ideation session
 

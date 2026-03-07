@@ -1,6 +1,6 @@
 # Система заметок Марты
 
-> Status: open
+> Status: done
 > Created: 2026-03-04
 > Source: Ideation session
 

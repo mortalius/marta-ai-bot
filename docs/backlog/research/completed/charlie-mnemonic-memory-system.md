@@ -1,5 +1,5 @@
 # Исследование: Charlie Mnemonic Memory System (LTM/STM/Episodic)
-> Status: open
+> Status: done (findings applied: 4-layer memory with reflection + consolidation, without embeddings/entity graph)
 
 ## Описание
 

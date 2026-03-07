@@ -1,5 +1,5 @@
 # Agent Loop Improvements
-> Status: open
+> Status: in-progress (streaming implemented, rest open)
 
 ## Description
 Improve the pydantic-ai agent loop with additional stages and optimizations. Currently it's a simple sequential loop: send → tool call → send result → repeat. Several enhancements could improve quality and user experience.
