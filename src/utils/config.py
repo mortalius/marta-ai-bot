@@ -18,7 +18,7 @@ class Config:
     # OpenRouter settings (optional)
     openrouter_summary_model: Optional[str] = None
     openrouter_default_temperature: float = 0.7
-    openrouter_reasoning: bool = False
+    openrouter_reasoning_effort: str = "medium"
 
     # Database settings
     database_url: str = "postgresql+asyncpg://marta:password@localhost:5432/marta"
@@ -127,7 +127,7 @@ class Config:
             openrouter_model=openrouter_model,
             openrouter_summary_model=os.getenv("OPENROUTER_SUMMARY_MODEL"),
             openrouter_default_temperature=float(os.getenv("OPENROUTER_DEFAULT_TEMPERATURE", "0.7")),
-            openrouter_reasoning=os.getenv("OPENROUTER_REASONING", "false").lower() in ("true", "1", "yes"),
+            openrouter_reasoning_effort=os.getenv("OPENROUTER_REASONING_EFFORT", "medium").lower(),
             database_url=os.getenv("DATABASE_URL", "postgresql+asyncpg://marta:password@localhost:5432/marta"),
             admin_database_url=os.getenv("ADMIN_DATABASE_URL", "postgresql+psycopg2://marta:password@localhost:5432/marta"),
             log_level=os.getenv("LOG_LEVEL", "INFO"),
@@ -194,6 +194,10 @@ class Config:
         valid_log_levels = ["TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
         if self.log_level.upper() not in valid_log_levels:
             raise ValueError(f"Log level must be one of {valid_log_levels}")
+
+        valid_reasoning_efforts = ["none", "minimal", "low", "medium", "high", "xhigh"]
+        if self.openrouter_reasoning_effort not in valid_reasoning_efforts:
+            raise ValueError(f"OPENROUTER_REASONING_EFFORT must be one of {valid_reasoning_efforts}")
 
         if self.history_max_messages < 10:
             raise ValueError("HISTORY_MAX_MESSAGES must be >= 10")

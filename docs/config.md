@@ -26,7 +26,7 @@ Called once in `main.py` at startup.
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | `telegram_bot_token` | Telegram Bot API token |
 | `OPENROUTER_API_KEY` | `openrouter_api_key` | OpenRouter API key |
-| `OPENROUTER_MODEL` | `openrouter_model` | Model ID (e.g. `anthropic/claude-haiku-4.5`, `x-ai/grok-4.1-fast`, `google/gemini-3-flash-preview`) |
+| `OPENROUTER_MODEL` | `openrouter_model` | Model ID (e.g. `google/gemini-3.1-flash-lite-preview`). Required capabilities: **tool calling** (20+ tools), **vision** (photo analysis), **audio input** (voice messages), **reasoning/thinking** (if `OPENROUTER_REASONING_EFFORT` != `none`) |
 
 ### Database
 
@@ -49,7 +49,7 @@ Called once in `main.py` at startup.
 | Env Var | Default | Field |
 |---|---|---|
 | `OPENROUTER_DEFAULT_TEMPERATURE` | `0.7` | `openrouter_default_temperature` — default sampling temperature (0.0–2.0). Can be overridden per-persona via `temperature` field in persona YAML. |
-| `OPENROUTER_REASONING` | `false` | `openrouter_reasoning` — enable reasoning/thinking for models that support it (passed as `reasoning.enabled` in OpenRouter extra_body) |
+| `OPENROUTER_REASONING_EFFORT` | `medium` | `openrouter_reasoning_effort` — reasoning effort level for models that support it. Values: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`. Passed as `reasoning.effort` in OpenRouter extra_body. `none` disables reasoning entirely. |
 | `OPENROUTER_SUMMARY_MODEL` | None | `openrouter_summary_model` — separate model for reflection and consolidation. Falls back to main `OPENROUTER_MODEL` if not set. |
 
 ### Tools
@@ -144,6 +144,7 @@ Called once in `main.py` at startup.
 - `openrouter_api_key` is not empty
 - `openrouter_model` is not empty
 - `openrouter_default_temperature` in `[0.0, 2.0]`
+- `openrouter_reasoning_effort` is valid (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`)
 - `message_buffer_delay_ms >= 0`
 - `log_level` is valid (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)
 - `history_max_messages >= 10`
