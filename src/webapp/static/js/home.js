@@ -1,11 +1,18 @@
 import { api, currentUser, escapeHtml, formatDate, spinnerHtml } from './core.js';
 
-export async function loadDashboard() {
+export async function loadDashboard(silent) {
     var container = document.getElementById('screen-home');
     var firstName = (currentUser && currentUser.first_name) || 'User';
 
     var now = new Date();
     var todayStr = 'Сегодня ' + now.toLocaleDateString('ru-RU', {day: '2-digit', month: 'long'}) + ', ' + now.toLocaleDateString('ru-RU', {weekday: 'long'});
+
+    // On silent refresh, only reload dynamic content sections
+    if (silent && container.children.length > 0) {
+        loadDashTriggers();
+        loadDashNotes();
+        return;
+    }
 
     container.innerHTML =
         '<div class="mb-6">'

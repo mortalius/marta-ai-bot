@@ -2,10 +2,12 @@ import { api, tg, escapeHtml, showError, spinnerHtml } from './core.js';
 
 var expandedFactIndices = {};
 
-export async function loadMemory() {
+export async function loadMemory(silent) {
     var container = document.getElementById('screen-memory');
-    container.innerHTML = spinnerHtml();
-    expandedFactIndices = {};
+    if (!silent || container.children.length === 0) {
+        container.innerHTML = spinnerHtml();
+        expandedFactIndices = {};
+    }
     try {
         var data = await api('/api/memory');
         if (!data) return;

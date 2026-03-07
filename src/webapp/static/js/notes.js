@@ -12,10 +12,12 @@ export function resetNoteView() {
     document.getElementById('note-detail').classList.add('hidden');
 }
 
-export async function loadNotes() {
+export async function loadNotes(silent) {
     var listContainer = document.getElementById('notes-list');
     if (currentNoteId) return;
-    listContainer.innerHTML = spinnerHtml();
+    if (!silent || listContainer.children.length === 0) {
+        listContainer.innerHTML = spinnerHtml();
+    }
     try {
         var data = await api('/api/notes');
         if (!data) return;

@@ -1,5 +1,5 @@
 // ── Imports ──────────────────────────────────────────
-import { tg, api, setCurrentUser, setCurrentTab, showError, toggleMenu, closeAllMenus } from './core.js';
+import { tg, api, getCurrentTab, setCurrentUser, setCurrentTab, showError, toggleMenu, closeAllMenus } from './core.js';
 import { loadDashboard } from './home.js';
 import { loadCalendar, toggleEventCard, selectCalDay, calNavWeek, calGoToday, toggleCalFilters, calToggleFilter, toggleMonthPicker, calPickerYear, calPickMonth, deleteCalEvent, showCreateEvent, editCalEvent, submitCreateEvent, updateEvDescCounter, cancelTrigger } from './calendar.js';
 import { loadNotes, openNote, closeNote, saveNote, deleteNote, openCreateNote, createNote, copyNotePreview, showLabelFilter, toggleNoteFilter, removeNoteFilter, showLabelPicker, pickLabel, pickLabelCustom, removeLabelFromNote, showCreateNoteLabelPicker, pickCreateNoteLabel, pickCreateNoteLabelCustom, removeCreateNoteLabel, updateCharCounter, resetNoteView, switchToEditMode, switchToViewMode } from './notes.js';
@@ -94,16 +94,18 @@ function switchTab(tab) {
         resetNoteView();
     }
 
-    loadTab(tab);
+    // Use silent refresh when the screen already has content (returning to tab)
+    var hasContent = screen.children.length > 0;
+    loadTab(tab, hasContent);
 }
 
-function loadTab(tab) {
+function loadTab(tab, silent) {
     switch (tab) {
-        case 'home': loadDashboard(); break;
-        case 'profile': loadProfile(); break;
-        case 'calendar': loadCalendar(); break;
-        case 'notes': loadNotes(); break;
-        case 'memory': loadMemory(); break;
+        case 'home': loadDashboard(silent); break;
+        case 'profile': loadProfile(silent); break;
+        case 'calendar': loadCalendar(silent); break;
+        case 'notes': loadNotes(silent); break;
+        case 'memory': loadMemory(silent); break;
     }
 }
 
@@ -148,6 +150,13 @@ async function init() {
 }
 
 init();
+
+// Silently refresh current tab when Mini App becomes visible again
+document.addEventListener('visibilitychange', function() {
+    if (!document.hidden) {
+        loadTab(getCurrentTab(), true);
+    }
+});
 
 // Close any open menus on body click
 document.addEventListener('click', function() {

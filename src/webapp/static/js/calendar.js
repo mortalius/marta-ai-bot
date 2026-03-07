@@ -377,9 +377,13 @@ function renderCalendar(weekDays) {
 
 // ── Public API ──────────────────────────────────────
 
-export async function loadCalendar() {
+export async function loadCalendar(silent) {
     var container = document.getElementById('screen-calendar');
-    container.innerHTML = '<div class="flex justify-center py-12"><div class="w-7 h-7 border-[3px] border-gray-600 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div></div>';
+    var isSilent = silent && container.children.length > 0;
+
+    if (!isSilent) {
+        container.innerHTML = '<div class="flex justify-center py-12"><div class="w-7 h-7 border-[3px] border-gray-600 border-t-accent rounded-full" style="animation: spin 0.8s linear infinite;"></div></div>';
+    }
 
     var weekDays = getWeekDays(calendarDate);
     var stripRange = getStripDays(calendarDate);
@@ -395,9 +399,18 @@ export async function loadCalendar() {
         ]);
         calendarEvents = results[0] || [];
         calendarTriggers = (results[1] && results[1].triggers) || [];
-        renderCalendar(weekDays);
+
+        if (isSilent) {
+            // Update only timeline and day dots without re-rendering the full UI
+            _updateDaySelection();
+            _updateTimelineOnly();
+        } else {
+            renderCalendar(weekDays);
+        }
     } catch (e) {
-        container.innerHTML = '<div class="text-center text-gray-400 py-12">Ошибка загрузки</div>';
+        if (!isSilent) {
+            container.innerHTML = '<div class="text-center text-gray-400 py-12">Ошибка загрузки</div>';
+        }
     }
 }
 

@@ -6,8 +6,10 @@ var profilePersonaExpanded = false;
 var expandedPersonaKey = null;
 var _personasData = null;
 
-export async function loadProfile() {
+export async function loadProfile(silent) {
     var container = document.getElementById('screen-profile');
+    // Profile content is mostly static — skip silent refresh if already loaded
+    if (silent && container.children.length > 0) return;
     container.innerHTML = spinnerHtml();
 
     profileTimezoneExpanded = false;
@@ -17,16 +19,10 @@ export async function loadProfile() {
     try {
         var results = await Promise.all([
             api('/api/personas'),
-            api('/api/triggers'),
-            api('/api/memory'),
-            api('/api/notes'),
             fetch('/webapp/api/changelog').then(function(r) { return r.json(); }).catch(function() { return []; }),
         ]);
         var personasData = results[0];
-        var triggersData = results[1];
-        var memoryData = results[2];
-        var notesData = results[3];
-        var changelogData = results[4] || [];
+        var changelogData = results[1] || [];
 
         if (!personasData) return;
 
@@ -43,9 +39,6 @@ export async function loadProfile() {
         var currentTz = (currentUser && currentUser.timezone) || 'Не задана';
 
         var msgCount = (currentUser && (currentUser.total_messages || currentUser.message_count)) || 0;
-        var factCount = memoryData ? memoryData.facts.length : 0;
-        var triggerCount = triggersData ? triggersData.triggers.length : 0;
-        var noteCount = notesData ? notesData.notes.length : 0;
 
         var html = '';
 
@@ -84,19 +77,6 @@ export async function loadProfile() {
             + '<div id="profile-tz-picker" class="hidden mt-2 bg-surface border border-border rounded-md p-3">'
             + '<input id="tz-search" class="w-full py-2 px-3 text-sm bg-bg border border-border text-white rounded-md outline-none focus:border-accent transition-colors duration-150 mb-3" placeholder="Поиск города или UTC..." oninput="filterTimezones()">'
             + '<div id="tz-list-container" class="tz-list"></div>'
-            + '</div>'
-            + '</div>';
-
-        // Section: About bot (stats)
-        html += '<div class="profile-section">'
-            + '<div class="profile-section-title">О боте</div>'
-            + '<div class="bg-surface border border-border rounded-md p-3">'
-            + '<div class="grid grid-cols-2 gap-3">'
-            + '<div class="text-center"><div class="text-lg font-bold text-accent">' + factCount + '</div><div class="text-[11px] text-gray-500">фактов</div></div>'
-            + '<div class="text-center"><div class="text-lg font-bold text-accent">' + triggerCount + '</div><div class="text-[11px] text-gray-500">в календаре</div></div>'
-            + '<div class="text-center"><div class="text-lg font-bold text-accent">' + noteCount + '</div><div class="text-[11px] text-gray-500">заметок</div></div>'
-            + '<div class="text-center"><div class="text-lg font-bold text-accent">' + msgCount + '</div><div class="text-[11px] text-gray-500">сообщений</div></div>'
-            + '</div>'
             + '</div>'
             + '</div>';
 

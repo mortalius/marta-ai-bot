@@ -10,6 +10,7 @@ export var PERSONA_EMOJIS = {};
 
 export function setCurrentUser(u) { currentUser = u; }
 export function setCurrentTab(t) { currentTab = t; }
+export function getCurrentTab() { return currentTab; }
 
 // ── API wrapper ─────────────────────────────────────
 export async function api(path, options) {
