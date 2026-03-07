@@ -60,6 +60,12 @@ Called once in `main.py` at startup.
 | `WEB_FETCH_MAX_LENGTH` | `25000` | Max chars from web_fetch |
 | `WEB_SEARCH_SNIPPET_LENGTH` | `300` | Max chars per search result snippet |
 
+### Voice Transcription
+
+| Env Var | Default | Field |
+|---|---|---|
+| `VOICE_TRANSCRIPTION_PROMPT` | `Transcribe this audio exactly as spoken. The primary language is Russian, but the speaker may mix in English words or phrases. Output only the transcription text, nothing else.` | `voice_transcription_prompt` — prompt sent alongside voice messages for transcription. Customize to improve language detection accuracy for your users. |
+
 ### Streaming
 
 | Env Var | Default | Field |

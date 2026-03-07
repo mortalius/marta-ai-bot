@@ -10,9 +10,6 @@ project := "mortaibot"
 registry := env("DOCKER_REGISTRY", "mortalius")
 image    := registry + "/" + project
 
-# Remote server
-ssh_key  := "../../id_rsa.mort"
-ssh_host := env("DEPLOY_HOST", "claude@72.56.108.191")
 tag      := `git rev-parse --short HEAD 2>/dev/null || echo "latest"`
 
 # --- Info ---
@@ -66,46 +63,6 @@ pull:
 deploy-railway: push
     @echo "Restart Railway deployment (using latest tag)"
     railway redeploy -y
-
-
-# # Copy .env.prod and database to remote server
-# # deploy-env:
-# #     sudo scp -i {{ ssh_key }} .env.prod {{ ssh_host }}:/opt/mortaibot/.env
-# #     sudo scp -i {{ ssh_key }} data/bot_database.db {{ ssh_host }}:/opt/mortaibot/data/
-# #     @echo "Copied .env.prod and database to remote server"
-
-# # Full deploy: build, push, copy .env and database, restart remote service
-# deploy-full: push
-#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
-#     @echo "Deployed {{ image }}:{{ tag }} and restarted service"
-
-# # Copy only .env.prod to remote server (for config updates without redeploying image)
-# deploy-env-prod:
-#     sudo scp -i {{ ssh_key }} .env.prod {{ ssh_host }}:/opt/mortaibot/.env
-#     @echo "Copied .env.prod to remote server"
-
-# # Show remote service status and recent logs
-# deploy-status:
-#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl status mortaibot; echo '---'; sudo journalctl -u mortaibot --no-pager -n 20"
-
-# # Show remote live logs
-# remote-logs:
-#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo journalctl -u mortaibot -f"
-
-# remote-restart:
-#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl restart mortaibot"
-#     @echo "Restarted remote service"
-#     just remote-logs
-
-# remote-stop:
-#     sudo ssh -i {{ ssh_key }} {{ ssh_host }} "sudo systemctl stop mortaibot"
-#     @echo "Stopped remote service"
-
-# # Forward remote admin dashboard to localhost:8080
-# remote-webadmin:
-#     @echo "Forwarding remote :8080 → http://localhost:8080  (Ctrl+C to stop)"
-#     sudo ssh -i {{ ssh_key }} -L 8080:localhost:8080 {{ ssh_host }} -N
-
 
 # --- Database ---
 

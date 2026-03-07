@@ -309,7 +309,7 @@ class MessageHandler:
                                 },
                                 {
                                     "type": "text",
-                                    "text": "Transcribe this audio exactly as spoken. Output only the transcription text, nothing else.",
+                                    "text": self.config.voice_transcription_prompt,
                                 },
                             ],
                         }

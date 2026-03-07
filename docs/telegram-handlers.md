@@ -37,12 +37,12 @@ Entry point for voice/audio messages. Bypasses buffer.
 
 ### _transcribe_audio(audio_bytes) → str
 
-Sends audio as base64-encoded content part to OpenRouter Chat Completions API using the main model (`OPENROUTER_MODEL`).
+Sends audio as base64-encoded content part to OpenRouter Chat Completions API using the main model (`OPENROUTER_MODEL`). The text prompt is configurable via `VOICE_TRANSCRIPTION_PROMPT` (default includes Russian as primary language with English mixing).
 
 ```python
 POST https://openrouter.ai/api/v1/chat/completions
 Headers: Authorization: Bearer {openrouter_api_key}
-Body: {"model": openrouter_model, "messages": [{"role": "user", "content": [input_audio + text prompt]}]}
+Body: {"model": openrouter_model, "messages": [{"role": "user", "content": [input_audio + config.voice_transcription_prompt]}]}
 Timeout: 60s
 ```
 

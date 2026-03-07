@@ -81,6 +81,9 @@ class Config:
     note_max_labels_per_note: int = 5
     note_max_labels_per_user: int = 20
 
+    # Voice transcription
+    voice_transcription_prompt: str = "Transcribe this audio exactly as spoken. The primary language is Russian, but the speaker may mix in English words or phrases. Output only the transcription text, nothing else."
+
     # Streaming settings
     streaming_enabled: bool = False
 
@@ -165,6 +168,7 @@ class Config:
             note_max_title_length=int(os.getenv("NOTE_MAX_TITLE_LENGTH", "100")),
             note_max_labels_per_note=int(os.getenv("NOTE_MAX_LABELS_PER_NOTE", "5")),
             note_max_labels_per_user=int(os.getenv("NOTE_MAX_LABELS_PER_USER", "30")),
+            voice_transcription_prompt=os.getenv("VOICE_TRANSCRIPTION_PROMPT", cls.voice_transcription_prompt),
             streaming_enabled=os.getenv("STREAMING_ENABLED", "false").lower() in ("true", "1", "yes"),
             tools_require_approval=cls._parse_str_list(os.getenv("TOOLS_REQUIRE_APPROVAL", "")),
             tool_approval_timeout=int(os.getenv("TOOL_APPROVAL_TIMEOUT", "60")),
