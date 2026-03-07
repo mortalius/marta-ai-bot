@@ -50,9 +50,9 @@ Creates a calendar event. Returns event ID.
 
 ### list_events
 ```
-Args: days_ahead: int = 7
+Args: days_ahead: int = 7, days_behind: int = 0
 ```
-Lists user's upcoming events (1-30 days ahead).
+Lists user's calendar events — upcoming and optionally past (max 90 days each direction).
 
 ### update_event
 ```
@@ -114,7 +114,7 @@ Key methods:
 - `mark_fired(trigger, next_fire_at, error)` — update count, compute next fire, deactivate if done
 - `update_trigger_event(trigger_id, user_id, event_id)` — link trigger to a calendar event
 - `recover_stale_firing()` — crash recovery: reset `"firing"` → `"pending"` on startup
-- `cleanup_inactive(days=30)` — delete old inactive triggers
+- `cleanup_inactive_triggers(days=30)` — delete old inactive triggers
 
 ## Timezone
 

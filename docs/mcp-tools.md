@@ -48,7 +48,7 @@ The calendar system has three entities: **events** (calendar entries), **reminde
 | Tool | Args | Description |
 |---|---|---|
 | `create_event` | `title, start_at_iso, end_at_iso="", all_day=False, location="", description=""` | Create a calendar event. Returns event ID. |
-| `list_events` | `days_ahead: int = 7` | List user's upcoming events (1-30 days ahead). |
+| `list_events` | `days_ahead: int = 7, days_behind: int = 0` | List user's calendar events — upcoming and optionally past (max 90 days each direction). |
 | `update_event` | `event_id: int, title="", start_at_iso="", end_at_iso="", location="", description=""` | Update an existing event by ID. Only provided fields are updated. |
 | `delete_event` | `event_id: int` | Delete a calendar event by ID. |
 
@@ -65,11 +65,11 @@ The calendar system has three entities: **events** (calendar entries), **reminde
 
 | Tool | Args | Description |
 |---|---|---|
-| `add_note` | `title: str, content: str, labels: list[str] \| None` | Create a new personal note. Fails if a note with the same title already exists (use `edit_note` to update). Max title/content length from config. Optional labels (max `NOTE_MAX_LABELS_PER_NOTE`). |
-| `edit_note` | `note_id: int, title: str \| None, content: str \| None, labels: list[str] \| None` | Edit an existing note by ID. Only provided fields are updated. Call `get_notes` first to find the ID. Same validation as `add_note`. |
-| `get_notes` | -- | Returns list of all note titles with IDs and labels. Also lists all unique user labels. Call FIRST before `get_note`, `delete_note`, `edit_note`, or label operations. |
-| `get_note` | `title: str` | Read specific note's full content into model context for processing (summarize, translate, analyze, edit). Title must be EXACT from `get_notes`. |
-| `delete_note` | `note_id: int` | Delete a note by its ID. Requires user confirmation via inline buttons (`_require_approval`). Call `get_notes` first to find the ID. |
+| `create_note` | `title: str, content: str, labels: list[str] \| None` | Create a new personal note. Fails if a note with the same title already exists (use `edit_note` to update). Max title/content length from config. Optional labels (max `NOTE_MAX_LABELS_PER_NOTE`). |
+| `edit_note` | `note_id: int, title: str \| None, content: str \| None, labels: list[str] \| None` | Edit an existing note by ID. Only provided fields are updated. Also use when user wants to add content to a note. Call `list_notes` first to find the ID. Same validation as `create_note`. |
+| `list_notes` | -- | Returns list of all note titles with IDs and labels. Also lists all unique user labels. Call FIRST before `get_note`, `delete_note`, `edit_note`, or label operations. |
+| `get_note` | `title: str` | Read specific note's full content into model context for processing (summarize, translate, analyze, edit). Title must be EXACT from `list_notes`. |
+| `delete_note` | `note_id: int` | Delete a note by its ID. Requires user confirmation via inline buttons (`_require_approval`). Call `list_notes` first to find the ID. |
 | `add_note_label` | `note_id: int, label: str` | Add a single label to a note. Validates per-note and per-user label limits. Prefer reusing existing labels. |
 | `delete_note_label` | `note_id: int, label: str` | Remove a single label from a note. |
 | `generate_note_link` | `note_id: int` | Send an inline button with WebAppInfo deep link that opens a specific note in the Mini App. Falls back to text if webapp not available. |

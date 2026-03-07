@@ -601,7 +601,7 @@ class TriggerRepository:
                 await session.commit()
             return len(stale)
 
-    async def cleanup_inactive(self, days: int = 30) -> int:
+    async def cleanup_inactive_triggers(self, days: int = 30) -> int:
         """Remove inactive triggers older than `days`."""
         cutoff = datetime.now(timezone.utc) - timedelta(days=days)
         async with self._session_factory() as session:
@@ -737,6 +737,16 @@ class EventRepository:
             await session.commit()
             logger.info("DB event deleted: id=%s user=%s", event_id, user_id)
             return True
+
+    async def cleanup_old_events(self, days: int = 90) -> int:
+        """Remove events older than `days` (based on start_at)."""
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        async with self._session_factory() as session:
+            result = await session.execute(
+                delete(Event).where(Event.start_at < cutoff)
+            )
+            await session.commit()
+            return result.rowcount
 
     async def count_user_events(self, user_id: int) -> int:
         async with self._session_factory() as session:

@@ -28,7 +28,7 @@ def create_agent(config: Config) -> Agent[BotDeps]:
         model,
         deps_type=BotDeps,
         model_settings={
-            "temperature": config.openrouter_temperature,
+            "temperature": config.openrouter_default_temperature,
             "extra_body": {"reasoning": {"enabled": config.openrouter_reasoning}},
         },
     )

@@ -194,6 +194,7 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - `await update_event(event_id, user_id, **fields)` → Event | None — update provided fields only
 - `await delete_event(event_id, user_id)` → bool
 - `await count_user_events(user_id)` → int
+- `await cleanup_old_events(days=90)` → int — delete events older than N days
 
 ### TriggerRepository
 - `await create_trigger(user_id, name, action_type, payload, next_fire_at, cron, max_fires)`
@@ -205,7 +206,7 @@ All repositories accept `session_factory: async_sessionmaker[AsyncSession]` in c
 - `await mark_fired(trigger_id, next_fire_at, error)` — updates count, deactivates if max reached
 - `await update_trigger_event(trigger_id, user_id, event_id)` → bool — associate trigger with a calendar event
 - `await recover_stale_firing()` — crash recovery
-- `await cleanup_inactive(days=30)` — delete old inactive triggers
+- `await cleanup_inactive_triggers(days=30)` — delete old inactive triggers
 
 ### NoteRepository
 - `await upsert_note(user_id, title, content, labels=None)` → UserNote — if labels is None, keeps existing labels on update

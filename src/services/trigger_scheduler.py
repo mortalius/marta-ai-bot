@@ -24,7 +24,8 @@ class TriggerScheduler:
                  trigger_repo: TriggerRepository,
                  user_repo: UserRepository, memory_repo: UserMemoryRepository,
                  conversation_repo: ConversationRepository,
-                 note_repo=None, history_repo: MessageHistoryRepository = None,
+                 note_repo=None, event_repo=None,
+                 history_repo: MessageHistoryRepository = None,
                  history_manager: HistoryManager = None,
                  narrative_repo=None, episode_repo=None,
                  session_factory=None):
@@ -36,6 +37,7 @@ class TriggerScheduler:
         self.memory_repo = memory_repo
         self.conversation_repo = conversation_repo
         self.note_repo = note_repo
+        self.event_repo = event_repo
         self.history_repo = history_repo
         self.history_manager = history_manager
         self.narrative_repo = narrative_repo
@@ -50,9 +52,13 @@ class TriggerScheduler:
         recovered = await self.trigger_repo.recover_stale_firing()
         if recovered:
             logger.warning(f"Recovered {recovered} trigger(s) stuck in 'firing' state")
-        cleaned = await self.trigger_repo.cleanup_inactive(days=30)
+        cleaned = await self.trigger_repo.cleanup_inactive_triggers(days=30)
         if cleaned:
             logger.info(f"Cleaned up {cleaned} inactive trigger(s) older than 30 days")
+        if self.event_repo:
+            cleaned_events = await self.event_repo.cleanup_old_events(days=90)
+            if cleaned_events:
+                logger.info(f"Cleaned up {cleaned_events} event(s) older than 90 days")
         self._running = True
         self._task = asyncio.create_task(self._run_loop())
         logger.info("TriggerScheduler started (interval=%ds)", self.config.trigger_scheduler_interval_seconds)
@@ -207,6 +213,13 @@ class TriggerScheduler:
             time_str = f"[Current time: {now_utc} UTC]"
         trigger_prompt = f"{time_str}\n{trigger.action_payload}"
 
+        # Resolve per-persona model_settings override
+        from ..ai.prompts import PERSONAS
+        persona = PERSONAS.get(persona_name)
+        model_settings = None
+        if persona and persona.temperature is not None:
+            model_settings = {"temperature": persona.temperature}
+
         try:
             result = await self.agent.run(
                 trigger_prompt,
@@ -214,6 +227,7 @@ class TriggerScheduler:
                 message_history=history,
                 usage_limits=UsageLimits(request_limit=self.config.trigger_agent_max_turns),
                 instructions=system_prompt,  # Override instructions with trigger context
+                model_settings=model_settings,
             )
             response_text = result.output
             logger.info(f"Trigger #{trigger.id} agent usage: {result.usage()}")

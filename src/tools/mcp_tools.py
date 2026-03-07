@@ -47,6 +47,17 @@ async def _compute_next_fire_from_cron(cron_expr: str, user_timezone: str | None
         return next_utc
 
 
+def _normalize_labels(labels: list[str]) -> list[str]:
+    """Normalize labels: split comma-separated values, strip, lowercase, deduplicate."""
+    result = []
+    for item in labels:
+        for part in item.split(","):
+            cleaned = part.strip().lower()
+            if cleaned:
+                result.append(cleaned)
+    return list(dict.fromkeys(result))  # deduplicate preserving order
+
+
 async def _validate_and_create_trigger(ctx: RunContext[BotDeps], name: str, action_type: str,
                                        payload: str, fire_at_iso: str = "",
                                        cron_expression: str = "",
@@ -603,25 +614,35 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         )
 
     @agent.tool
-    async def list_events(ctx: RunContext[BotDeps], days_ahead: int = 7) -> str:
-        """List user's upcoming calendar events.
+    async def list_events(ctx: RunContext[BotDeps], days_ahead: int = 7, days_behind: int = 0) -> str:
+        """List user's calendar events — upcoming and optionally past.
 
         Args:
-            days_ahead: How many days ahead to show (default 7, max 30).
+            days_ahead: How many days ahead to show (default 7, max 90).
+            days_behind: How many days back to show (default 0 = only future, max 90).
+                         Use when user asks about past events, history, or "what happened last week".
         """
         from datetime import datetime as dt, timezone as tz, timedelta
 
         if not ctx.deps.event_repo:
             raise ModelRetry("Event repository not available.")
 
-        days_ahead = min(max(days_ahead, 1), 30)
+        days_ahead = min(max(days_ahead, 0), 90)
+        days_behind = min(max(days_behind, 0), 90)
+        if not days_ahead and not days_behind:
+            days_ahead = 7  # fallback to default
         now = dt.now(tz.utc)
-        to_date = now + timedelta(days=days_ahead)
+        from_date = now - timedelta(days=days_behind) if days_behind else now
+        to_date = now + timedelta(days=days_ahead) if days_ahead else now
 
         events = await ctx.deps.event_repo.get_user_events(
-            ctx.deps.user_id, from_date=now, to_date=to_date
+            ctx.deps.user_id, from_date=from_date, to_date=to_date
         )
         if not events:
+            if days_behind and not days_ahead:
+                return f"No events in the last {days_behind} days."
+            elif days_behind:
+                return f"No events from {days_behind} days ago to {days_ahead} days ahead."
             return f"No events in the next {days_ahead} days."
 
         # Show times in user's local timezone
@@ -730,7 +751,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     # ── Note tools ────────────────────────────────────────────────────
 
     @agent.tool
-    async def add_note(ctx: RunContext[BotDeps], title: str, content: str, labels: list[str] | None = None) -> str:
+    async def create_note(ctx: RunContext[BotDeps], title: str, content: str, labels: list[str] | None = None) -> str:
         """Create a new personal note.
         Use when the user asks to save, write down, or remember a note, list, or any structured text.
         To update an existing note, use edit_note instead.
@@ -757,8 +778,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
 
         # Validate labels
         if labels is not None:
-            labels = [l.strip().lower() for l in labels if l.strip()]
-            labels = list(dict.fromkeys(labels))  # deduplicate preserving order
+            labels = _normalize_labels(labels)
             if len(labels) > cfg.note_max_labels_per_note:
                 raise ModelRetry(f"Too many labels (max {cfg.note_max_labels_per_note}).")
             existing_labels = await note_repo.get_user_labels(user_id)
@@ -789,8 +809,8 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         labels: list[str] | None = None,
     ) -> str:
         """Edit an existing note by ID. Only provided fields are updated.
-        Use when the user asks to change a note's title, content, or labels.
-        Call get_notes first to find the note ID, then get_note to read current content before editing.
+        Use when the user asks to change, update, or add content to a note's title, content, or labels.
+        Call list_notes first to find the note ID, then get_note to read current content before editing.
 
         Args:
             note_id: The ID of the note to edit.
@@ -817,8 +837,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
                 raise ModelRetry(f"Content too long (max {cfg.note_max_content_length} chars).")
 
         if labels is not None:
-            labels = [l.strip().lower() for l in labels if l.strip()]
-            labels = list(dict.fromkeys(labels))
+            labels = _normalize_labels(labels)
             if len(labels) > cfg.note_max_labels_per_note:
                 raise ModelRetry(f"Too many labels (max {cfg.note_max_labels_per_note}).")
             existing_labels = await note_repo.get_user_labels(user_id)
@@ -839,7 +858,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         return f"Note #{note.id} '{note.title}' updated.{label_info}"
 
     @agent.tool
-    async def get_notes(ctx: RunContext[BotDeps]) -> str:
+    async def list_notes(ctx: RunContext[BotDeps]) -> str:
         """Get the list of all user's note titles with IDs and labels.
         ALWAYS call this FIRST before get_note, delete_note, edit_note, or label operations.
         """
@@ -863,17 +882,17 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     async def get_note(ctx: RunContext[BotDeps], title: str) -> str:
         """Read a specific note's full content into your context for processing
         (summarize, translate, analyze, edit, answer questions about it).
-        Title must be EXACT - get it from get_notes first.
+        Title must be EXACT - get it from list_notes first.
 
         Args:
             title: Exact note title.
         """
         title = title.strip()
         if not title:
-            raise ModelRetry("Title is required. Call get_notes first to see available titles.")
+            raise ModelRetry("Title is required. Call list_notes first to see available titles.")
         note = await ctx.deps.note_repo.get_note_by_title(ctx.deps.user_id, title)
         if not note:
-            return f"Note '{title}' not found. Call get_notes to see exact titles."
+            return f"Note '{title}' not found. Call list_notes to see exact titles."
         return (
             f"Note #{note.id}: {note.title}\n\n{note.content}\n\n"
             f"(updated: {note.updated_at.strftime('%Y-%m-%d %H:%M')})"
@@ -882,7 +901,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     @agent.tool
     async def delete_note(ctx: RunContext[BotDeps], note_id: int) -> str:
         """Delete a user's personal note by its ID.
-        Call get_notes first to find the note ID.
+        Call list_notes first to find the note ID.
 
         Args:
             note_id: The ID of the note to delete.
@@ -906,7 +925,7 @@ def register_tools(agent: Agent[BotDeps]) -> None:
     @agent.tool
     async def add_note_label(ctx: RunContext[BotDeps], note_id: int, label: str) -> str:
         """Add a label to a note. Prefer reusing existing user labels for consistency.
-        Call get_notes first to see note IDs and existing labels.
+        Call list_notes first to see note IDs and existing labels.
 
         Args:
             note_id: The ID of the note.
@@ -919,6 +938,11 @@ def register_tools(agent: Agent[BotDeps]) -> None:
         label = label.strip().lower()
         if not label:
             raise ModelRetry("Label cannot be empty.")
+        if "," in label:
+            raise ModelRetry(
+                f"Only one label at a time. Got '{label}'. "
+                "Call add_note_label separately for each label."
+            )
 
         note = await note_repo.get_note_by_id(note_id, user_id)
         if not note:

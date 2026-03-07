@@ -23,6 +23,7 @@ from pydantic_core import to_json
 from sqlalchemy import update, func
 
 from ..ai.deps import BotDeps
+from ..ai.prompts import PERSONAS
 from .progress_tracker import ToolProgressTracker
 from .session_manager import HistoryManager
 from .streaming_responder import StreamingResponder
@@ -114,6 +115,13 @@ class AgentService:
         self.user_repo = user_repo
         self.session_factory = session_factory
         self._reflection_service = None
+
+    def _resolve_model_settings(self, persona_name: str) -> Optional[dict]:
+        """Return model_settings override if persona has custom temperature."""
+        persona = PERSONAS.get(persona_name)
+        if persona and persona.temperature is not None:
+            return {"temperature": persona.temperature}
+        return None
 
     def _extract_error_diagnostics(self, history: List[ModelMessage], user_id: int) -> str:
         """Build a diagnostic string for model errors — sizes, last usage, history shape."""
@@ -266,6 +274,10 @@ class AgentService:
         # Build deps (pass pre-loaded user)
         deps = self._build_deps(user, user_id, username, first_name, bot=bot, chat_id=chat_id)
 
+        # Resolve per-persona model_settings override
+        persona_name = user.persona if user and user.persona else "marta"
+        model_settings = self._resolve_model_settings(persona_name)
+
         # Inject current time (pass pre-loaded user)
         time_prefix = self._build_time_prefix(user)
 
@@ -294,16 +306,19 @@ class AgentService:
         if use_streaming:
             try:
                 result_dict = await self._process_streaming(
-                    user_id, user_prompt, user_content_for_db, deps, history
+                    user_id, user_prompt, user_content_for_db, deps, history,
+                    model_settings=model_settings,
                 )
             except Exception as e:
                 logger.warning(f"Streaming failed for user {user_id}, falling back to non-streaming: {e}")
                 result_dict = await self._process_non_streaming(
-                    user_id, user_prompt, user_content_for_db, deps, history
+                    user_id, user_prompt, user_content_for_db, deps, history,
+                    model_settings=model_settings,
                 )
         else:
             result_dict = await self._process_non_streaming(
-                user_id, user_prompt, user_content_for_db, deps, history
+                user_id, user_prompt, user_content_for_db, deps, history,
+                model_settings=model_settings,
             )
 
         return result_dict
@@ -315,6 +330,7 @@ class AgentService:
         user_content_for_db: str,
         deps: BotDeps,
         history: List[ModelMessage],
+        model_settings: Optional[dict] = None,
     ) -> Dict[str, Any]:
         """Original non-streaming agent run with ToolProgressTracker."""
         tracker = ToolProgressTracker(deps.bot, deps.chat_id) if deps.bot and deps.chat_id else None
@@ -328,6 +344,7 @@ class AgentService:
                 deps=deps,
                 message_history=history,
                 usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+                model_settings=model_settings,
             ) as agent_run:
                 async for node in agent_run:
                     if Agent.is_call_tools_node(node):
@@ -345,6 +362,7 @@ class AgentService:
                     deps=deps,
                     message_history=[],
                     usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+                    model_settings=model_settings,
                 )
             else:
                 logger.error(f"Agent run failed for user {user_id} after {time.monotonic() - t0:.1f}s: {e}", exc_info=True)
@@ -375,6 +393,7 @@ class AgentService:
         user_content_for_db: str,
         deps: BotDeps,
         history: List[ModelMessage],
+        model_settings: Optional[dict] = None,
     ) -> Dict[str, Any]:
         """Streaming agent run with StreamingResponder (sendMessageDraft / editMessageText)."""
         responder = StreamingResponder(deps.bot, deps.chat_id)
@@ -389,6 +408,7 @@ class AgentService:
                 deps=deps,
                 message_history=history,
                 usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+                model_settings=model_settings,
             ):
                 if isinstance(event, AgentRunResultEvent):
                     result = event.result
@@ -412,6 +432,7 @@ class AgentService:
                     deps=deps,
                     message_history=[],
                     usage_limits=UsageLimits(request_limit=self.config.agent_max_turns),
+                    model_settings=model_settings,
                 )
             else:
                 raise
@@ -551,11 +572,15 @@ class AgentService:
             # Reconstruct ModelMessage history from DB entries
             reconstructed = self._reconstruct_history(db_messages)
 
+            # Resolve per-persona model_settings for the new persona
+            model_settings = self._resolve_model_settings(new_key)
+
             result = await self.agent.run(
                 prompt,
                 deps=deps,
                 message_history=reconstructed,
                 usage_limits=UsageLimits(request_limit=5),
+                model_settings=model_settings,
             )
 
             response_text = result.output

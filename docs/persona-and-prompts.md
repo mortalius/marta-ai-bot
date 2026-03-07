@@ -17,7 +17,10 @@ class Persona(BaseModel):
     goal: str          # What the agent strives for
     backstory: str     # Context shaping behavior
     style: list[str]   # Communication style + tone bullets
+    temperature: Optional[float] = None  # Per-persona LLM temperature (None = use default)
 ```
+
+When `temperature` is set in a persona's YAML, it overrides `OPENROUTER_DEFAULT_TEMPERATURE` for all agent runs using that persona (user messages, triggers, context init). When `None` (default), the global default temperature is used.
 
 ### Available Personas
 
@@ -53,6 +56,9 @@ style:
   - Говоришь на "ты", тепло и по-дружески
   - Используешь мягкий юмор и лёгкую иронию
   - "Основной тон: тёплый, дружелюбный"
+
+# Optional: per-persona LLM temperature override
+# temperature: 0.9
 ```
 
 **YAML gotcha:** Style bullets containing colons must be quoted (e.g. `"Структурированная подача: списки, пункты"`).

@@ -1,6 +1,7 @@
 """AI prompt templates for conversation."""
 
 from pathlib import Path
+from typing import Optional
 
 import yaml
 from pydantic import BaseModel
@@ -22,6 +23,7 @@ class Persona(BaseModel):
     goal: str          # What the agent strives for
     backstory: str     # Context shaping behavior
     style: list[str]   # Communication style + tone bullets
+    temperature: Optional[float] = None  # Per-persona LLM temperature (None = use default)
 
 
 def _load_persona_from_yaml(path: Path) -> Persona:
@@ -209,8 +211,8 @@ SHARED_INSTRUCTIONS = """
 - Suggest corrections or updates to notes when you notice outdated or incorrect information
 - To read full note content → get_note(exact title)
 - When user asks to show a note — use either get_note → display content in chat, or use generate_note_link to send a clickable button that opens a specific note in Mini App (preferred for long notes)
-- User asks to save/write down/запиши/сохрани → add_note. To edit an existing note → get_notes → get_note → edit_note(note_id)
-- User asks to delete → get_notes → delete_note(note_id)
+- User asks to save/write down/запиши/сохрани → create_note. To edit an existing note → list_notes → get_note → edit_note(note_id)
+- User asks to delete → list_notes → delete_note(note_id)
 - Note content supports Markdown formatting — it will be rendered beautifully in the Mini App. Use markdown (headers, lists, bold, code blocks, etc.) when it makes the note more readable
 - Prefer to preserve the user's text — if not asked by the user, do not rephrase or summarize note content when saving
 - Use labels to organize notes by topics and categories. Prefer reusing existing user labels for consistency

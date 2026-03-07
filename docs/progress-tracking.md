@@ -27,7 +27,7 @@ Bot:  "В Москве сейчас +15°C..."       ← response
 User: "Найди новости про AI и сохрани заметку"
       [Marta typing...]                         ← typing indicator
 Bot:  🔍 шуршу по интернету...                  ← agent called web_search
-Bot:  🔍📝 черкаю в блокнот...                   ← agent called add_note
+Bot:  🔍📝 черкаю в блокнот...                   ← agent called create_note
 Bot:  [status deleted]
 Bot:  "Вот что я нашёл... Заметка сохранена"     ← response
 ```
@@ -53,7 +53,7 @@ The typing indicator runs continuously until streaming starts or the response is
 | `get_weather` | 🌤 | checking weather |
 | `create_trigger`, `list_triggers`, `cancel_trigger` | ⏰ | reminder |
 | `set_timezone` | 🕐 | setting timezone |
-| `add_note`, `edit_note`, `get_notes`, `get_note`, `delete_note`, `add_note_label`, `delete_note_label` | 📝 | note |
+| `create_note`, `edit_note`, `list_notes`, `get_note`, `delete_note`, `add_note_label`, `delete_note_label` | 📝 | note |
 | `generate_note_link` | 🔗 | link |
 | `list_personas`, `set_persona` | 🎭 | persona |
 | Unknown/future tools | 🔧 | tool |
