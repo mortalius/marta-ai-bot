@@ -17,7 +17,7 @@ class Config:
 
     # OpenRouter settings (optional)
     openrouter_summary_model: Optional[str] = None
-    openrouter_temperature: float = 0.7
+    openrouter_default_temperature: float = 0.7
     openrouter_reasoning: bool = False
 
     # Database settings
@@ -35,9 +35,6 @@ class Config:
     tavily_api_key: Optional[str] = None
     web_fetch_max_length: int = 25000
     web_search_snippet_length: int = 300
-
-    # Voice transcription (Nexara API)
-    nexara_api_key: Optional[str] = None
 
     # Admin dashboard settings
     admin_enabled: bool = False
@@ -129,14 +126,13 @@ class Config:
             openrouter_api_key=openrouter_key,
             openrouter_model=openrouter_model,
             openrouter_summary_model=os.getenv("OPENROUTER_SUMMARY_MODEL"),
-            openrouter_temperature=float(os.getenv("OPENROUTER_TEMPERATURE", "0.7")),
+            openrouter_default_temperature=float(os.getenv("OPENROUTER_DEFAULT_TEMPERATURE", "0.7")),
             openrouter_reasoning=os.getenv("OPENROUTER_REASONING", "false").lower() in ("true", "1", "yes"),
             database_url=os.getenv("DATABASE_URL", "postgresql+asyncpg://marta:password@localhost:5432/marta"),
             admin_database_url=os.getenv("ADMIN_DATABASE_URL", "postgresql+psycopg2://marta:password@localhost:5432/marta"),
             log_level=os.getenv("LOG_LEVEL", "INFO"),
             log_file=os.getenv("LOG_FILE", "logs/telegram_bot.log"),
             tavily_api_key=os.getenv("TAVILY_API_KEY"),
-            nexara_api_key=os.getenv("NEXARA_API_KEY"),
             web_fetch_max_length=int(os.getenv("WEB_FETCH_MAX_LENGTH", "25000")),
             web_search_snippet_length=int(os.getenv("WEB_SEARCH_SNIPPET_LENGTH", "300")),
             message_buffer_delay_ms=int(os.getenv("MESSAGE_BUFFER_DELAY_MS", "500")),
@@ -189,8 +185,8 @@ class Config:
         if not self.openrouter_model:
             raise ValueError("OpenRouter model cannot be empty")
 
-        if not 0.0 <= self.openrouter_temperature <= 2.0:
-            raise ValueError("OpenRouter temperature must be between 0.0 and 2.0")
+        if not 0.0 <= self.openrouter_default_temperature <= 2.0:
+            raise ValueError("OpenRouter default temperature must be between 0.0 and 2.0")
 
         if self.message_buffer_delay_ms < 0:
             raise ValueError("Message buffer delay must be >= 0 (0 disables buffering)")

@@ -9,7 +9,7 @@ directly.
 """
 
 import asyncio
-from io import BytesIO
+import base64
 from typing import Dict
 
 import httpx
@@ -187,7 +187,7 @@ class MessageHandler:
     ) -> None:
         """Handle incoming voice and audio messages.
 
-        Downloads the audio file, transcribes it via Nexara API,
+        Downloads the audio file, transcribes it via OpenRouter (same model),
         and processes the transcribed text as a regular message.
         """
         if not update.message:
@@ -216,12 +216,6 @@ class MessageHandler:
             )
             return
 
-        if not self.config.nexara_api_key:
-            await update.message.reply_text(
-                "Распознавание голосовых сообщений не настроено."
-            )
-            return
-
         voice = update.message.voice or update.message.audio
         if not voice:
             return
@@ -237,7 +231,7 @@ class MessageHandler:
         file = await context.bot.get_file(voice.file_id)
         audio_bytes = await file.download_as_bytearray()
 
-        # Transcribe via Nexara
+        # Transcribe via OpenRouter
         try:
             transcribed_text = await self._transcribe_audio(bytes(audio_bytes))
         except Exception as e:
@@ -282,7 +276,9 @@ class MessageHandler:
                 )
 
     async def _transcribe_audio(self, audio_bytes: bytes) -> str:
-        """Transcribe audio bytes via Nexara API.
+        """Transcribe audio bytes via OpenRouter (main model).
+
+        Sends audio as base64-encoded content part to the chat completions API.
 
         Args:
             audio_bytes: Raw audio file bytes (ogg/opus from Telegram).
@@ -290,15 +286,38 @@ class MessageHandler:
         Returns:
             Transcribed text string.
         """
+        audio_b64 = base64.b64encode(audio_bytes).decode()
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(
-                "https://api.nexara.ru/api/v1/audio/transcriptions",
-                headers={"Authorization": f"Bearer {self.config.nexara_api_key}"},
-                files={"file": ("voice.ogg", BytesIO(audio_bytes), "audio/ogg")},
-                data={"response_format": "json"},
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {self.config.openrouter_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.config.openrouter_model,
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": [
+                                {
+                                    "type": "input_audio",
+                                    "input_audio": {
+                                        "data": audio_b64,
+                                        "format": "ogg",
+                                    },
+                                },
+                                {
+                                    "type": "text",
+                                    "text": "Transcribe this audio exactly as spoken. Output only the transcription text, nothing else.",
+                                },
+                            ],
+                        }
+                    ],
+                },
             )
             response.raise_for_status()
-            return response.json()["text"]
+            return response.json()["choices"][0]["message"]["content"]
 
     async def _send_response_with_images(
         self,

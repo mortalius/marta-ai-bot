@@ -15,6 +15,11 @@
 
 <!-- Добавляй новые записи ниже этой линии, самые свежие — сверху -->
 
+### OpenRouter audio input: base64 only, no URL support
+- **Ошибка:** Можно предположить, что аудио передаётся по URL (как изображения). На самом деле OpenRouter Audio docs: "Audio files must be base64-encoded - direct URLs are not supported for audio content."
+- **Правильный подход:** Всегда base64-encode аудио-файлы для `input_audio` content part. Формат: `{"type": "input_audio", "input_audio": {"data": "<b64>", "format": "ogg"}}`. Поддерживаемые форматы: wav, mp3, ogg, flac, aac, m4a и др.
+- **Контекст:** `src/bot/handlers.py` (`_transcribe_audio`)
+
 ### Telegram user_id не вмещается в INTEGER (int32)
 - **Ошибка:** `user_id` был `INTEGER` (max 2,147,483,647). Реальные Telegram user ID (e.g. 5257291845) превышают int32 range → `asyncpg.exceptions.DataError: value out of int32 range`.
 - **Правильный подход:** Использовать `BIGINT` / `BigInteger` для всех `user_id` колонок (PK + FK). Telegram не гарантирует что user ID поместится в int32.

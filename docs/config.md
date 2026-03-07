@@ -48,7 +48,7 @@ Called once in `main.py` at startup.
 
 | Env Var | Default | Field |
 |---|---|---|
-| `OPENROUTER_TEMPERATURE` | `0.7` | `openrouter_temperature` — sampling temperature (0.0–2.0) |
+| `OPENROUTER_DEFAULT_TEMPERATURE` | `0.7` | `openrouter_default_temperature` — default sampling temperature (0.0–2.0). Can be overridden per-persona via `temperature` field in persona YAML. |
 | `OPENROUTER_REASONING` | `false` | `openrouter_reasoning` — enable reasoning/thinking for models that support it (passed as `reasoning.enabled` in OpenRouter extra_body) |
 | `OPENROUTER_SUMMARY_MODEL` | None | `openrouter_summary_model` — separate model for reflection and consolidation. Falls back to main `OPENROUTER_MODEL` if not set. |
 
@@ -59,7 +59,6 @@ Called once in `main.py` at startup.
 | `TAVILY_API_KEY` | None | Enables `web_search` tool (hidden when not set) |
 | `WEB_FETCH_MAX_LENGTH` | `25000` | Max chars from web_fetch |
 | `WEB_SEARCH_SNIPPET_LENGTH` | `300` | Max chars per search result snippet |
-| `NEXARA_API_KEY` | None | Enables voice transcription |
 
 ### Streaming
 
@@ -144,7 +143,7 @@ Called once in `main.py` at startup.
 - `telegram_bot_token` is not empty
 - `openrouter_api_key` is not empty
 - `openrouter_model` is not empty
-- `openrouter_temperature` in `[0.0, 2.0]`
+- `openrouter_default_temperature` in `[0.0, 2.0]`
 - `message_buffer_delay_ms >= 0`
 - `log_level` is valid (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)
 - `history_max_messages >= 10`

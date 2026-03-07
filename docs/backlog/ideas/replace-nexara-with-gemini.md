@@ -1,5 +1,5 @@
 # Замена Nexara на Gemini для транскрипции голосовых
-> Status: open
+> Status: done
 
 ## Description
 

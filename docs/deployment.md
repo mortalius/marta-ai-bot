@@ -57,7 +57,6 @@ TELEGRAM_BOT_TOKEN=<token>
 OPENROUTER_API_KEY=<key>
 OPENROUTER_MODEL=anthropic/claude-haiku-4.5
 TAVILY_API_KEY=<key>
-NEXARA_API_KEY=<key>
 
 # PostgreSQL (Railway managed)
 DATABASE_URL=postgresql+asyncpg://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway

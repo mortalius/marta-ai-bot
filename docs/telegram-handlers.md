@@ -30,23 +30,23 @@ Entry point for text and photo messages.
 Entry point for voice/audio messages. Bypasses buffer.
 
 1. Register user + auth check
-2. Check `nexara_api_key` is configured
-3. Download audio bytes from Telegram
-4. Show typing indicator
-5. `_transcribe_audio()` → Nexara API
-6. Process as `"[Голосовое сообщение]: {text}"`
+2. Download audio bytes from Telegram
+3. Show typing indicator
+4. `_transcribe_audio()` → OpenRouter (main model, audio content part)
+5. Process as `"[Голосовое сообщение]: {text}"`
 
 ### _transcribe_audio(audio_bytes) → str
 
+Sends audio as base64-encoded content part to OpenRouter Chat Completions API using the main model (`OPENROUTER_MODEL`).
+
 ```python
-POST https://api.nexara.ru/api/v1/audio/transcriptions
-Headers: Authorization: Bearer {nexara_api_key}
-Files: file=voice.ogg (audio/ogg)
-Data: response_format=json
+POST https://openrouter.ai/api/v1/chat/completions
+Headers: Authorization: Bearer {openrouter_api_key}
+Body: {"model": openrouter_model, "messages": [{"role": "user", "content": [input_audio + text prompt]}]}
 Timeout: 60s
 ```
 
-Returns `response.json()["text"]`.
+Returns `response.json()["choices"][0]["message"]["content"]`.
 
 ### _process_direct(text, image_data, image_media_type, update, context)
 
@@ -123,4 +123,4 @@ If nothing scheduled: shows hint to ask Marta to set up events or reminders.
 - **Per-user processing lock**: Prevents race conditions when multiple messages arrive simultaneously
 - **Forward metadata**: PTB v21 uses `forward_origin` (not `forward_from`)
 - **Caption limit**: Image captions truncated to 1024 chars (Telegram limit)
-- **Nexara timeout**: 60s for long voice recordings
+- **Audio transcription**: Uses the main OpenRouter model with audio content part; requires a model that supports audio input (e.g. Gemini). Timeout: 60s.

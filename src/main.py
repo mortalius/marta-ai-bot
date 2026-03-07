@@ -83,12 +83,11 @@ class TelegramAIBot:
         logger.info(f"  openrouter_api_key: ***{c.openrouter_api_key[-4:]}")
         logger.info(f"  openrouter_model:   {c.openrouter_model}")
         logger.info(f"  openrouter_summary_model: {c.openrouter_summary_model or '(uses main model)'}")
-        logger.info(f"  openrouter_temperature: {c.openrouter_temperature}")
+        logger.info(f"  openrouter_default_temperature: {c.openrouter_default_temperature}")
         logger.info(f"  database_url:       {c.database_url}")
         logger.info(f"  log_level:          {c.log_level}")
         logger.info(f"  log_file:           {c.log_file}")
         logger.info(f"  tavily_api_key:     {'***' + c.tavily_api_key[-4:] if c.tavily_api_key else 'not set'}")
-        logger.info(f"  nexara_api_key:     {'***' + c.nexara_api_key[-4:] if c.nexara_api_key else 'not set (voice disabled)'}")
         logger.info(f"  web_fetch_max_length: {c.web_fetch_max_length}")
         logger.info(f"  message_buffer_delay_ms: {c.message_buffer_delay_ms}")
         logger.info(f"  agent_max_turns:    {c.agent_max_turns}")
@@ -455,6 +454,7 @@ class TelegramAIBot:
                 memory_repo=self._memory_repo,
                 conversation_repo=self._conversation_repo,
                 note_repo=self._note_repo,
+                event_repo=self._event_repo,
                 history_repo=self._history_repo,
                 history_manager=self._history_manager,
                 narrative_repo=self._narrative_repo,

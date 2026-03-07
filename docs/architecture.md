@@ -11,7 +11,7 @@ Key capabilities:
 - Periodic reflection: extracts narrative and episodic memories from conversation history
 - Background consolidation: old episodes are merged into semantic facts
 - Image understanding (photos sent to bot)
-- Voice message transcription (via Nexara API)
+- Voice message transcription (via OpenRouter, same model)
 - YouTube video summarization (transcript extraction)
 - Native agent tools: web search, weather, image search, scheduled triggers, notes, personas
 - DB-based user authorization with admin dashboard
@@ -213,7 +213,7 @@ Telegram update (photo)
 Telegram update (voice/audio)
   → handlers.handle_voice()
     → download .ogg bytes from Telegram
-    → _transcribe_audio() → Nexara API (POST multipart)
+    → _transcribe_audio() → OpenRouter (base64 audio content part, main model)
     → agent_service.process_message("[Голосовое сообщение]: {text}")
     → _send_response_with_images()
 ```
