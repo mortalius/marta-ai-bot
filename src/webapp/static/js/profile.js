@@ -130,7 +130,7 @@ export async function loadProfile(silent) {
 
 function buildPersonaCardContent(persona, expanded) {
     if (!persona) return '';
-    var avatarSize = expanded ? 'w-20 h-20' : 'w-12 h-12';
+    var avatarSize = expanded ? 'w-24 h-24' : 'w-20 h-20';
     var emoji = PERSONA_EMOJIS[persona.key] || '\ud83c\udf38';
     var descClass = expanded ? '' : 'line-clamp-1';
     return '<div class="flex items-center gap-3">'
@@ -161,7 +161,7 @@ function renderPersonaList() {
             if (p.is_current) return;
             var emoji = PERSONA_EMOJIS[p.key] || '\ud83c\udf38';
             var isExpanded = expandedPersonaKey === p.key;
-            var avatarSize = isExpanded ? 'w-16 h-16' : 'w-10 h-10';
+            var avatarSize = isExpanded ? 'w-16 h-16' : 'w-14 h-14';
             var descClass = isExpanded ? '' : 'line-clamp-1';
 
             html += '<div class="bg-surface border border-border rounded-md p-3 cursor-pointer hover:border-accent/50 transition-all duration-150" onclick="handlePersonaTap(\'' + p.key + '\')">'
