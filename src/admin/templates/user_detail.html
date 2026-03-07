@@ -121,7 +121,7 @@
                         <div class="fs-3 fw-bold text-primary">{{ user.total_messages }}</div>
                         <div class="text-muted small">Messages</div>
                     </div>
-                    <div class="col">
+                    <div class="col" title="Semantic Memory facts / max (MEMORY_MAX_FACTS={{ memory_max_facts }})">
                         <div class="fs-3 fw-bold text-success">{{ memory_facts_count }}<small class="fs-6 text-muted">/{{ memory_max_facts }}</small></div>
                         <div class="text-muted small">Facts</div>
                     </div>
@@ -133,11 +133,11 @@
                         <div class="fs-3 fw-bold text-warning">{{ notes_count }}</div>
                         <div class="text-muted small">Notes</div>
                     </div>
-                    <div class="col">
+                    <div class="col" title="Active triggers / total triggers">
                         <div class="fs-3 fw-bold text-danger">{{ triggers|selectattr('is_active')|list|length }}/{{ triggers|length }}</div>
                         <div class="text-muted small">Triggers</div>
                     </div>
-                    <div class="col">
+                    <div class="col" title="Messages in working memory buffer (HISTORY_MAX_MESSAGES={{ memory_config.history_max_messages }})">
                         <div class="fs-3 fw-bold text-info">{{ message_count }}</div>
                         <div class="text-muted small">Pending Msgs</div>
                     </div>
@@ -171,7 +171,7 @@
                         <div class="d-flex align-items-center mb-1">
                             <i class="bi bi-chat-dots fs-5 me-2 text-primary"></i>
                             <strong>Working Memory</strong>
-                            <span class="badge bg-primary ms-auto">{{ message_count }} msgs in buffer</span>
+                            <span class="badge bg-primary ms-auto" title="HISTORY_MAX_MESSAGES={{ memory_config.history_max_messages }}">{{ message_count }} msgs in buffer</span>
                         </div>
                         <small class="text-muted">
                             Полный диалог с пользователем: сообщения user/assistant, вызовы tool calls и их результаты.
@@ -202,10 +202,13 @@
                         <div class="mt-1">
                             <small class="text-muted">
                                 <strong>Используется:</strong>
-                                1) <strong>Reflection</strong> — берёт последние <code>{{ memory_config.reflection_max_messages }}</code> записей для анализа.
-                                2) <strong>Context Preservation</strong> — при смене персоны реконструирует историю из последних
-                                <code>{{ memory_config.history_max_messages }}</code> записей (каждая обрезана до 500 символов).
-                                3) <strong>Admin Summary</strong> — генерация саммари в дашборде.
+                                1) <span class="badge bg-primary bg-opacity-10 text-primary fw-semibold">Reflection</span> — берёт последние
+                                <code><strong>{{ memory_config.reflection_max_messages }}</strong></code> записей
+                                (<code>MEMORY_REFLECTION_MAX_CONVERSATION_MESSAGES</code>) для анализа.
+                                2) <span class="badge bg-primary bg-opacity-10 text-primary fw-semibold">Context Preservation</span> — при смене персоны реконструирует историю из последних
+                                <code><strong>{{ memory_config.history_max_messages }}</strong></code> записей
+                                (<code>HISTORY_MAX_MESSAGES</code>), каждая обрезана до 500 символов.
+                                3) <span class="badge bg-primary bg-opacity-10 text-primary fw-semibold">Admin Summary</span> — генерация саммари в дашборде.
                             </small>
                         </div>
                         <div class="mt-1">
@@ -230,7 +233,7 @@
                         <small class="text-muted">
                             Сжатое понимание того, о чём идёт разговор — темы, настроение, контекст.
                             Как пересказ другу: «обсуждали переезд, он переживает, но в хорошем настроении».
-                            Обновляется процессом Reflection.
+                            Обновляется процессом <span class="badge bg-primary bg-opacity-10 text-primary fw-semibold">Reflection</span>.
                         </small>
                         {% if narrative and narrative.narrative_text %}
                             <div class="mt-2">
@@ -265,14 +268,16 @@
                         <div class="d-flex align-items-center mb-1">
                             <i class="bi bi-calendar-event fs-5 me-2" style="color: #6f42c1;"></i>
                             <strong>Episodic Memory</strong>
-                            <span class="badge ms-auto" style="background-color: #6f42c1;">{{ episodes_count }} episodes</span>
+                            <span class="badge ms-auto" style="background-color: #6f42c1;" title="Last {{ memory_config.episodic_max_in_prompt }} shown in prompt (MEMORY_EPISODIC_MAX_IN_PROMPT)">{{ episodes_count }} episodes</span>
                         </div>
                         <small class="text-muted">
                             Дневник значимых моментов из жизни пользователя с привязкой ко времени.
                             Не каждый день — только то, что важно или эмоционально заряжено.
                             В промпт попадают последние <code>{{ memory_config.episodic_max_in_prompt }}</code>
                             (<code>MEMORY_EPISODIC_MAX_IN_PROMPT</code>).
-                            Старые эпизоды (&gt;{{ memory_config.consolidation_episode_age_days }}д) консолидируются в факты.
+                            Старые эпизоды (&gt;<code><strong>{{ memory_config.consolidation_episode_age_days }}</strong></code>д,
+                            <code>MEMORY_CONSOLIDATION_EPISODE_AGE_DAYS</code>) консолидируются в факты
+                            процессом <span class="badge bg-success bg-opacity-10 text-success fw-semibold">Consolidation</span>.
                         </small>
                         {% if episodes %}
                             <div class="mt-2">
@@ -314,14 +319,14 @@
                         <div class="d-flex align-items-center mb-1">
                             <i class="bi bi-lightbulb fs-5 me-2 text-success"></i>
                             <strong>Semantic Memory</strong>
-                            <span class="badge bg-success ms-auto">{{ memory_facts_count }}/{{ memory_max_facts }} facts</span>
+                            <span class="badge bg-success ms-auto" title="Current facts / max (MEMORY_MAX_FACTS={{ memory_max_facts }})">{{ memory_facts_count }}/{{ memory_max_facts }} facts</span>
                         </div>
                         <small class="text-muted">
                             Устойчивые знания о пользователе: предпочтения, привычки, отношения.
                             Как то, что «просто знаешь» о близком человеке — без привязки к конкретному разговору.
                             Пополняется двумя путями: бот явно вызывает tool <code>remember_fact</code>,
-                            или Consolidation извлекает факты из старых эпизодов.
-                            Лимит: <code>{{ memory_max_facts }}</code> (<code>MEMORY_MAX_FACTS</code>).
+                            или <span class="badge bg-success bg-opacity-10 text-success fw-semibold">Consolidation</span> извлекает факты из старых эпизодов.
+                            Лимит: <code><strong>{{ memory_max_facts }}</strong></code> (<code>MEMORY_MAX_FACTS</code>).
                         </small>
                         <div class="mt-1">
                             <a class="small text-decoration-none" data-bs-toggle="collapse" href="#prompt-memory-inj" role="button">
@@ -341,17 +346,17 @@
                             <div class="d-flex align-items-center mb-1">
                                 <i class="bi bi-arrow-repeat me-1 text-primary"></i>
                                 <strong class="small">Reflection</strong>
-                                <span class="badge bg-primary ms-auto">{{ msgs_since_reflection }}/{{ reflection_interval }}</span>
+                                <span class="badge bg-primary ms-auto" title="Messages since last reflection / interval (MEMORY_REFLECTION_INTERVAL_MESSAGES={{ reflection_interval }})">{{ msgs_since_reflection }}/{{ reflection_interval }}</span>
                             </div>
                             <small class="text-muted">
-                                Каждые <code>{{ memory_config.reflection_interval }}</code> сообщений
+                                Каждые <code><strong>{{ memory_config.reflection_interval }}</strong></code> сообщений
                                 (<code>MEMORY_REFLECTION_INTERVAL_MESSAGES</code>)
-                                анализирует последние <code>{{ memory_config.reflection_max_messages }}</code> сообщений
+                                анализирует последние <code><strong>{{ memory_config.reflection_max_messages }}</strong></code> сообщений
                                 (<code>MEMORY_REFLECTION_MAX_CONVERSATION_MESSAGES</code>).
                             </small>
                             <div class="mt-1">
                                 <small class="text-muted">
-                                    <strong>Результат:</strong> обновляет Narrative Memory + извлекает новые Episodes.
+                                    <strong>Результат:</strong> обновляет <span class="badge bg-warning bg-opacity-10 fw-semibold" style="color: #e67700;">Narrative Memory</span> + извлекает новые <span class="badge bg-opacity-10 fw-semibold" style="color: #6f42c1; background-color: rgba(111, 66, 193, 0.1);">Episodes</span>.
                                     Запускается в фоне (<code>asyncio.create_task</code>), не блокирует ответ пользователю.
                                 </small>
                             </div>
@@ -380,15 +385,15 @@
                                 {% endif %}
                             </div>
                             <small class="text-muted">
-                                Запускается каждые <code>{{ memory_config.consolidation_interval_hours }}</code>ч
+                                Запускается каждые <code><strong>{{ memory_config.consolidation_interval_hours }}</strong></code>ч
                                 (<code>MEMORY_CONSOLIDATION_INTERVAL_HOURS</code>).
-                                Эпизоды старше <code>{{ memory_config.consolidation_episode_age_days }}</code> дней
+                                Эпизоды старше <code><strong>{{ memory_config.consolidation_episode_age_days }}</strong></code> дней
                                 (<code>MEMORY_CONSOLIDATION_EPISODE_AGE_DAYS</code>)
-                                сжимаются в факты Semantic Memory, оригиналы удаляются.
+                                сжимаются в факты <span class="badge bg-success bg-opacity-10 text-success fw-semibold">Semantic Memory</span>, оригиналы удаляются.
                             </small>
                             <div class="mt-1">
                                 <small class="text-muted">
-                                    <strong>Результат:</strong> Episodes &rarr; Semantic Facts.
+                                    <strong>Результат:</strong> <span class="badge bg-opacity-10 fw-semibold" style="color: #6f42c1; background-color: rgba(111, 66, 193, 0.1);">Episodes</span> &rarr; <span class="badge bg-success bg-opacity-10 text-success fw-semibold">Semantic Facts</span>.
                                     Детали стираются, знание остаётся.
                                     Переключается через <code>MEMORY_CONSOLIDATION_ENABLED</code>.
                                 </small>
@@ -410,7 +415,7 @@
                             <div class="mt-1">
                                 <small class="text-muted">
                                     <strong>Процесс:</strong>
-                                    1) Берёт последние <code>{{ memory_config.history_max_messages }}</code> сообщений из conversation_log
+                                    1) Берёт последние <code><strong>{{ memory_config.history_max_messages }}</strong></code> сообщений (<code>HISTORY_MAX_MESSAGES</code>) из conversation_log
                                     (каждое обрезано до 500 символов).
                                     2) Реконструирует полную историю как <code>ModelMessage</code> (user → <code>ModelRequest</code>, assistant → <code>ModelResponse</code>).
                                     3) Агент запускается с новой персоной и реконструированной историей (без LLM-суммаризации).
@@ -440,7 +445,7 @@
         <!-- Memory -->
         <div class="card mb-4">
             <div class="card-header">
-                <h5 class="mb-0"><i class="bi bi-lightbulb"></i> Semantic Memory ({{ memory_facts_count }}/{{ memory_max_facts }} facts)</h5>
+                <h5 class="mb-0"><i class="bi bi-lightbulb"></i> Semantic Memory (<span title="MEMORY_MAX_FACTS={{ memory_max_facts }}">{{ memory_facts_count }}/{{ memory_max_facts }}</span> facts)</h5>
             </div>
             <div class="card-body">
                 {% if memory_text %}
@@ -484,7 +489,7 @@
                                     <th>Name</th>
                                     <th>Type</th>
                                     <th>Cron</th>
-                                    <th>Next Fire</th>
+                                    <th>Next Fire (UTC)</th>
                                     <th>Fired</th>
                                     <th>Status</th>
                                 </tr>
