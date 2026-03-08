@@ -1,9 +1,13 @@
 [project]
-name = "agents-team-test1"
+name = "marta-ai-bot"
 version = "0.1.0"
-description = "Add your description here"
+description = "Personal AI Telegram bot with multi-layer memory, switchable personas, calendar, notes, and Mini App"
 readme = "README.md"
-requires-python = ">=3.10"
-dependencies = [
-    "duckduckgo-search>=8.1.1",
+requires-python = ">=3.11"
+authors = [
+    { name = "mortalius" },
 ]
+license = "MIT"
+
+[project.urls]
+Repository = "https://github.com/mortalius/marta-ai-bot"

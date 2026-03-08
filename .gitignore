@@ -19,3 +19,12 @@ src/webapp/changelog.json
 
 logs/
 data/
+
+# IDE
+.vscode/
+.idea/
+*.iml
+.DS_Store
+*.swp
+*.swo
+*~

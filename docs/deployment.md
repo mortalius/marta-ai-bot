@@ -4,17 +4,17 @@
 
 ```
 ┌─────────────┐        ┌──────────────────────┐
-│  VPS (OVH)  │        │  Railway (managed)    │
+│  VPS         │        │  Managed PostgreSQL   │
 │             │        │                      │
 │  Docker:    │◄──────►│  PostgreSQL 16        │
-│    bot      │  TCP   │  hopper.proxy.rlwy.net│
+│    bot      │  TCP   │  <db-host>            │
 │    (admin)  │        │                      │
 └─────────────┘        └──────────────────────┘
 ```
 
 - **Bot** runs as a Docker container on VPS, managed by systemd
-- **PostgreSQL** is hosted on Railway (managed, no local postgres in prod)
-- Bot connects to Railway PG via `DATABASE_URL` / `ADMIN_DATABASE_URL`
+- **PostgreSQL** is hosted externally (managed, no local postgres in prod)
+- Bot connects to PG via `DATABASE_URL` / `ADMIN_DATABASE_URL`
 
 ---
 
@@ -48,46 +48,46 @@ docker login
 ## 3. Prepare directories and .env
 
 ```bash
-sudo mkdir -p /opt/mortaibot/data
-sudo mkdir -p /opt/mortaibot/logs
+sudo mkdir -p <deploy-path>/data
+sudo mkdir -p <deploy-path>/logs
 
 # Create .env with secrets (use values from .env.prod)
-sudo tee /opt/mortaibot/.env << 'EOF'
+sudo tee <deploy-path>/.env << 'EOF'
 TELEGRAM_BOT_TOKEN=<token>
 OPENROUTER_API_KEY=<key>
 OPENROUTER_MODEL=anthropic/claude-haiku-4.5
 TAVILY_API_KEY=<key>
 
-# PostgreSQL (Railway managed)
-DATABASE_URL=postgresql+asyncpg://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway
-ADMIN_DATABASE_URL=postgresql+psycopg2://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway
+# PostgreSQL (managed)
+DATABASE_URL=postgresql+asyncpg://postgres:PASSWORD@<db-host>:PORT/dbname
+ADMIN_DATABASE_URL=postgresql+psycopg2://postgres:PASSWORD@<db-host>:PORT/dbname
 
 ADMIN_ENABLED=true
 ADMIN_PASSWORD=<password>
 EOF
 
-sudo chmod 600 /opt/mortaibot/.env
+sudo chmod 600 <deploy-path>/.env
 ```
 
 Or copy from local machine:
 
 ```bash
-just deploy-env-prod   # copies .env.prod → server:/opt/mortaibot/.env
+just deploy-env-prod   # copies .env.prod → server:<deploy-path>/.env
 ```
 
 ## 4. Initialize PostgreSQL schema (first time only)
 
-Schema is applied from your **local machine** directly to Railway PG:
+Schema is applied from your **local machine** directly to the managed PG instance:
 
 ```bash
 # Install psql client if needed
 sudo apt install postgresql-client
 
 # Apply schema
-psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -f src/database/schema.sql
+psql "postgresql://postgres:PASSWORD@<db-host>:PORT/dbname" -f src/database/schema.sql
 
 # Verify (should show 8 tables)
-psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" -c "\dt"
+psql "postgresql://postgres:PASSWORD@<db-host>:PORT/dbname" -c "\dt"
 ```
 
 > **Note:** Schema changes are applied manually. There is no auto-migration — run `schema.sql` or individual DDL statements when the schema changes.
@@ -107,7 +107,7 @@ StartLimitBurst=5
 Type=simple
 Restart=always
 RestartSec=10
-WorkingDirectory=/opt/mortaibot
+WorkingDirectory=<deploy-path>
 
 ExecStartPre=/usr/bin/docker compose pull
 ExecStart=/usr/bin/docker compose up
@@ -166,28 +166,28 @@ sudo systemctl restart mortaibot
 sudo journalctl -u mortaibot --since "1 hour ago"
 
 # Logs (application)
-tail -f /opt/mortaibot/logs/bot.log
+tail -f <deploy-path>/logs/bot.log
 
 # PostgreSQL backup (from local machine)
-pg_dump "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway" > backup_$(date +%Y%m%d).sql
+pg_dump "postgresql://postgres:PASSWORD@<db-host>:PORT/dbname" > backup_$(date +%Y%m%d).sql
 
 # PostgreSQL shell (from local machine)
-psql "postgresql://postgres:PASSWORD@hopper.proxy.rlwy.net:PORT/railway"
+psql "postgresql://postgres:PASSWORD@<db-host>:PORT/dbname"
 ```
 
 ## Volumes
 
 | Host path | Container path | Purpose |
 |---|---|---|
-| `/opt/mortaibot/.env` | env-file | Bot configuration and secrets |
-| `/opt/mortaibot/logs/` | `/app/logs` | Application logs |
+| `<deploy-path>/.env` | env-file | Bot configuration and secrets |
+| `<deploy-path>/logs/` | `/app/logs` | Application logs |
 
-> **Note:** No local PostgreSQL volume — database is managed by Railway.
+> **Note:** No local PostgreSQL volume — database is managed externally.
 
 ## Important notes
 
 - **Only one bot instance** can poll Telegram at a time. Stop local dev before starting remote, or vice versa.
 - **Admin dashboard** is exposed on port 8080. Use `just remote-webadmin` to access via SSH tunnel.
-- **Database** is external (Railway). No local postgres container runs in production.
-- **Schema initialization** — Run `src/database/schema.sql` on first deploy or when DDL changes. Applied directly to Railway PG via `psql`.
+- **Database** is external (managed). No local postgres container runs in production.
+- **Schema initialization** — Run `src/database/schema.sql` on first deploy or when DDL changes. Applied directly to PG via `psql`.
 - **docker-compose.yml** includes a `postgres` service for **local development only**. In production, only the `bot` service runs.
